@@ -689,29 +689,32 @@ const server = createServer(async (req, res) => {
         const { status, ...result } = audioValidation.cancel(session);
         return json(status, result);
       }
-      if (body?.operation === "validate_audio") {
-        if (typeof body.id !== "string" || typeof body.take !== "string" || Object.keys(body).length !== 3)
-          return json(400, { error: "meeting_pipeline_invalid" });
+      if (body?.operation === "validate_audio" &&
+          (typeof body.id !== "string" || typeof body.take !== "string" || Object.keys(body).length !== 3))
+        return json(400, { error: "meeting_pipeline_invalid" });
+      const cancellation = new AbortController();
+      const onClose = () => cancellation.abort();
+      res.once("close", onClose);
+      const validateAudio = (meeting, take) => {
         const safety = guardian?.signal("meeting_audio");
-        if (safety?.aborted) return json(503, { error: "feature_paused" });
+        if (safety?.aborted) return { status: 503, error: "feature_paused" };
         if (rateLimit(db, "meeting-audio-validation/" + session.userId, 12))
-          return json(429, { error: "limit" });
-        const cancel = new AbortController();
-        const onClose = () => cancel.abort();
-        res.once("close", onClose);
-        try {
-          const { status, ...result } = await audioValidation.run(session, body.id, body.take,
-            () => getSession(db, req.headers.cookie)?.id === session.id &&
-              (!entitlements || (entitlements.active() && entitlements.read().limits.meetings)),
-            safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal);
-          if (!res.destroyed) return json(status, result);
-          return;
-        } finally {
-          res.off("close", onClose);
-        }
+          return { status: 429, error: "limit" };
+        return audioValidation.run(session, meeting, take,
+          () => getSession(db, req.headers.cookie)?.id === session.id &&
+            (!entitlements || (entitlements.active() && entitlements.read().limits.meetings)),
+          safety ? AbortSignal.any([safety, cancellation.signal]) : cancellation.signal);
+      };
+      try {
+        const response = body?.operation === "validate_audio"
+          ? await validateAudio(body.id, body.take)
+          : await meetingPipeline.change(session, body, validateAudio);
+        const { status, ...result } = response;
+        if (!res.destroyed) return json(status, result);
+        return;
+      } finally {
+        res.off("close", onClose);
       }
-      const { status, ...result } = meetingPipeline.change(session, body);
-      return json(status, result);
     }
     if (captureMeeting) {
       if (getSession(db, req.headers.cookie)?.id !== session.id ||

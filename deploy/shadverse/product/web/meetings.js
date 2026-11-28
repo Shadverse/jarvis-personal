@@ -2,6 +2,7 @@ import { createMeetingRecorder } from "./meeting-recorder.js";
 
 export function createMeetingUI({ api, t, safe, button, title, user, active, render, show, onAuth }) {
   let data = null, projects = [], busy = false, audio = null, pipeline = null, review = null, validation = null, validating = false;
+  let validationRequest = null;
   const recorder = createMeetingRecorder({
     api,
     visible: () => active() && !document.hidden && Boolean(user()),
@@ -91,20 +92,39 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
           <button type="submit" class="primary">${t("بازبینی منابع", "Review sources")}</button></form>` : ""}
     </section>`;
   }
+  function leave() {
+    validationRequest?.abort();
+    recorder.leave();
+  }
   async function process(body) {
     const requester = user(), meeting = data?.meeting?.id;
+    const controller = body.operation === "request" ? new AbortController() : null;
+    if (controller) {
+      if (validating) return;
+      validationRequest = controller;
+      validating = true;
+      render();
+    }
     try {
-      const result = await api("meeting-pipeline", body);
+      const result = await api("meeting-pipeline", body, controller?.signal);
       if (requester === user() && active() && data?.meeting?.id === meeting)
         review = result.state === "review" ? result : null;
     } catch (error) {
       if (requester !== user() || !active() || data?.meeting?.id !== meeting) return;
       review = null;
-      show(error.message === "meeting_provider_unavailable"
+      if (error.name === "AbortError" || error.message === "meeting_validation_canceled") return;
+      if (error.message === "meeting_validator_unavailable" || error.message === "meeting_audio_invalid")
+        show(t("اعتبارسنجی صوت انجام نشد.", "Audio validation did not pass."));
+      else show(error.message === "meeting_provider_unavailable"
         ? t("ارائه‌دهندهٔ مجاز فعال نیست.", "No approved provider is enabled.")
         : t("منابع یا مجوز پردازش معتبر نیستند.", "Sources or processing permissions are invalid."));
+    } finally {
+      if (controller && validationRequest === controller) {
+        validationRequest = null;
+        validating = false;
+      }
+      if (requester === user() && active()) render();
     }
-    if (requester === user() && active()) render();
   }
   function view() {
     const item = data?.meeting;
@@ -236,7 +256,7 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
   }
   async function click(action) {
     if (action === "meeting-list" || action.startsWith("meeting-open-")) {
-      recorder.leave();
+      leave();
       return action === "meeting-list" ? load() : load({ id: action.slice("meeting-open-".length) });
     }
     const id = data?.meeting?.id;
@@ -245,21 +265,27 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
       const operation = action.slice("meeting-audio-".length);
       const requester = user();
       if (operation === "cancel-validation") {
+        validationRequest?.abort();
         await api("meeting-pipeline", { operation: "cancel_validation" }).catch(() => {});
         return;
       }
       if (operation.startsWith("validate-") && !validating) {
         validating = true;
+        const controller = new AbortController();
+        validationRequest = controller;
         validation = null;
         render();
         try {
-          const result = await api("meeting-pipeline", { operation: "validate_audio", id, take: operation.slice(9) });
+          const result = await api("meeting-pipeline", { operation: "validate_audio", id, take: operation.slice(9) }, controller.signal);
           if (requester === user() && active() && data?.meeting?.id === id) validation = result.validation;
         } catch (error) {
-          if (requester === user() && active() && data?.meeting?.id === id && error.message !== "meeting_validation_canceled")
+          if (requester === user() && active() && data?.meeting?.id === id && error.message !== "meeting_validation_canceled" && error.name !== "AbortError")
             show(t("صدا تأیید نشد یا اعتبارسنج در دسترس نیست.", "Audio was rejected or the validator is unavailable."));
         } finally {
-          validating = false;
+          if (validationRequest === controller) {
+            validationRequest = null;
+            validating = false;
+          }
           if (requester === user() && active()) render();
         }
         return;
@@ -288,9 +314,9 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
     const operation = action.slice("meeting-".length);
     if (operation === "delete" && !confirm(t("این جلسه و متن آن حذف شود؟", "Delete this meeting and its transcript?"))) return;
     if (["pause", "resume", "stop", "delete", "withdraw"].includes(operation)) {
-      if (operation !== "resume") recorder.leave();
+      if (operation !== "resume") leave();
       return load({ body: { operation, id } });
     }
   }
-  return { view, load, submit, click, leave: recorder.leave, clear() { recorder.leave(); data = audio = pipeline = review = validation = null; projects = []; busy = false; } };
+  return { view, load, submit, click, leave, clear() { leave(); data = audio = pipeline = review = validation = null; projects = []; busy = false; } };
 }

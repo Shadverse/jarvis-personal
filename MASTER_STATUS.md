@@ -353,3 +353,7 @@ The targeted cross-module pass completed 21 tests, with no failures or skips. It
 ## Audio hardening milestone 1
 
 The opt-in Linux worker uses a bounded WebM parser and maintained libopus decoding after a deny-by-default seccomp probe. Original evidence is retained unchanged. Browser and HTTP fixtures exercised actual synthetic Chromium WebM, limits, malformed and reordered packets, truncated-prefix classification and canceled/withdrawn work. External adapters remain disabled.
+
+## Audio hardening milestone 2
+
+Audio processing requires an exact stopped take that passes the sandbox and binds its original hash and duration. The provider-neutral meeting contract verifies source citations, audience, Persian timing and anonymous speaker uncertainty. Targeted tests covered valid and invalid Chromium media, blocked providers, output constraints and existing protected meeting flows. External processing remains disabled.

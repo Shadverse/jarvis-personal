@@ -84,7 +84,11 @@ test("meeting audio has private sequenced storage and releases the foreground mi
   const transcription = { operation: "review", id, stage: "transcription", sources: [capture] };
   const reviewed = await post("meeting-pipeline", transcription, owner);
   assert.equal(reviewed.status, 200);
-  assert.equal((await reviewed.json()).selected[0].chunks, 2);
+  const reviewResult = await reviewed.json();
+  assert.equal(reviewResult.selected[0].chunks, 2);
+  const rejectedProcessing = await post("meeting-pipeline", { operation: "request", approval: reviewResult.approval }, owner);
+  assert.equal(rejectedProcessing.status, 422);
+  assert.equal((await rejectedProcessing.json()).state, "blocked_validation");
   assert.equal((await post("meeting-pipeline", transcription, other)).status, 404);
   const validate = (take, who = owner) => post("meeting-pipeline", { operation: "validate_audio", id, take }, who);
   assert.equal((await validate(capture, other)).status, 404);
@@ -193,6 +197,11 @@ test("meeting audio has private sequenced storage and releases the foreground mi
     const proof = await validate(takeId);
     assert.equal(proof.status, 200, await proof.clone().text());
     assert.equal((await proof.json()).validation.status, "complete");
+    const reviewed = await post("meeting-pipeline", { ...transcription, sources: [takeId] }, owner);
+    assert.equal(reviewed.status, 200);
+    const candidate = await post("meeting-pipeline", { operation: "request", approval: (await reviewed.json()).approval }, owner);
+    assert.equal(candidate.status, 503);
+    assert.equal((await candidate.json()).state, "blocked_provider");
     await page.getByRole("button", { name: "اعتبارسنجی صدا" }).click();
     await page.locator('[data-audio-validation="complete"]').waitFor();
     const unchanged = await download(takeId);

@@ -1,16 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { documentKind } from "./document-analysis.mjs";
 
-const stages = {
-  transcription: { input: "audio", audience: "private" },
-  diarization: { input: "audio", audience: "private" },
-  vision: { input: "image", audience: "private" },
-  summary: { input: "transcript", audience: "private" },
-  action_items: { input: "transcript", audience: "private" },
-  public_participation: { input: "transcript", audience: "meeting" },
-  creator_advice: { input: "transcript", audience: "creator" },
-  moderation: { input: "transcript", audience: "meeting" },
-};
+import { meetingStages as stages, processingContract } from "./meeting-adapter-contract.mjs";
+
 const blocked = { status: 503, state: "blocked_provider", error: "meeting_provider_unavailable" };
 const invalid = { status: 400, error: "meeting_pipeline_invalid" };
 const missing = { status: 404, error: "meeting_pipeline_missing" };
@@ -65,7 +57,7 @@ export function openMeetingPipeline({ meetings, meetingAudio, documents, context
         images: documents.list(owner).filter((row) => imageTypes.includes(documentKind(row.name)) && row.bytes <= 512 * 1024),
       };
     },
-    change(session, body) {
+    async change(session, body, validateAudio) {
       if (!body || typeof body !== "object") return invalid;
       const now = Date.now();
       for (const [id, draft] of pending) if (draft.expires <= now) pending.delete(id);
@@ -76,6 +68,7 @@ export function openMeetingPipeline({ meetings, meetingAudio, documents, context
             Object.keys(body).some((key) => !["operation", "id", "stage", "sources", "contextQuery"].includes(key)) ||
             (body.contextQuery !== undefined && (typeof body.contextQuery !== "string" || body.contextQuery.length > 200)))
           return invalid;
+        if (stages[body.stage].input === "audio" && body.sources.length !== 1) return invalid;
         const details = snapshot(session, body);
         if (!details) return missing;
         if (pending.size >= 64) pending.delete(pending.keys().next().value);
@@ -95,7 +88,16 @@ export function openMeetingPipeline({ meetings, meetingAudio, documents, context
       const reviewed = snapshot(session, draft.request);
       if (!reviewed || digest(JSON.stringify(reviewed)) !== draft.revision)
         return { status: 409, error: "meeting_pipeline_stale" };
-      return blocked;
+      let audio;
+      if (stages[draft.request.stage].input === "audio") {
+        audio = await validateAudio(draft.request.id, draft.request.sources[0]);
+        if (audio.status !== 200) return { ...audio, state: "blocked_validation" };
+        const current = snapshot(session, draft.request);
+        if (!current || digest(JSON.stringify(current)) !== draft.revision)
+          return { status: 409, error: "meeting_pipeline_stale" };
+      }
+      const contract = processingContract(draft.request.stage, reviewed, audio);
+      return contract ? blocked : { status: 422, error: "meeting_pipeline_invalid" };
     },
   };
 }
