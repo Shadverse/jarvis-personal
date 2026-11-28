@@ -596,13 +596,15 @@ test(
     const skillContext = (await (await findOrg(skillQuestion, ownProject, true)).json()).context;
     assert.deepEqual(skillContext.map(({ id }) => id), ["bootstrap:skills:review"]);
     const reviewedSkillTurn = {
-      message: skillQuestion, projectId: ownProject,
+      message: skillQuestion, projectId: ownProject, stream: true,
       memoryContext: {
         projectId: ownProject, includeBootstrap: true, includeHistory: false,
         refs: skillContext.map(({ id, updated, kind }) => [id, updated, kind]),
       },
     };
-    assert.equal((await post("/api/chat", reviewedSkillTurn, owner)).status, 200);
+    const skillStream = await post("/api/chat", reviewedSkillTurn, owner);
+    assert.equal(skillStream.status, 200);
+    assert.match(await skillStream.text(), /event: result/u);
     assert.match(requests.at(-1).body.input, /نمونهٔ روش بازبینی/u);
     skillState = await (await reviewSkill("skill_disable", skillState.revision)).json();
     assert.equal(skillState.skills[0].active, false);

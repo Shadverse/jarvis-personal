@@ -304,3 +304,14 @@ Creator-only account suspension revokes member sessions and prevents new login. 
 The update CLI verifies the signed candidate against the actual snapshot schema, prepares the bundled additive migration on a new copy and binds it to the signed module/version manifest and source commit. Offline integrity and foreign-key checks cover the prepared and rollback copies. Local tests verified tamper rejection, exact upload and Studio BLOB preservation, old-schema restore, intact source and cleared sessions on copies. No archive code is executed. [Release procedure](deploy/shadverse/product/RELEASE_CENTER.md)
 
 **Continuation.** Run the consolidated, targeted package 12 scenarios. Track any gaps before visual approval and final release-candidate packaging.
+
+
+## A–Z package 12 · Cross-module local acceptance
+
+The targeted product regression pass covered guest activation and workspace return, Creator Bootstrap and streaming, two isolated commercial instances, immediate downgrade denial, single-use reviewed device dispatch via CLI fixture, manual meetings through real minutes and one approved task, Studio outputs through independent readers, connector and context-skill revocation, and signed snapshot migration and rollback. It included the existing mobile Workspace, voice and restricted vision fixtures. Product paths and bytes are real. The Gateway, paired-device CLI, browser speech and provider side effects are synthetic in this pass.
+
+## A–Z packages 13–14 · Release preparation
+
+The final visual package remains frozen while provider-backed creative generation, media capture/participation, executable skill lifecycle and external connector acceptance remain open. The reproducible product source snapshot and reviewed hosting templates are available for engineering use. Final candidate signing, visual approval, private-staging acceptance and deployment remain pending. [Offline preparation](deploy/shadverse/product/RELEASE_CANDIDATE.md)
+
+**Continuation.** Extend package 07 with explicit browser capture consent and bounded local audio chunks. Test capture, pause, stop, permission denial and track teardown with synthetic devices. Keep automated transcription, participation and external inference disabled until separately approved.

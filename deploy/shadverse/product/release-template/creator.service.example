@@ -1,0 +1,22 @@
+[Unit]
+Description=SHADVERSE JARVIS Creator product
+After=network.target
+
+[Service]
+Type=simple
+User=jarvis-creator
+Group=jarvis-creator
+WorkingDirectory=/srv/jarvis-source
+EnvironmentFile=/etc/shadverse/creator.env
+ExecStart=/usr/bin/node /srv/jarvis-source/deploy/shadverse/product/server.mjs
+StateDirectory=jarvis-creator
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

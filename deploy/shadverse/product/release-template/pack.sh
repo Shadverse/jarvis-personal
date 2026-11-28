@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+if [[ $# != 2 || ! $1 =~ ^[0-9a-f]{40}$ || $2 != /* ]]; then
+  printf '%s\n' 'Usage: bash pack.sh FULL_COMMIT /absolute/new-directory' >&2
+  exit 2
+fi
+
+repo=$(git -C "$(dirname -- "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+commit=$(git -C "$repo" rev-parse --verify "$1^{commit}")
+[[ $1 == "$commit" ]]
+dest=$2
+product=deploy/shadverse/product
+product_files=()
+while IFS= read -r -d '' entry; do
+  case "$entry" in
+    *.mjs|*.md|document-worker.py) product_files+=("$product/$entry") ;;
+  esac
+done < <(git -C "$repo" ls-tree -z --name-only "$commit:$product")
+[[ ${#product_files[@]} -gt 0 ]]
+
+mkdir -m 0700 -- "$dest"
+(
+  cd -- "$dest"
+  git -C "$repo" archive --format=tar --prefix=jarvis/ "$commit" -- \
+    LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml \
+    MASTER_STATUS.md SECURITY_STATUS.md LIVE_ACCEPTANCE_QUEUE.md UPSTREAM_CAPABILITY_MAP.md \
+    "${product_files[@]}" "$product/web" "$product/tests" "$product/release-template" \
+    | gzip -n > jarvis-source.tar.gz
+  sha256sum jarvis-source.tar.gz > SHA256SUMS
+  printf '%s\n' "$commit" > SOURCE_COMMIT
+)
