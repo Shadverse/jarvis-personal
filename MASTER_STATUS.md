@@ -234,3 +234,10 @@ Verified locally with two synthetic customers and a separate Creator process. Cu
 Free, Pro and Ultra enforce project, personal note and document limits. Scheduled workflows require active Pro or Ultra. Offline operator overrides set monthly or annual terms and support suspension, restoration, terminal revocation and a bounded audit. Expiration blocks sessions, enrollment and scheduling. Two-customer HTTP fixtures verified quota exhaustion, downgrade, expiry, stale cookie denial, audit and tier isolation. Meeting eligibility is recorded while the runtime is unavailable. Creator-side centralized management, billing and provider-backed allowances remain pending. [Plan and operator policy](deploy/shadverse/product/CUSTOMER_RUNTIME.md)
 
 **Continuation.** Add a public module preview and contextual Persian Gate. Keep guest inference disabled.
+
+
+## A–Z package 03 · Smart entry
+
+Guest-first Persian and English module navigation uses static descriptions. The same Gate supports contextual sign-in and registration, direct entry at `/login`, secure session restoration and explicit sign-out. Chromium verified opening the preview without a session, Escape and focus return, one-time code enrollment, return to Projects, role-based controls and continued Creator login. Direct anonymous API access to workspace and chat was denied. Guest trial and unimplemented Meetings and Studio operations remain unavailable.
+
+**Continuation.** Implement the Connect Hub's narrow adapter lifecycle and a reviewed read-only OpenClaw skill discovery path. Keep external provider authorization and skill execution deferred.

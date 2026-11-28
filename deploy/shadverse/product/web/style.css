@@ -1739,3 +1739,16 @@ h3 {
   min-width: 0;
   width: 100%;
 }
+
+
+#guest-auth {
+  position: fixed;
+  margin: auto;
+  max-inline-size: min(30rem, calc(100% - 2rem));
+  max-block-size: calc(100% - 2rem);
+  overflow: auto;
+  color: inherit;
+}
+#guest-auth::backdrop {
+  background: rgb(0 0 0 / 70%);
+}

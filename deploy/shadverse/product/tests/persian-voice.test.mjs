@@ -129,7 +129,7 @@ test(
         }
       };
     });
-    await page.goto(origin);
+    await page.goto(origin + "/login");
     await page.locator('#auth [name="name"]').fill("creator");
     await page.locator('#auth [name="password"]').fill(password);
     await page.locator('#auth button[type="submit"]').click();

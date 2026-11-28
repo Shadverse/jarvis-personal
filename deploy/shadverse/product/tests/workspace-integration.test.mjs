@@ -116,7 +116,7 @@ test(
       await page.locator(".mobilemenu").click();
       await page.locator(`nav [data-action="${name}"]`).click();
     }
-    await page.goto(origin);
+    await page.goto(origin + "/login");
     await signIn("creator");
     for (const width of [320, 360, 390, 393]) {
       await page.setViewportSize({ width, height: 740 });

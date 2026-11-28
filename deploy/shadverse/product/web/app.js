@@ -14,8 +14,12 @@ import { createVisionUI } from "./vision.js";
 const app = document.querySelector("#app");
 const standalone =
   location.protocol === "file:" || document.documentElement.hasAttribute("data-standalone");
+const entryPage = standalone || ["/login", "/review"].includes(location.pathname) ? "login" : "guest";
+let guestModule = "chat",
+  authIntent = null,
+  authInFlight = false;
 let lang = "fa",
-  page = "login",
+  page = entryPage,
   review = false,
   session = null,
   activation = false,
@@ -206,19 +210,88 @@ const offline = () =>
   t("گفت‌وگو برای این نشست در دسترس نیست.", "Chat is unavailable for this session.");
 const attribution = () =>
   `<a href="./OpenClaw-LICENSE.txt" target="_blank" rel="noopener">OpenClaw · MIT</a>`;
-function gate() {
+function gatePanel(contextual = false) {
   const heading = activation
     ? t("فعال‌سازی حساب", "Activate account")
     : t("به جارویس شادوِرس خوش آمدید", "Welcome to SHADVERSE JARVIS");
   const field = (id, text, type, ico, ac, placeholder) =>
     `<label>${text}<span class="field">${icon(ico)}<input name="${id}" type="${type}" autocomplete="${ac}" required dir="${id === "code" ? "ltr" : id === "name" ? "auto" : lang === "fa" ? "rtl" : "ltr"}" placeholder="${placeholder}" ${id === "name" ? 'minlength="3" maxlength="48" pattern="[A-Za-z0-9_.\\-]+" autocapitalize="none" spellcheck="false"' : id === "code" ? 'minlength="43" maxlength="43" autocapitalize="none" spellcheck="false"' : 'minlength="12" maxlength="256"'}>${id === "password" ? button("reveal", icon("eye"), "eye") : ""}</span></label>`;
-  return `<main class="gate"><header class="bar">${language()}</header><div class="gatebody">
- <section class="gateform glass" dir="${lang === "fa" ? "rtl" : "ltr"}"><div class="identity">${emblem()}<strong>${productName()}</strong></div><h1>${heading}</h1><p class="sub">${activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
+  const section = contextual ? "dialog" : "section";
+  const context = contextual && authIntent !== "signin"
+    ? `<p class="sub">${t("برای ادامه وارد شوید", "Sign in to continue")} · ${guestModules()[authIntent].name}</p>`
+    : "";
+  return `<${section} class="gateform glass" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="identity">${emblem()}<strong>${productName()}</strong></div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
  <form id="auth">${field("name", t("نام کاربری", "Username"), "text", "user", "username", "jarvis.user")}${field("password", t("رمز عبور", "Password"), reveal ? "text" : "password", "lock", activation ? "new-password" : "current-password", "••••••••••••")}${activation ? field("code", t("کد ثبت‌نام", "Registration code"), "text", "key", "off", "•••• ••••") : ""}
  ${notice()}<button class="primary" type="submit">${activation ? t("فعال‌سازی", "Activate") : t("ورود به جارویس شادوِرس", "Sign in to SHADVERSE JARVIS")}</button></form>
  <div class="gateactions">${button("activation", activation ? t("بازگشت به ورود", "Back to sign in") : t("فعال‌سازی با کد ثبت‌نام", "Activate with a registration code"), "textbtn")}</div>
- ${canPreview ? button("review", t("مشاهدهٔ پیش‌نمایش", "Explore visual preview"), "reviewbtn") : ""}</section></div>
- <footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
+ ${canPreview && !contextual ? button("review", t("مشاهدهٔ پیش‌نمایش", "Explore visual preview"), "reviewbtn") : ""}
+ ${contextual ? button("guest-dismiss", t("بستن", "Close"), "textbtn") : ""}</${section}>`;
+}
+function gate() {
+  return `<main class="gate"><header class="bar">${language()}</header><div class="gatebody">
+ ${gatePanel()}</div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
+}
+function guestModules() {
+  return {
+    chat: {
+      name: t("گفت‌وگو", "Chat"),
+      description: t("پرسش‌ها و گفت‌وگوهای شخصی در حساب شما نگه‌داری می‌شوند.", "Ask questions and revisit conversations from your account."),
+      destination: "main",
+    },
+    voice: {
+      name: label("voice"),
+      description: t("با مجوز میکروفون و مسیر صوتی پشتیبانی‌شده، گفت‌وگوی صوتی فارسی را شروع کنید.", "Use Persian voice with microphone permission and a supported voice route."),
+      destination: "voice",
+    },
+    vision: {
+      name: label("vision"),
+      description: t("قاب انتخاب‌شدهٔ دوربین یا صفحه را پیش از ارسال بررسی کنید. این قابلیت به دسترسی Creator نیاز دارد.", "Review a camera or screen frame before sending it. Vision requires Creator access."),
+      destination: "vision",
+    },
+    projects: {
+      name: label("projects"),
+      description: t("پروژه‌ها، وظایف و یادآوری‌های خصوصی خود را مدیریت کنید.", "Manage your private projects, tasks and reminders."),
+      destination: "workspace",
+    },
+    meetings: {
+      name: t("جلسات", "Meetings"),
+      description: t("ثبت صورت‌جلسه با رضایت شرکت‌کنندگان در دست توسعه است.", "Consent-based meeting notes are in development."),
+    },
+    studio: {
+      name: t("استودیو", "Studio"),
+      description: t("تولید رسانه پس از تأیید ارائه‌دهندگان عرضه می‌شود.", "Media generation awaits provider approval."),
+    },
+    plans: {
+      name: label("plans"),
+      description: t("طرح‌های Free، Pro و Ultra برای حساب‌های مشتری تعریف شده‌اند. خرید اشتراک فعلاً در دسترس نیست.", "Free, Pro and Ultra are defined for customer accounts. Subscription purchases are currently unavailable."),
+      destination: "plans",
+    },
+  };
+}
+function guest() {
+  const modules = guestModules();
+  const current = modules[guestModule];
+  return `<div class="shell"><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+      <nav class="navgroup" aria-label="${t("بخش‌های جارویس", "JARVIS sections")}">${Object.entries(modules).map(([key, module]) =>
+        `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""}>${module.name}</button>`
+      ).join("")}</nav>
+    </aside><button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button>
+    <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div>
+      <strong class="topname">${productName()}</strong><div class="topactions">${language()}${button("guest-signin", label("login"))}</div></header>
+      <div class="page"><div class="surface stack"><h1>${current.name}</h1><p class="sub">${previewLabel()} · ${current.description}</p>
+      ${current.destination ? button("guest-continue", t("ورود برای ادامه", "Sign in to continue"), "primary") : ""}</div>${!authIntent ? notice() : ""}</div>
+      <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer>
+    </main>${authIntent ? gatePanel(true) : ""}</div>`;
+}
+function dismissGuestAuth() {
+  if (authInFlight) return;
+  const trigger = authIntent === "signin" ? "guest-signin" : "guest-continue";
+  authIntent = null;
+  activation = false;
+  reveal = false;
+  feedback = "";
+  render();
+  app.querySelector(`[data-action="${trigger}"]`)?.focus();
 }
 function nav(k) {
   const selected = k === page;
@@ -679,7 +752,15 @@ function render() {
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
   const optics = `<svg class="optics-defs" aria-hidden="true" width="0" height="0"><defs><filter id="jarvis-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage href="${lensMap}" width="100%" height="100%" preserveAspectRatio="none" result="normals"/><feDisplacementMap in="SourceGraphic" in2="normals" scale="19" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>`;
-  app.innerHTML = optics + (page === "login" ? gate() : shell());
+  app.innerHTML = optics + (page === "login" ? gate() : page === "guest" ? guest() : shell());
+  const dialog = app.querySelector("#guest-auth");
+  if (dialog) {
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      dismissGuestAuth();
+    });
+    dialog.showModal();
+  }
 
   const canvas = app.querySelector(".portrait canvas");
   if (canvas) {
@@ -795,7 +876,8 @@ function returnToGate() {
   stopAudio();
   clearWorkspace();
   session = null;
-  page = "login";
+  page = entryPage;
+  authIntent = null;
   draft = "";
   files = [];
   drawer = false;
@@ -808,7 +890,7 @@ function mergeTurns(batch) {
   turns = [...existing.values()].sort((a, b) => a.id - b.id);
 }
 async function loadConversation(before = null, control) {
-  if (session?.role !== "creator" || historyLoading) return;
+  if ((!session?.customer && session?.role !== "creator") || historyLoading) return;
   const requester = session;
   historyLoading = true;
   if (control) control.disabled = true;
@@ -971,25 +1053,28 @@ app.addEventListener("submit", async (event) => {
     render();
     return;
   }
+  if (authInFlight) return;
   const data = Object.fromEntries(new FormData(form));
+  authInFlight = true;
+  const registering = activation;
   form.querySelector("[type=submit]").disabled = true;
   try {
-    const result = await api(activation ? "activate" : "login", data);
-    if (activation) {
-      activation = false;
-      feedback = t("حساب فعال شد. اکنون وارد شوید.", "Account activated. Sign in to continue.");
-    } else {
-      clearWorkspace();
-      session = result;
-      review = false;
-      page = "main";
-      feedback = "";
-      void loadConversation();
+    const result = await api(registering ? "activate" : "login", data);
+    if (!registering) {
+      showSession(result);
+      return;
     }
+    activation = false;
+    reveal = false;
+    feedback = t("حساب فعال شد. اکنون وارد شوید.", "Account activated. Sign in to continue.");
   } catch (err) {
     feedback = errorText(err.message);
+  } finally {
+    authInFlight = false;
   }
   render();
+  const name = app.querySelector("#auth [name=name]");
+  if (name) name.value = data.name;
 });
 async function updateConnector(operation) {
   if (connectorBusy) return;
@@ -1168,6 +1253,26 @@ app.addEventListener("click", async (event) => {
   if (!control) return;
   const action = control.dataset.action;
   feedback = "";
+  if (page === "guest" && action.startsWith("guest-")) {
+    if (authInFlight) return;
+    if (action === "guest-dismiss") {
+      dismissGuestAuth();
+      return;
+    }
+    if (action === "guest-signin" || action === "guest-continue") {
+      authIntent = action === "guest-signin" ? "signin" : guestModule;
+      activation = false;
+      reveal = false;
+    } else {
+      const target = action.startsWith("guest-view-") && action.slice("guest-view-".length);
+      if (!target || !Object.hasOwn(guestModules(), target)) return;
+      guestModule = target;
+      drawer = false;
+    }
+    render();
+    return;
+  }
+  if (authInFlight && ["activation", "lang", "review"].includes(action)) return;
   if (action === "routing-load" && session?.chatAvailable && page === "main") {
     const requester = session;
     control.disabled = true;
@@ -1629,7 +1734,10 @@ app.addEventListener("click", async (event) => {
     }
     stopAudio();
     clearWorkspace();
-    page = "login";
+    page = entryPage;
+    authIntent = null;
+    activation = false;
+    reveal = false;
     session = null;
     review = false;
     drawer = false;
@@ -1857,11 +1965,22 @@ document.addEventListener("keydown", (event) => {
   }
 });
 function showSession(user) {
+  if (session) return;
+  const destination = guestModules()[authIntent]?.destination ?? "main";
   clearWorkspace();
   session = user;
-  page = "main";
+  review = false;
+  authIntent = null;
+  activation = false;
+  reveal = false;
+  drawer = false;
+  feedback = "";
+  page = destination === "vision" && user.role !== "creator" ? "main" : destination;
+  if (page !== destination) feedback = t("بینایی به دسترسی Creator نیاز دارد.", "Vision requires Creator access.");
+  if (page === "workspace") tab = "projects";
   render();
-  void loadConversation();
+  if (privateProjects()) void updateProjects();
+  else if (page === "main") void loadConversation();
 }
 if (standalone && location.hash === "#voice") {
   review = true;

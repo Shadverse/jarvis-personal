@@ -167,7 +167,7 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       assert.equal((await post("login", credentials("unused"))).status, 401);
     assert.equal((await post("login", credentials("unused"))).status, 429);
   });
-  await t.test("Browser login restores a secure session and logout clears it", async () => {
+  await t.test("Guest preview resumes a registered member into Projects and preserves Creator sign-in and logout", async () => {
     const requireUI = createRequire(new URL("../../../../ui/package.json", import.meta.url));
     const browser = await requireUI("playwright").chromium.launch({
       executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
@@ -175,6 +175,37 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
     try {
       const page = await browser.newPage();
       await page.goto(origin);
+      const preview = (id) => page.locator(`[data-action="guest-view-${id}"]`);
+      assert.equal(await page.locator("#auth").count(), 0);
+      assert.equal(await page.locator('[data-action="admin"], [data-action="mic"], #draft').count(), 0);
+      for (const module of ["chat", "voice", "vision", "projects", "meetings", "studio", "plans"])
+        assert.equal(await preview(module).count(), 1);
+      assert.equal(await page.evaluate(async () => (await fetch("/api/actions")).status), 401);
+      assert.equal((await post("chat", { message: "آزمون" })).status, 401);
+      await preview("meetings").click();
+      assert.equal(await page.locator('[data-action="guest-continue"]').count(), 0);
+      await preview("projects").click();
+      const enter = page.locator('[data-action="guest-continue"]');
+      await enter.click();
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      assert.equal(await enter.evaluate((control) => control === document.activeElement), true);
+      await enter.click();
+      await page.locator('[data-action="activation"]').click();
+      await page.locator("#auth [name=name]").fill("visitor");
+      await page.locator("#auth [name=password]").fill(password);
+      await page.locator("#auth [name=code]").fill(invite(db));
+      await page.locator("#auth [type=submit]").click();
+      await page.locator("#auth [name=code]").waitFor({ state: "detached" });
+      assert.equal(await page.locator("#auth [name=name]").inputValue(), "visitor");
+      await page.locator("#auth [name=password]").fill(password);
+      await page.locator("#auth [type=submit]").click();
+      await page.locator('[data-action="tab-projects"].on').waitFor();
+      assert.equal(await page.locator('nav [data-action="admin"]').count(), 0);
+      await page.locator("[data-action=logout]").click();
+      const guestLogin = page.locator('[data-action="guest-signin"]');
+      await guestLogin.click();
       await page.locator("[name=name]").fill("creator");
       await page.locator("[name=password]").fill(password);
       await page.locator("[type=submit]").click();
@@ -196,9 +227,9 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
         true,
       );
       await page.locator("[data-action=logout]").click();
-      await page.locator("#auth").waitFor();
+      await guestLogin.waitFor();
       await page.reload();
-      await page.locator("#auth").waitFor();
+      await guestLogin.waitFor();
       assert.equal(await page.evaluate(async () => (await fetch("/api/session")).status), 401);
     } finally {
       await browser.close();

@@ -2,6 +2,10 @@
 
 The product uses one Persian-first account login. The Creator can use the assistant in the same application via a private server-to-server OpenClaw connection. The [deployment profile](../README.md) remains the way to reach the existing operator tools and device pairing privately. [Platform architecture](../ARCHITECTURE.md)
 
+## Product entry
+
+The homepage opens a Persian-first public preview of Chat, Voice, Vision, Projects, Meetings, Studio and Plans. It uses no guest inference and requests no device permissions. Continuing to a protected section opens the existing sign-in and registration flow in a native dialog. Registration still requires a single-use activation code. A successful sign-in opens the selected section if the role allows it. `/login` opens the dedicated Persian Gate. Unavailable modules display their current status.
+
 ## Review the interface
 
 Run the build and open the generated `dist/review.html` in a regular browser. Choose «مشاهدهٔ پیش‌نمایش», then «دستیار صوتی». The controls show the renderer’s states, real local microphone analysis with browser permission, and analysis of a bundled prerecorded sample. The signed-in screen and the local review use the same robotic particle head. [Voice screen, review files and licenses](VOICE_SCREEN.md)

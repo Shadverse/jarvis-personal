@@ -189,7 +189,7 @@ const server = createServer(async (req, res) => {
     const path = url.pathname;
     if (!path.startsWith("/api/")) {
       if (req.method !== "GET") return json(405, { error: "method" });
-      const target = resolve(root, "." + (["/", "/review"].includes(path) ? "/index.html" : path));
+      const target = resolve(root, "." + (["/", "/login", "/review"].includes(path) ? "/index.html" : path));
       if (
         (!localReview && (path === "/review" || target === resolve(root, "review.html"))) ||
         !target.startsWith(root) ||
