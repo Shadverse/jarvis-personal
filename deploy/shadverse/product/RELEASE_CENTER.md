@@ -49,4 +49,19 @@ node deploy/shadverse/product/release.mjs backup /private/jarvis-state /private/
 node deploy/shadverse/product/release.mjs restore /private/backup-2026-11-28 /private/restore-check
 ```
 
-The backup uses SQLite's online snapshot API and checks integrity. Restore verifies a fresh copy and clears local sessions, activation codes and login attempts. Treat the SQLite snapshot as one part of recovery. Preserve upload bytes, optional worker storage and operator configuration separately under the existing custody policy. Before pointing a service at a restored directory, verify the release and schema and exercise the restore with synthetic data in the isolated environment. Production rollback and upstream session revocation require their own procedures.
+The backup uses SQLite's online snapshot API and checks integrity. Restore verifies a fresh copy and clears local sessions, activation codes and login attempts. Workspace uploads, Studio artifacts, meeting records and tenant binding are SQLite records included in the snapshot. Preserve optional worker or upstream state and operator configuration separately under the existing custody policy. Before pointing a service at a restored directory, verify the release and schema and exercise the restore with synthetic data in the isolated environment. Production rollback and upstream session revocation require their own procedures.
+
+
+## Prepare a signed additive schema update
+
+For a signed schema-1 candidate, include `"targetSchema": 1` and `"sourceCommit": "<40-character commit hash>"` in the manifest. Additive migration creates the session revocation index and writes the signed version, commit and artifact digest into the prepared database. A candidate must declare compatibility with installed schema 0. An existing trusted-key and monotonic-version policy still applies.
+
+```sh
+node deploy/shadverse/product/release.mjs backup /private/jarvis-state /private/pristine
+node deploy/shadverse/product/release.mjs prepare /private/pristine /private/prepared /private/candidate.json /private/candidate.sig /trusted/release-ed25519.pub /private/candidate.tar.gz 1.3.0 preview
+node deploy/shadverse/product/release.mjs health /private/prepared
+node deploy/shadverse/product/release.mjs rollback /private/pristine /private/rollback-check 0
+node deploy/shadverse/product/release.mjs health /private/rollback-check
+```
+
+Prepare verifies exact archive bytes and uses the installed schema read from the snapshot. Its migration uses fixed bundled SQL, runs on a fresh copy inside a transaction and verifies database integrity and referential constraints. Rollback copies the unchanged pre-update snapshot into another fresh directory and checks the expected schema. Both clear sessions and enrollment codes only in the new copy. Health is a read-only database readiness check. Archive extraction, serving the prepared state, cutover and rollback of a running service remain separately approved operations.

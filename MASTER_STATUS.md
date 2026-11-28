@@ -297,3 +297,10 @@ Voice turns use the existing text stream and request final transcription at the 
 Creator-only account suspension revokes member sessions and prevents new login. An emergency pause survives restarts, gates inference and reviewed device dispatch server-side, stops local in-flight requests, and invalidates pre-pause device approvals. Targeted security fixtures covered roles, CSRF, fresh login after restore, stream disconnect, no retry/persistence of the aborted turn, and device approval replay denial. Isolated tenant entitlements remain operator-managed. [Guardian](deploy/shadverse/product/GUARDIAN.md)
 
 **Continuation.** Add signed offline staging of compatible SQLite copies and rollback from an untouched snapshot. Exercise uploaded document and Studio artifact custody in package 11.
+
+
+## A–Z package 11 · Signed offline preparation and rollback
+
+The update CLI verifies the signed candidate against the actual snapshot schema, prepares the bundled additive migration on a new copy and binds it to the signed module/version manifest and source commit. Offline integrity and foreign-key checks cover the prepared and rollback copies. Local tests verified tamper rejection, exact upload and Studio BLOB preservation, old-schema restore, intact source and cleared sessions on copies. No archive code is executed. [Release procedure](deploy/shadverse/product/RELEASE_CENTER.md)
+
+**Continuation.** Run the consolidated, targeted package 12 scenarios. Track any gaps before visual approval and final release-candidate packaging.

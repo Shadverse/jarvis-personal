@@ -36,7 +36,7 @@
 | Provider grants and billing | Provider configuration requires official verified grants. No paid services or real billing are authorized. |
 | Guardian | Session administrator can suspend members and pause inference or reviewed device action admissions. Pauses persist, propagate abort locally and do not reactivate older approvals. Remote cancellation remains subject to the admitted backend. Audit excludes tokens and request contents. |
 | Member session administration | Origin and CSRF protect revocation. The designated Creator can revoke active member sessions only. SQLite commits revocation and the bounded audit together. No session identifiers or credentials appear in the audit response. A fresh login remains possible. |
-| Offline release and recovery | Verifies Ed25519 signatures against an operator-owned key and checks exact archive bytes and installed compatibility. SQLite restore writes a fresh owner-only directory outside Git and clears the restored sessions and activation codes. Full data custody, migrations and rollback remain operator acceptance gates. |
+| Offline release and recovery | Verifies Ed25519 signatures against an operator-owned key and checks exact archive bytes and installed compatibility. SQLite restore writes a fresh owner-only directory outside Git and clears the restored sessions and activation codes. One signed additive migration and snapshot rollback are available on new directories. Local evidence covers uploaded product BLOBs. Trusted custody and running-service cutover remain operator acceptance gates. |
 | Production | Deployment, public Gateway access, production DB changes and infrastructure changes remain gated. |
 
 Use the [live acceptance queue](LIVE_ACCEPTANCE_QUEUE.md) to close staging requirements.

@@ -4,8 +4,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { openDocuments } from "../documents.mjs";
+import { openStudio } from "../studio.mjs";
 import { addUser, getSession, invite, login, openStore } from "../auth.mjs";
-import { copyState, verifyRelease } from "../release.mjs";
+import { copyState, inspectState, prepareRelease, rollbackState, verifyRelease } from "../release.mjs";
 
 test("an offline release requires a trusted signature and matching compatible artifact", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-release-"));
@@ -82,4 +84,73 @@ test("backup captures live SQLite state and restore removes ephemeral authorizat
   }
   assert.ok(getSession(sourceDb, "__Host-jarvis=" + first.id));
   assert.equal(sourceDb.prepare("SELECT COUNT(*) AS n FROM codes").get().n, 1);
+});
+
+
+test("signed preparation and rollback preserve documents and Studio artifacts in independent schemas", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "jarvis-migrate-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const original = join(root, "original");
+  const snapshot = join(root, "snapshot");
+  const prepared = join(root, "prepared");
+  const rollback = join(root, "rollback");
+  const source = openStore(original);
+  t.after(() => source.close());
+  const password = randomUUID();
+  await addUser(source, "creator", password, "creator");
+  const session = await login(source, "creator", password);
+  const owner = source.prepare("SELECT id FROM users WHERE name=?").get("creator").id;
+  const documents = openDocuments(source, null);
+  const uploaded = Buffer.from("حفظ بایت‌های آزمایشی");
+  await documents.change(owner, { operation: "add", name: "source.txt", content: uploaded.toString("base64") });
+  const doc = documents.list(owner)[0];
+  openStudio(source, documents, null);
+  const artifact = Buffer.from("opaque artifact bytes for the snapshot fixture");
+  source.prepare(`INSERT INTO studio_jobs (id,owner,source,format,rtl,created,state,attempts,result)
+    VALUES ('synthetic-artifact',?,?, 'docx',1,0,'completed',1,?)`).run(owner, doc.id, artifact);
+  assert.deepEqual(await copyState(original, snapshot), { status: "backed_up", schema: 0 });
+
+  const pair = generateKeyPairSync("ed25519");
+  const payload = Buffer.from("offline synthetic source archive");
+  const commit = "f".repeat(40);
+  const options = {
+    manifest: join(root, "manifest"), signature: join(root, "signature"),
+    key: join(root, "trusted.pub"), artifact: join(root, "source.tar"),
+    currentVersion: "1.0.0", channel: "preview",
+  };
+  const data = {
+    format: 1, channel: "preview", version: "1.1.0-preview.1", targetSchema: 1, sourceCommit: commit,
+    compatibility: { minVersion: "1.0.0", maxVersionExclusive: "1.1.0", minSchema: 0, maxSchema: 0 },
+    components: { product: "1.1.0-preview.1" }, providers: {},
+    artifact: { bytes: payload.length, sha256: createHash("sha256").update(payload).digest("hex") },
+  };
+  const manifest = Buffer.from(JSON.stringify(data));
+  await writeFile(options.manifest, manifest);
+  await writeFile(options.signature, sign(null, manifest, pair.privateKey));
+  await writeFile(options.key, pair.publicKey.export({ type: "spki", format: "pem" }));
+  await writeFile(options.artifact, Buffer.alloc(payload.length, 1));
+  await assert.rejects(prepareRelease(snapshot, prepared, options), /integrity/);
+  await writeFile(options.artifact, payload);
+  assert.equal((await prepareRelease(snapshot, prepared, options)).status, "prepared");
+  assert.deepEqual(await inspectState(prepared), { status: "ready", schema: 1 });
+  assert.deepEqual(await inspectState(original), { status: "ready", schema: 0 });
+  assert.ok(getSession(source, "__Host-jarvis=" + session.id));
+  await assert.rejects(rollbackState(snapshot, rollback, 1), /snapshot schema changed/);
+  assert.deepEqual(await rollbackState(snapshot, rollback, 0), { status: "restored", schema: 0 });
+
+  for (const [dir, migrated] of [[prepared, true], [rollback, false]]) {
+    const db = openStore(dir);
+    try {
+      const stored = openDocuments(db, null).get(owner, doc.id);
+      assert.deepEqual(Buffer.from(stored.payload), uploaded);
+      assert.deepEqual(Buffer.from(db.prepare("SELECT result FROM studio_jobs WHERE id='synthetic-artifact'").get().result), artifact);
+      assert.equal(getSession(db, "__Host-jarvis=" + session.id), undefined);
+      const record = db.prepare("SELECT name FROM sqlite_schema WHERE name='jarvis_release_migrations'").get();
+      if (migrated) {
+        assert.equal(db.prepare("SELECT commit_hash FROM jarvis_release_migrations").get().commit_hash, commit);
+      } else assert.equal(record, undefined);
+    } finally {
+      db.close();
+    }
+  }
 });

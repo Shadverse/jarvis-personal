@@ -104,18 +104,43 @@ export async function verifyRelease({
     sha256: release.artifact.sha256,
     components: release.components,
     providers: release.providers,
+    ...("targetSchema" in release ? { targetSchema: release.targetSchema } : {}),
+    ...("sourceCommit" in release ? { sourceCommit: release.sourceCommit } : {}),
   };
 }
 
-export async function copyState(source, destination, restore = false) {
-  const sourceFile = join(privateStateDirectory(source), "gate.sqlite");
-  const sourceInfo = await regular(sourceFile, 1_073_741_824);
-  if (
-    sourceInfo.uid !== process.getuid() ||
-    typeof destination !== "string" ||
-    !isAbsolute(destination)
-  )
-    throw Error("state ownership");
+async function databasePath(directory) {
+  const file = join(privateStateDirectory(directory), "gate.sqlite");
+  const info = await regular(file, 1_073_741_824);
+  if (info.uid !== process.getuid()) throw Error("state ownership");
+  return file;
+}
+
+const schemaOf = (db) => db.prepare("PRAGMA user_version").get().user_version;
+function ready(db) {
+  if (db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok" ||
+      db.prepare("PRAGMA foreign_key_check").get())
+    throw Error("database integrity");
+}
+
+export async function inspectState(directory) {
+  const db = new DatabaseSync(await databasePath(directory), { readOnly: true });
+  try {
+    ready(db);
+    db.prepare("SELECT id FROM users LIMIT 1").get();
+    return { status: "ready", schema: schemaOf(db) };
+  } finally {
+    db.close();
+  }
+}
+
+export function copyState(source, destination, restore = false) {
+  return copyPrivateState(source, destination, restore);
+}
+
+async function copyPrivateState(source, destination, restore, { expectedSchema, release } = {}) {
+  const sourceFile = await databasePath(source);
+  if (typeof destination !== "string" || !isAbsolute(destination)) throw Error("state ownership");
   await mkdir(destination, { mode: 0o700 });
   let completed = false;
   let input, output, outputFile;
@@ -125,12 +150,26 @@ export async function copyState(source, destination, restore = false) {
     await backup(input, outputFile);
     await chmod(outputFile, 0o600);
     output = new DatabaseSync(outputFile);
-    if (output.prepare("PRAGMA quick_check").get()?.quick_check !== "ok")
-      throw Error("database integrity");
+    ready(output);
+    if (expectedSchema !== undefined && schemaOf(output) !== expectedSchema)
+      throw Error("snapshot schema changed");
     if (restore) {
       output.exec("BEGIN IMMEDIATE");
       try {
         output.exec("DELETE FROM sessions; DELETE FROM codes; DELETE FROM attempts;");
+        if (release) {
+          output.exec(`
+            CREATE INDEX IF NOT EXISTS jarvis_session_user_expiry ON sessions(user,expires);
+            CREATE TABLE jarvis_release_migrations (
+              schema INTEGER PRIMARY KEY, version TEXT NOT NULL, commit_hash TEXT NOT NULL,
+              artifact_digest TEXT NOT NULL
+            );
+            PRAGMA user_version=1;
+          `);
+          output.prepare("INSERT INTO jarvis_release_migrations VALUES (1,?,?,?)")
+            .run(release.version, release.sourceCommit, release.sha256);
+          ready(output);
+        }
         output.exec("COMMIT");
       } catch (error) {
         output.exec("ROLLBACK");
@@ -139,8 +178,8 @@ export async function copyState(source, destination, restore = false) {
     }
     completed = true;
     return {
-      status: restore ? "restored" : "backed_up",
-      schema: output.prepare("PRAGMA user_version").get().user_version,
+      status: release ? "prepared" : restore ? "restored" : "backed_up",
+      schema: schemaOf(output),
     };
   } finally {
     output?.close();
@@ -150,6 +189,28 @@ export async function copyState(source, destination, restore = false) {
       await rmdir(destination).catch(() => {});
     }
   }
+}
+
+export async function prepareRelease(source, destination, verification) {
+  const db = new DatabaseSync(await databasePath(source), { readOnly: true });
+  let schema;
+  try {
+    schema = schemaOf(db);
+  } finally {
+    db.close();
+  }
+  const release = await verifyRelease({ ...verification, schema });
+  if (schema !== 0 || release.targetSchema !== 1 ||
+      typeof release.sourceCommit !== "string" || !/^[a-f0-9]{40}$/u.test(release.sourceCommit))
+    throw Error("unsupported release migration");
+  const prepared = await copyPrivateState(source, destination, true, { expectedSchema: schema, release });
+  return { ...prepared, release };
+}
+
+export function rollbackState(snapshot, destination, expectedSchema) {
+  if (!Number.isSafeInteger(expectedSchema) || expectedSchema < 0)
+    throw Error("expected rollback schema");
+  return copyPrivateState(snapshot, destination, true, { expectedSchema });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -168,6 +229,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         schema: /^\d+$/u.test(schemaArg) ? Number(schemaArg) : NaN,
         channel,
       });
+    } else if (command === "prepare" && args.length === 8) {
+      const [source, destination, manifest, signature, key, artifact, currentVersion, channel] = args;
+      result = await prepareRelease(source, destination, { manifest, signature, key, artifact, currentVersion, channel });
+    } else if (command === "health" && args.length === 1) {
+      result = await inspectState(args[0]);
+    } else if (command === "rollback" && args.length === 3 && /^\d+$/u.test(args[2])) {
+      result = await rollbackState(args[0], args[1], Number(args[2]));
     } else if (["backup", "restore"].includes(command) && args.length === 2) {
       result = await copyState(args[0], args[1], command === "restore");
     } else throw Error("usage");
