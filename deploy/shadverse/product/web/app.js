@@ -871,6 +871,7 @@ function shell() {
  <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main></div>`;
 }
 function render() {
+  if (page !== "meetings") meetingUI.leave();
   if (page !== "main") textRun?.abort();
   if (page !== "admin" && app.querySelector("[data-action=bootstrap-load]")) bootstrapUI.clear();
   if (page !== "monitor" && app.querySelector("[data-action=device-refresh]")) deviceUI.clear();
@@ -1211,7 +1212,7 @@ app.addEventListener("submit", async (event) => {
     }
     return;
   }
-  if (page === "meetings" && ["meeting-create", "meeting-start", "meeting-entry"].includes(form.id)) {
+  if (page === "meetings" && ["meeting-create", "meeting-start", "meeting-entry", "meeting-audio-start"].includes(form.id)) {
     await meetingUI.submit(form);
     return;
   }
@@ -1950,6 +1951,7 @@ app.addEventListener("click", async (event) => {
     page = location.hash === "#voice" ? "voice" : "main";
   } else if (action === "menu") drawer = !drawer;
   else if (action === "logout") {
+    meetingUI.leave();
     textRun?.abort();
     if (page === "vision") vision.close();
     if (page === "research") research.close();
@@ -2240,6 +2242,7 @@ if (!standalone && window.isSecureContext && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 function suspendAudio() {
+  meetingUI.leave();
   if (page === "vision") {
     vision.close();
     render();

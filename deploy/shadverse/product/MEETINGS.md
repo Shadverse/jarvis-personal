@@ -1,11 +1,22 @@
 # Private meeting records
 
-Meetings uses owned Workspace projects. The Creator and active Pro or Ultra customers can create a meeting with one of four mode labels, a participant count and a retention period of 7, 30 or 90 days. In this offline slice every mode uses private manual entry. The product requests no microphone or camera permission, starts no recording and opens no participation channel.
+Meetings uses owned Workspace projects. The Creator and active Pro or Ultra customers can create a meeting with one of four mode labels, a participant count and a retention period of 7, 30 or 90 days. All modes support private manual entry and optional foreground microphone recording. Camera and participation channels remain disabled.
 
-To start manual entry the account must attest that all participants have consented to private note-taking and retention. Receipt is timestamped. Pause blocks new entries, resume continues the same record, and stop closes it. Stop if a participant withdraws consent. Deleting or expiring a record removes its notes and exports. Meetings persist between service restarts until their retention deadline.
+To start manual entry the account must attest that all participants have consented to private note-taking and retention. Receipt is timestamped. Pause blocks new entries, resume continues the same record, and stop closes it. Use Withdraw consent if a participant withdraws permission. It closes the meeting and rejects new audio chunks. Deleting or expiring a record removes its notes and exports. Meetings persist between service restarts until their retention deadline.
 
 Transcript segments are entered explicitly with a relative timestamp, a participant number and a speaker uncertainty flag. The product does not identify speakers or transcribe audio. Summaries, decisions and action items are manually provided. Closed records can export JSON with the exact entries. The approved optional document worker can render genuine PDF or DOCX minutes from the summaries, decisions and action items. JSON remains available on isolated tenant instances where the document worker is disabled. No content goes to an inference provider.
 
 For each action item, approve task creation after closing the meeting. The approval publishes exactly one task in the owned project from the reviewed title. Assignee and date remain in the minutes. An approved task is an independent Workspace record, so deleting the meeting does not delete that task.
 
-Local tests cover consent, pause/resume, participant uncertainty, timestamps, project and account isolation, immediate plan downgrade, exact single task publication and actual DOCX formatting. Live capture, selected camera frames, private/public advice and participation, approved knowledge retrieval and Persian multi-speaker transcription remain separate work.
+Local tests cover consent, pause/resume, participant uncertainty, timestamps, project and account isolation, immediate plan downgrade, exact single task publication and actual DOCX formatting. Physical device acceptance, selected camera frames, private/public advice and participation, approved knowledge retrieval and Persian multi-speaker transcription remain separate work.
+
+
+## Foreground audio
+
+Open a meeting with recorded manual consent. Confirm that all participants separately agreed to recording and retention, then choose Start audio recording. The server verifies the meeting's current project ownership, session, entitlement and consent before the browser requests any permission. Chromium-compatible MediaRecorder must support WebM/Opus. Other combinations show an unavailable state. Capture requests audio only. It sends chunks to the same private JARVIS instance and never sends media to a transcription or external provider.
+
+Pause flushes pending audio and disables the input track. Resume reuses the same foreground recording. Stop flushes and releases the microphone. Cancel releases it and discards that recording. Navigation, sign-out, hiding the tab and permission loss stop locally. If a permission prompt resolves after leaving, its tracks are released immediately. A network interruption may leave a partial recording containing the accepted prefix. Download it as WebM. Do not rely on continuous capture from a backgrounded tab or mobile screen lock.
+
+An active capture has a 30-second server lease, a 15-minute maximum wall-clock window, at most 512 ordered chunks of 256 KiB, and at most 8 MiB per take. Each owner can retain at most 32 MiB across 18 takes and four per meeting. Every chunk is reauthorized and stored with its sequence, relative time and arrival time. A stopped or interrupted take supports private download and a JSON chunk manifest through the same endpoint. Records and audio are removed on meeting deletion or retention expiry. Previously made backups have their own retention.
+
+Chromium with a synthetic microphone exercised genuine WebM/Opus recording, permission denial, pause, resume, stop, cancel, navigation and sign-out. Physical microphone and supported mobile behavior remain live acceptance tasks.

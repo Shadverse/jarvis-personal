@@ -315,3 +315,10 @@ The targeted product regression pass covered guest activation and workspace retu
 The final visual package remains frozen while provider-backed creative generation, media capture/participation, executable skill lifecycle and external connector acceptance remain open. The reproducible product source snapshot and reviewed hosting templates are available for engineering use. Final candidate signing, visual approval, private-staging acceptance and deployment remain pending. [Offline preparation](deploy/shadverse/product/RELEASE_CANDIDATE.md)
 
 **Continuation.** Extend package 07 with explicit browser capture consent and bounded local audio chunks. Test capture, pause, stop, permission denial and track teardown with synthetic devices. Keep automated transcription, participation and external inference disabled until separately approved.
+
+
+## Meeting audio capture
+
+Locally verified foreground-only WebM/Opus capture uses a separately consented, session-bound take and current meeting/entitlement checks on each chunk. It includes a bounded queue, lease, ordered storage, private WebM and manifest export, and cascade deletion. Chromium with a synthetic microphone verified real browser capture and acquisition/teardown behavior. Physical device acceptance and transcription remain pending. [Meeting guide](deploy/shadverse/product/MEETINGS.md)
+
+**Continuation.** Add provider-neutral source-bound meeting processing requests and complete manual transcript provenance and output links. Keep automated processing disabled without an authorized provider.

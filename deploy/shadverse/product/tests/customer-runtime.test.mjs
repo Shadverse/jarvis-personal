@@ -167,6 +167,11 @@ test("two customer processes and the Creator own separate data and execution bou
   };
   const record = (await alice.api("meetings", privateMeeting, a)).data.meeting;
   assert.equal((await bob.api("meetings?id=" + record.id, undefined, b)).status, 404);
+  assert.equal((await alice.api("meetings", { operation: "start", id: record.id, consent: true }, a)).status, 200);
+  const audio = { operation: "start", id: record.id, consent: true, mime: "audio/webm;codecs=opus" };
+  const take = await alice.api("meeting-audio", audio, a);
+  assert.equal(take.status, 201);
+  assert.equal((await bob.api("meeting-audio", audio, b)).status, 404);
   const job = (await alice.api("workflows", schedule, a)).data.workflows[0];
   assert.equal((await bob.api("workflows", schedule, b)).status, 404);
   assert.equal((await bob.api("workflows", { operation: "cancel", id: job.id }, b)).status, 404);
@@ -188,6 +193,9 @@ test("two customer processes and the Creator own separate data and execution bou
   }
   assert.equal(override(alice, "set", "free", "monthly", future).plan, "free");
   assert.equal((await alice.api("meetings?id=" + record.id, undefined, a)).status, 403);
+  assert.equal((await alice.api("meeting-audio", {
+    operation: "chunk", id: take.data.id, seq: 0, elapsed: 1, data: "GkXfowA=",
+  }, a)).status, 403);
   assert.equal((await alice.api("actions", { ...create, input: { name: "Over quota" } }, a)).data.error, "project_cap");
   assert.equal((await alice.api("actions", undefined, a)).data.projects.length, 6);
   const fullFile = { operation: "add", name: "too-much.txt", content: Buffer.alloc(1048576, 97).toString("base64") };

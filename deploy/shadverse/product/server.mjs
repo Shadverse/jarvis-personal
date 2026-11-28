@@ -34,6 +34,7 @@ import { openGuardian } from "./guardian.mjs";
 import { openIntegrations } from "./integrations.mjs";
 import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
 import { rankContext } from "./memory-context.mjs";
+import { meetingAudioBodyLimit, openMeetingAudio } from "./meeting-audio.mjs";
 import { openMeetings } from "./meetings.mjs";
 import { openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
@@ -55,6 +56,7 @@ const documents = openDocuments(db, documentProcessor, limits);
 const studio = customer ? null : openStudio(db, documents, documentProcessor);
 const actions = openActions(db, limits && (() => limits().projects));
 const meetings = openMeetings(db, actions, documentProcessor);
+const meetingAudio = openMeetingAudio(db, meetings);
 const workflows = openWorkflows(db);
 const actionIntents = openActionIntents(actions);
 const memory = openMemory(db, limits && (() => limits().notes));
@@ -135,7 +137,7 @@ const models = modelPolicy && createModelRegistry(db, modelPolicy);
 const customerRoutes = new Set([
   "/api/activate", "/api/login", "/api/logout", "/api/session", "/api/conversation",
   "/api/actions", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
-  "/api/devices", "/api/entitlement", "/api/meetings",
+  "/api/devices", "/api/entitlement", "/api/meetings", "/api/meeting-audio",
 ]);
 const skillInventory = customer ? null : await loadSkillInventory(process.env, gateway?.port).catch(() => {
   console.error("Invalid OpenClaw skills inventory profile.");
@@ -209,6 +211,7 @@ function lookupContext(session, options, message) {
 function runLocalWorkflows() {
   try {
     meetings.purge();
+    meetingAudio.expire();
     if (!entitlements || entitlements.allowsWorkflows()) workflows.tick();
   } catch {
     console.error("Local workflow cycle failed; scheduled work will remain eligible for retry.");
@@ -313,6 +316,21 @@ const server = createServer(async (req, res) => {
         if (projectId === null) return json(200, actions.list(session.userId));
         const result = actions.listTasks(session.userId, projectId);
         return json(actionStatus(result), result);
+      }
+      if (path === "/api/meeting-audio") {
+        if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+          return json(403, { error: "plan_required" });
+        const id = url.searchParams.get("take");
+        const { status, bytes, ...result } = id
+          ? meetingAudio.read(session, id, url.searchParams.get("manifest") === "1")
+          : meetingAudio.view(session, url.searchParams.get("meeting"));
+        if (!bytes) return json(status, result);
+        res.writeHead(200, {
+          "Content-Type": "audio/webm",
+          "Content-Disposition": 'attachment; filename="jarvis-meeting.webm"',
+          "Content-Length": bytes.length,
+        });
+        return res.end(bytes);
       }
       if (path === "/api/meetings") {
         if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
@@ -423,6 +441,7 @@ const server = createServer(async (req, res) => {
     const manageDocuments = path === "/api/documents";
     const manageStudio = path === "/api/studio";
     const manageMeetings = path === "/api/meetings";
+    const captureMeeting = path === "/api/meeting-audio";
     const executeAction = path === "/api/actions";
     const manageWorkflows = path === "/api/workflows";
     const manageDevices = path === "/api/devices";
@@ -441,6 +460,7 @@ const server = createServer(async (req, res) => {
       manageDocuments ||
       manageStudio ||
       manageMeetings ||
+      captureMeeting ||
       executeAction ||
       manageWorkflows ||
       manageDevices ||
@@ -484,7 +504,7 @@ const server = createServer(async (req, res) => {
     if (visionRequest && !vision) return json(503, { error: "vision_unavailable" });
     const chunks = [];
     let length = 0;
-    const maxBody = manageBootstrap
+    const maxBody = captureMeeting ? meetingAudioBodyLimit : manageBootstrap
       ? bootstrapBodyLimit
       : visionRequest
         ? visionBodyLimit
@@ -635,6 +655,14 @@ const server = createServer(async (req, res) => {
           ? actionIntents.execute(session, body)
           : actions.execute(session.userId, body);
       return json(actionStatus(result), result);
+    }
+    if (captureMeeting) {
+      if (getSession(db, req.headers.cookie)?.id !== session.id ||
+          (entitlements && !entitlements.active())) return json(401, { error: "auth" });
+      if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+        return json(403, { error: "plan_required" });
+      const { status, ...result } = meetingAudio.change(session, body);
+      return json(status, result);
     }
     if (manageMeetings) {
       if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")

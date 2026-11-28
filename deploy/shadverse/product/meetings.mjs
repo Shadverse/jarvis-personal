@@ -29,10 +29,15 @@ export function openMeetings(db, actions, processor) {
       UNIQUE(meeting,seq)
     );
   `);
+  if (!db.prepare("PRAGMA table_info(meetings)").all().some(({ name }) => name === "withdrawn"))
+    db.exec("ALTER TABLE meetings ADD COLUMN withdrawn INTEGER");
+  const withdraw = db.prepare("UPDATE meetings SET state='closed',withdrawn=? WHERE id=?");
   const purge = db.prepare("DELETE FROM meetings WHERE expires<=?");
-  const get = db.prepare(`SELECT id,project,title,mode,participants,state,created,expires,consent
-    FROM meetings WHERE id=? AND owner=? AND expires>?`);
-  const list = db.prepare(`SELECT id,project,title,mode,participants,state,created,expires,consent
+  const get = db.prepare(`SELECT id,project,title,mode,participants,state,created,expires,consent,withdrawn
+    FROM meetings WHERE id=? AND owner=? AND expires>? AND EXISTS (
+      SELECT 1 FROM workspace_projects p WHERE p.id=meetings.project AND p.owner=meetings.owner
+    )`);
+  const list = db.prepare(`SELECT id,project,title,mode,participants,state,created,expires,consent,withdrawn
     FROM meetings WHERE owner=? AND expires>? ORDER BY created DESC,id`);
   const create = db.prepare(`INSERT INTO meetings (id,owner,project,title,mode,participants,state,created,expires)
     SELECT ?,?,?,?,?,?,'ready',?,? WHERE (SELECT count(*) FROM meetings WHERE owner=?)<12`);
@@ -54,6 +59,7 @@ export function openMeetings(db, actions, processor) {
 
   return {
     purge() { purge.run(Date.now()); },
+    authorization(owner, id) { return get.get(id, owner, Date.now()); },
     view,
     async export(owner, id, format, rtl, signal) {
       if (!id) return invalid;
@@ -145,6 +151,11 @@ export function openMeetings(db, actions, processor) {
       if (operation === "delete") {
         remove.run(body.id, owner);
         return view(owner);
+      }
+      if (operation === "withdraw") {
+        if (!["open", "paused"].includes(meeting.state)) return conflict;
+        withdraw.run(now, body.id);
+        return view(owner, body.id);
       }
       if (!Object.hasOwn(nextState, operation)) return invalid;
       if (operation === "stop" ? !["open", "paused"].includes(meeting.state) : transitions[operation] !== meeting.state)
