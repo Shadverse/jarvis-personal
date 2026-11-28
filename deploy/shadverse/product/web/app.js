@@ -35,6 +35,7 @@ let tab = "history",
   revocations = [],
   skillInventory = null,
   modelRegistry = null,
+  studioState = null,
   connectorState = null,
   connectorBusy = false,
   micState = "";
@@ -102,6 +103,7 @@ function stopAudio() {
   }
 }
 function clearWorkspace() {
+  studioState = null;
   modelChoices = null;
   routingChoice = null;
   textRun?.abort();
@@ -155,6 +157,7 @@ const names = () => ({
   research: t("پژوهش جارویس", "JARVIS Research"),
   workspace: t("فضای کار", "Workspace"),
   monitor: t("پایش و ابزارها", "Monitor & tools"),
+  studio: t("استودیو", "Studio"),
   plans: t("اشتراک", "Subscription"),
   admin: t("مدیریت سازنده", "Creator administration"),
   history: t("گفت‌وگوها", "Conversations"),
@@ -170,6 +173,7 @@ const glyph = {
   research: "search",
   workspace: "folder",
   monitor: "wave",
+  studio: "layers",
   plans: "plan",
   admin: "shield",
   history: "chat",
@@ -259,8 +263,9 @@ function guestModules() {
       description: t("ثبت صورت‌جلسه با رضایت شرکت‌کنندگان در دست توسعه است.", "Consent-based meeting notes are in development."),
     },
     studio: {
-      name: t("استودیو", "Studio"),
-      description: t("تولید رسانه پس از تأیید ارائه‌دهندگان عرضه می‌شود.", "Media generation awaits provider approval."),
+      name: label("studio"),
+      description: t("گزارش اسناد در حساب Creator. تولید رسانه در انتظار تأیید ارائه‌دهندگان است.", "Document reports for the Creator account. Media generation awaits provider approval."),
+      destination: "studio",
     },
     plans: {
       name: label("plans"),
@@ -719,6 +724,48 @@ function plans() {
  <div class="surface"><h2>${t("مصرف و سهمیه", "Usage and quotas")}</h2><p class="sub">${t("قیمت‌گذاری، سهمیه و خرید اشتراک در مرحلهٔ بعد تعیین می‌شود.", "Pricing, quotas and purchasing are planned.")}</p></div></div>`
   );
 }
+function studio() {
+  const data = studioState;
+  const formats = data?.registry.capabilities.find(({ id }) => id === "document.report")?.formats ?? [];
+  const status = {
+    queued: t("در صف", "Queued"), running: t("در حال تولید", "Generating"),
+    completed: t("آمادهٔ دانلود", "Ready to download"), failed: t("ناموفق", "Failed"),
+    canceled: t("لغوشده", "Canceled"),
+  };
+  return title("studio") + `<section class="surface stack">
+    <p class="sub">${t("تولید تصویر، ویدئو، صدا و موسیقی در دسترس نیست.", "Image, video, audio and music generation are unavailable.")}</p>
+    ${button("studio-refresh", t("به‌روزرسانی", "Refresh"))}
+    ${formats.length && data.sources.length ? `<form id="studio-create" class="controls">
+      <label>${t("سند منبع", "Source document")} <select name="source">${data.sources.map((file) =>
+        `<option value="${safe(file.id)}">${safe(file.name)}</option>`).join("")}</select></label>
+      <label>${t("قالب", "Format")} <select name="format">${formats.map((format) =>
+        `<option>${safe(format)}</option>`).join("")}</select></label>
+      <button type="submit" class="primary">${t("ساخت گزارش", "Generate report")}</button>
+    </form>` : data ? `<p class="sub">${formats.length
+      ? t("ابتدا سندی در فضای کار ذخیره کنید.", "Save a document in Workspace first.")
+      : t("گزارش‌ساز محلی پیکربندی نشده است.", "The local report worker is unavailable.")}</p>` : ""}
+    ${data ? `<p class="sub">${t("تلاش‌های امروز", "Attempts today")} <bdi>${data.quota.used} / ${data.quota.dailyAttempts}</bdi></p>` : ""}
+    ${(data?.jobs ?? []).map((job) => `<div class="work-row"><bdi>${safe(job.format)} · ${status[job.state]}</bdi>
+      ${job.state === "completed" ? `<a class="outline" href="/api/studio?artifact=${encodeURIComponent(job.id)}">${t("دانلود", "Download")}</a>` : ""}
+      ${["queued", "running"].includes(job.state)
+        ? button("studio-cancel-" + job.id, t("لغو", "Cancel"))
+        : button("studio-delete-" + job.id, t("حذف", "Delete"))}
+      ${job.state === "failed" && job.attempts < 2 ? button("studio-retry-" + job.id, t("تلاش دوباره", "Retry")) : ""}
+      </div>`).join("")}</section>`;
+}
+async function updateStudio(body) {
+  const requester = session;
+  try {
+    const view = await api("studio", body);
+    if (session !== requester || page !== "studio") return;
+    studioState = view;
+  } catch (error) {
+    if (session !== requester || page !== "studio") return;
+    if (error.message === "auth") return returnToGate();
+    feedback = errorText(error.message);
+  }
+  render();
+}
 function adminSkills() {
   if (!session?.skillsAdmin) return "";
   const states = {
@@ -764,11 +811,11 @@ function admin() {
 function shell() {
   const creator = session?.role === "creator" || review;
   return `<div class="shell${page === "voice" ? " voice-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
- <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research"] : []), "workspace", "monitor"].map(nav).join("")}</nav>
+ <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", "monitor"].map(nav).join("")}</nav>
  <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${creator ? nav("admin") : ""}</nav>
  <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span>${button("logout", icon("logout") + t("خروج", "Sign out"), "navbtn")}</div></aside>
  <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><strong class="topname">${productName()}</strong><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
- <div class="page">${{ main: home, voice, vision: vision.view, research: research.view, workspace: space, monitor, plans, admin }[page]()}${notice()}</div>
+ <div class="page">${{ main: home, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, plans, admin }[page]()}${notice()}</div>
  <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main></div>`;
 }
 function render() {
@@ -845,6 +892,9 @@ function errorText(code) {
   const errors = {
     account_unavailable: t("حساب در حال حاضر فعال نیست.", "This account is currently inactive."),
     skills_unavailable: t("خواندن فهرست مهارت‌ها ممکن نشد.", "The skill inventory could not be read."),
+    studio_provider_disabled: t("ارائه‌دهنده در دسترس نیست.", "The provider is unavailable."),
+    studio_limit: t("سهمیهٔ ساخت گزارش پر شده است.", "The report quota has been reached."),
+    studio_missing: t("سند یا کار در دسترس نیست.", "The document or job is unavailable."),
     plan_required: t("این قابلیت در طرح فعلی در دسترس نیست.", "Your current plan does not include this feature."),
     routing_invalid: t("مسیر مدل نامعتبر است.", "Invalid model route."),
     credentials: t("نام کاربری یا رمز عبور درست نیست.", "Incorrect username or password."),
@@ -1084,6 +1134,15 @@ app.addEventListener("submit", async (event) => {
     }
     return;
   }
+  if (form.id === "studio-create" && page === "studio") {
+    const fields = new FormData(form);
+    form.querySelector("[type=submit]").disabled = true;
+    await updateStudio({
+      operation: "create", capability: "document.report",
+      source: fields.get("source"), format: fields.get("format"), lang,
+    });
+    return;
+  }
   if (form.id !== "auth") return;
   if (standalone) {
     feedback = t("برای ورود، پیش‌نمایش سرور را باز کنید.", "Open the server preview to sign in.");
@@ -1291,6 +1350,12 @@ app.addEventListener("click", async (event) => {
   if (!control) return;
   const action = control.dataset.action;
   feedback = "";
+  if (page === "studio" && action.startsWith("studio-")) {
+    control.disabled = true;
+    const jobAction = /^studio-(cancel|retry|delete)-([0-9a-f-]{36})$/u.exec(action);
+    await updateStudio(jobAction ? { operation: jobAction[1], id: jobAction[2] } : undefined);
+    return;
+  }
   if (page === "guest" && action.startsWith("guest-")) {
     if (authInFlight) return;
     if (action === "guest-dismiss") {
@@ -1852,9 +1917,9 @@ app.addEventListener("click", async (event) => {
     drawer = false;
   } else if (action.startsWith("remove-")) files.splice(Number(action.slice(7)), 1);
   else if (["month", "year"].includes(action)) period = action;
-  else if (["main", "voice", "vision", "research", "workspace", "monitor", "plans", "admin"].includes(action)) {
+  else if (["main", "voice", "vision", "research", "workspace", "monitor", "studio", "plans", "admin"].includes(action)) {
     if (action === "admin" && !review && session?.role !== "creator") return;
-    if (["vision", "research"].includes(action) && (review || session?.role !== "creator")) return;
+    if (["vision", "research", "studio"].includes(action) && (review || session?.role !== "creator")) return;
     stopAudio();
     demoState = "idle";
     micState = "";
@@ -1894,6 +1959,7 @@ app.addEventListener("click", async (event) => {
   }
   render();
   if (action === "monitor" && session && !review) void updateConnector();
+  if (action === "studio" && session) void updateStudio();
   if (privateProjects() && (!projectsLoaded || ["workspace", "tab-projects"].includes(action))) void updateProjects();
   if (workspaceMemory() && loadedMemoryScope !== memoryScope()) void loadWorkspaceMemory();
   if (personalDocuments() && privateDocuments === null) void updateDocuments();
@@ -2035,11 +2101,12 @@ function showSession(user) {
   reveal = false;
   drawer = false;
   feedback = "";
-  page = destination === "vision" && user.role !== "creator" ? "main" : destination;
-  if (page !== destination) feedback = t("بینایی به دسترسی Creator نیاز دارد.", "Vision requires Creator access.");
+  page = ["vision", "studio"].includes(destination) && user.role !== "creator" ? "main" : destination;
+  if (page !== destination) feedback = t("این بخش به دسترسی Creator نیاز دارد.", "This section requires Creator access.");
   if (page === "workspace") tab = "projects";
   render();
   if (privateProjects()) void updateProjects();
+  else if (page === "studio") void updateStudio();
   else if (page === "main") void loadConversation();
 }
 if (standalone && location.hash === "#voice") {

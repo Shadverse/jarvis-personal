@@ -7,7 +7,8 @@ const maximumOutput = 3_100_000;
 export async function loadDocumentProcessor(python = process.env.JARVIS_DOCUMENT_PYTHON) {
   if (!python || !isAbsolute(python)) return null;
   let active = 0;
-  async function run(payload) {
+  async function run(payload, signal) {
+    if (signal?.aborted) return { error: "file_processor" };
     if (active >= 2) return { error: "file_busy" };
     active++;
     try {
@@ -15,7 +16,7 @@ export async function loadDocumentProcessor(python = process.env.JARVIS_DOCUMENT
         const child = spawn(python, ["-I", "-B", script], {
           env: { LANG: "C.UTF-8", PATH: "/usr/bin:/bin" },
           stdio: ["pipe", "pipe", "ignore"],
-          signal: AbortSignal.timeout(8000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
           killSignal: "SIGKILL",
         });
         const chunks = [];

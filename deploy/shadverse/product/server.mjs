@@ -25,6 +25,7 @@ import { loadDeviceActionBackend } from "./device-action-backend.mjs";
 import { openDeviceActions } from "./device-actions.mjs";
 import { loadDeviceInventory, openDeviceGrants } from "./devices.mjs";
 import { analyzeDocument, documentKind, plainFormats, readDocument } from "./document-analysis.mjs";
+import { documentReport, reportTypes } from "./document-report.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
@@ -36,6 +37,7 @@ import { openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch } from "./research.mjs";
 import { loadSkillInventory } from "./skills.mjs";
+import { openStudio } from "./studio.mjs";
 import { visionBodyLimit } from "./vision-image.mjs";
 import { openVision } from "./vision.mjs";
 import { openWorkflows } from "./workflows.mjs";
@@ -47,6 +49,7 @@ const limits = entitlements ? () => entitlements.read().limits : undefined;
 const conversations = openConversations(db);
 const documentProcessor = customer ? null : await loadDocumentProcessor();
 const documents = openDocuments(db, documentProcessor, limits);
+const studio = customer ? null : openStudio(db, documents, documentProcessor);
 const actions = openActions(db, limits && (() => limits().projects));
 const workflows = openWorkflows(db);
 const actionIntents = openActionIntents(actions);
@@ -165,12 +168,6 @@ const types = {
 };
 const cookie = (value, age) =>
   `__Host-jarvis=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
-const reportTypes = {
-  pdf: "application/pdf",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-};
 function documentErrorStatus(error) {
   if (error === "file_missing") return 404;
   if (error === "file_cap") return 409;
@@ -312,6 +309,18 @@ const server = createServer(async (req, res) => {
         const result = actions.listTasks(session.userId, projectId);
         return json(actionStatus(result), result);
       }
+      if (path === "/api/studio") {
+        if (!studio || session.role !== "creator") return json(403, { error: "forbidden" });
+        const id = url.searchParams.get("artifact");
+        if (id === null) return json(200, studio.view(session.userId));
+        const artifact = studio.artifact(session.userId, id);
+        if (!artifact) return json(404, { error: "studio_missing" });
+        res.writeHead(200, {
+          "Content-Type": reportTypes[artifact.format],
+          "Content-Disposition": `attachment; filename="jarvis-studio.${artifact.format}"`,
+        });
+        return res.end(artifact.result);
+      }
       if (path === "/api/documents") {
         const id = url.searchParams.get("id");
         if (id === null)
@@ -326,40 +335,13 @@ const server = createServer(async (req, res) => {
         const bytes = Buffer.from(document.payload);
         const report = url.searchParams.get("report");
         if (report !== null) {
-          if (!documentProcessor?.write.includes(report))
-            return json(503, { error: "file_processor" });
-          const extracted = await readDocument(document, documentProcessor);
-          if (extracted.error) return json(documentErrorStatus(extracted.error), extracted);
-          const analysis = analyzeDocument(document.name, extracted, "");
-          const rtl = url.searchParams.get("lang") !== "en";
-          const lines = analysis.passages.map(({ label, text }) => `${label} · ${text}`);
-          if (analysis.truncated)
-            lines.push(
-              rtl
-                ? "بخشی از محتوا به دلیل محدودیت پردازش حذف شد."
-                : "Processing limits omitted part of the content.",
-            );
-          for (const table of analysis.tables) {
-            lines.push(`${table.label} · ${rtl ? "ردیف‌ها" : "Rows"}: ${table.rowCount}`);
-            for (const column of table.columns)
-              lines.push(
-                `${column.label} · ${rtl ? "تعداد" : "Count"} ${column.count} · ${rtl ? "مجموع" : "Total"} ${column.total ?? "—"} · ${column.min}–${column.max}`,
-              );
-          }
-          const output = await documentProcessor.run({
-            operation: "generate",
-            kind: report,
-            title: document.name,
-            lines: lines.slice(0, 24),
-            tables: extracted.tables,
-            rtl,
-          });
+          const output = await documentReport(document, documentProcessor, report, url.searchParams.get("lang") !== "en");
           if (output.error) return json(documentErrorStatus(output.error), output);
           res.writeHead(200, {
             "Content-Type": reportTypes[report],
             "Content-Disposition": `attachment; filename="jarvis-report.${report}"`,
           });
-          return res.end(Buffer.from(output.content, "base64"));
+          return res.end(output.bytes);
         }
         if (url.searchParams.get("preview") === "1") {
           if (plainFormats.includes(documentKind(document.name)))
@@ -410,6 +392,7 @@ const server = createServer(async (req, res) => {
     const manageMemory = path === "/api/memory";
     const previewMemory = path === "/api/memory/context";
     const manageDocuments = path === "/api/documents";
+    const manageStudio = path === "/api/studio";
     const executeAction = path === "/api/actions";
     const manageWorkflows = path === "/api/workflows";
     const manageDevices = path === "/api/devices";
@@ -425,6 +408,7 @@ const server = createServer(async (req, res) => {
       manageMemory ||
       previewMemory ||
       manageDocuments ||
+      manageStudio ||
       executeAction ||
       manageWorkflows ||
       manageDevices ||
@@ -600,6 +584,11 @@ const server = createServer(async (req, res) => {
           ? actionIntents.execute(session, body)
           : actions.execute(session.userId, body);
       return json(actionStatus(result), result);
+    }
+    if (manageStudio) {
+      if (!studio || session.role !== "creator") return json(403, { error: "forbidden" });
+      const { status, ...result } = studio.change(session.userId, body);
+      return json(status, result);
     }
     if (manageDocuments) {
       if (body?.operation === "analyze") {

@@ -262,3 +262,10 @@ The designated Creator can explicitly admit a 15-minute connection check for one
 A distinct, opt-in action profile can dispatch one fixed passive Windows notification after an explicit expanded device grant and single-use session-bound preview approval. Focused tests proved changed permissions, cross-account and cross-session denial, stale sessions, unsupported commands, cancellation, timeout, revocation during dispatch and exact single OpenClaw CLI invocation. Windows pairing and actual delivery remain pending. [Procedure](deploy/shadverse/product/DEVICE_INVENTORY.md)
 
 **Continuation.** Implement the Creative Studio job lifecycle with a real local document provider and honest provider-disabled states for image, audio, video and music. Require owner-only artifacts, validated output, quota and cancellation.
+
+
+## A–Z package 06 · Creative Studio and local reports
+
+A versioned Studio catalog and bounded, owner-only queue generate real local document reports with verified artifact downloads. Local tests verified quotas, cancel, retry, rejection of invalid output, actual DOCX bytes and cross-account denial. Image, audio, video and music remain explicitly provider-disabled. [Operator and product guide](deploy/shadverse/product/STUDIO.md)
+
+**Continuation.** Implement the offline Meeting record and consent workflow with accurate manual transcript provenance, real minutes exports and explicit project task approval. Keep live transcription and audio participation disabled.

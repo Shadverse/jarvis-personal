@@ -31,6 +31,7 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
   const password = randomUUID();
   await addUser(db, "creator", password, "creator");
   await addUser(db, "member", password, "member", invite(db));
+  await addUser(db, "othercreator", password, "creator");
   db.close();
   const reserve = createServer().listen(0, "127.0.0.1");
   await once(reserve, "listening");
@@ -73,6 +74,13 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
   assert.equal((await get({})).status, 401);
   const creator = await signIn("creator");
   const member = await signIn("member");
+  const otherCreator = await signIn("othercreator");
+  const studio = (headers, id) => fetch(origin + "/api/studio" + (id ? "?artifact=" + id : ""), { headers });
+  assert.equal((await studio(member)).status, 403);
+  const registry = (await (await studio(creator)).json()).registry;
+  assert.equal(registry.version, 1);
+  for (const capability of ["image.generate", "video.generate", "audio.generate", "music.generate"])
+    assert.equal((await post("/api/studio", { operation: "create", capability }, creator)).status, 503);
   const exact = Buffer.from("نام،مقدار\r\nنمونه،۳\r\n", "utf8");
   const upload = { operation: "add", name: "داده.csv", content: exact.toString("base64") };
   assert.equal((await post("/api/documents", upload, { Cookie: member.Cookie })).status, 403);
@@ -191,6 +199,33 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
       );
       artifacts[format] = Buffer.from(await response.arrayBuffer()).toString("base64");
     }
+    const owned = await post("/api/documents", {
+      operation: "add", name: "آزمون استودیو.csv",
+      content: Buffer.from("نام,مبلغ\nاوریون,۱۲\n=1+2,18").toString("base64"),
+    }, creator);
+    const source = (await owned.json()).files[0].id;
+    const jobInput = { operation: "create", capability: "document.report", source, format: "docx", lang: "fa" };
+    assert.equal((await post("/api/studio", { ...jobInput, source: csv }, creator)).status, 404);
+    assert.equal((await post("/api/studio", jobInput, { Cookie: creator.Cookie })).status, 403);
+    const queued = await post("/api/studio", jobInput, creator);
+    assert.equal(queued.status, 202);
+    const initial = await queued.json();
+    const { id } = initial.jobs[0];
+    assert.equal(initial.quota.used, 1);
+    assert.equal(initial.quota.chargedMicros, 0);
+    let status;
+    for (let poll = 0; poll < 80; poll++) {
+      status = (await (await studio(creator)).json()).jobs[0].state;
+      if (status === "completed" || status === "failed") break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(status, "completed");
+    assert.deepEqual((await (await studio(otherCreator)).json()).jobs, []);
+    assert.equal((await studio(otherCreator, id)).status, 404);
+    const result = await studio(creator, id);
+    assert.equal(result.status, 200);
+    assert.match(result.headers.get("content-disposition"), /jarvis-studio\.docx/u);
+    artifacts.docx = Buffer.from(await result.arrayBuffer()).toString("base64");
     execFileSync(python, ["-I", "-B", fixtureScript, "verify"], {
       input: JSON.stringify(artifacts),
     });

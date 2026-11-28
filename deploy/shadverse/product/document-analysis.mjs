@@ -50,12 +50,12 @@ export function parseCsv(text) {
   return { rows, truncated };
 }
 
-export async function readDocument(document, processor) {
+export async function readDocument(document, processor, signal) {
   const kind = documentKind(document.name);
   const bytes = Buffer.from(document.payload);
   if (!plainFormats.includes(kind)) {
     if (!processor?.read.includes(kind)) return { error: "file_processor" };
-    return processor.run({ operation: "extract", kind, content: bytes.toString("base64") });
+    return processor.run({ operation: "extract", kind, content: bytes.toString("base64") }, signal);
   }
   const text = bytes.toString("utf8").replace(/^\uFEFF/u, "");
   if (kind === "csv") {
