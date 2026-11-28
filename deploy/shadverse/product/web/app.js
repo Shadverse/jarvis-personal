@@ -34,6 +34,7 @@ let tab = "history",
   demoState = "idle",
   users = null,
   revocations = [],
+  guardianState = null,
   skillInventory = null,
   modelRegistry = null,
   studioState = null,
@@ -813,6 +814,24 @@ function adminSkills() {
         <bdi>${safe(skill.name)}${skill.version ? " · " + safe(skill.version) : ""}</bdi>
         <span>${states[skill.status]}</span></div>`).join("")}`;
 }
+function guardianControls() {
+  if (!guardianState || !session?.sessionAdmin) return "";
+  const featureLabels = {
+    inference: t("استنتاج و بینایی", "Inference and vision"),
+    device_actions: t("اقدام دستگاه", "Device actions"),
+  };
+  const actions = {
+    pause: t("توقف", "Pause"), resume: t("ازسرگیری", "Resume"),
+    suspend: t("تعلیق حساب", "Suspend account"), restore: t("بازیابی حساب", "Restore account"),
+  };
+  return `<h2>${t("کنترل اضطراری", "Emergency controls")}</h2>
+    ${guardianState.features.map(({ id, paused }) => `<div class="auditrow split">
+      <span>${featureLabels[id]} · ${paused ? t("متوقف", "Paused") : t("مجاز", "Allowed")}</span>
+      ${button("guardian-" + (paused ? "resume-" : "pause-") + id, actions[paused ? "resume" : "pause"])}</div>`).join("")}
+    ${guardianState.audit.map(({ operation, target, time }) => `<div class="auditrow split">
+      <span>${actions[operation]}</span><bdi>${safe(featureLabels[target] ?? target)}</bdi>
+      <bdi>${safe(new Date(time).toLocaleString(lang))}</bdi></div>`).join("")}`;
+}
 function admin() {
   const sessionAudit = session?.sessionAdmin && revocations.length
     ? `<h2>${t("ابطال‌های اخیر", "Recent session revocations")}</h2>
@@ -834,8 +853,11 @@ function admin() {
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
   return (
     title("admin") +
-    `<div class="surface stack"><h2>${t("کاربران", "Users")}</h2>${users ? users.map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi><span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")}</span>${session?.sessionAdmin && u.role === "member" ? button("revoke-member-" + safe(u.name), t("ابطال نشست‌ها", "Revoke sessions")) : ""}</div>`).join("") : `<p class="sub">${t("فهرست حساب‌ها فقط در نشست سازنده در دسترس است.", "The account list requires a Creator session.")}</p>`}
- ${sessionAudit}${models}${adminSkills()}<h2>${t("کنترل‌های برنامه‌ریزی‌شده", "Planned controls")}</h2><p class="sub">${t("مدیریت اشتراک و مدل‌ها، گزارش هزینه، صدور کد، ثبت رویدادها و توقف اضطراری.", "Subscription and model management, cost reporting, code issuance, audit and emergency stop.")}</p></div>` + deviceUI.admin() + bootstrapUI.view()
+    `<div class="surface stack"><h2>${t("کاربران", "Users")}</h2>${users ? users.map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi><span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")}</span>${session?.sessionAdmin && u.role === "member" ? button("revoke-member-" + safe(u.name), t("ابطال نشست‌ها", "Revoke sessions")) : ""}
+    ${guardianState && u.role === "member" ? (guardianState.suspended.includes(u.name)
+      ? button("guardian-restore-" + safe(u.name), t("رفع تعلیق", "Restore"))
+      : button("guardian-suspend-" + safe(u.name), t("تعلیق حساب", "Suspend account"))) : ""}</div>`).join("") : `<p class="sub">${t("فهرست حساب‌ها فقط در نشست سازنده در دسترس است.", "The account list requires a Creator session.")}</p>`}
+ ${sessionAudit}${models}${adminSkills()}${guardianControls()}<h2>${t("کنترل‌های برنامه‌ریزی‌شده", "Planned controls")}</h2><p class="sub">${t("مدیریت اشتراک و مدل‌ها، گزارش هزینه، صدور کد، ثبت رویدادها و توقف اضطراری.", "Subscription and model management, cost reporting, code issuance, audit and emergency stop.")}</p></div>` + deviceUI.admin() + bootstrapUI.view()
   );
 }
 function shell() {
@@ -922,6 +944,7 @@ function errorText(code) {
   const errors = {
     account_unavailable: t("حساب در حال حاضر فعال نیست.", "This account is currently inactive."),
     skills_unavailable: t("خواندن فهرست مهارت‌ها ممکن نشد.", "The skill inventory could not be read."),
+    feature_paused: t("این قابلیت به‌طور موقت متوقف شده است.", "This feature is temporarily paused."),
     studio_provider_disabled: t("ارائه‌دهنده در دسترس نیست.", "The provider is unavailable."),
     studio_limit: t("سهمیهٔ ساخت گزارش پر شده است.", "The report quota has been reached."),
     studio_missing: t("سند یا کار در دسترس نیست.", "The document or job is unavailable."),
@@ -1520,6 +1543,27 @@ app.addEventListener("click", async (event) => {
     await runPersianTurn(true);
     return;
   }
+  const guardAction = /^guardian-(pause|resume|suspend|restore)-([a-zA-Z0-9_.-]+)$/u.exec(action);
+  if (guardAction && page === "admin" && session?.sessionAdmin) {
+    const [, operation, target] = guardAction;
+    if (["pause", "suspend"].includes(operation) &&
+        !confirm(t("این تغییر دسترسی اعمال شود؟", "Apply this access change?"))) return;
+    const requester = session;
+    control.disabled = true;
+    try {
+      const result = await api("guardian", { operation, target });
+      const updated = ["pause", "resume"].includes(operation) ? await api("session") : null;
+      if (page !== "admin" || session !== requester) return;
+      guardianState = result;
+      if (updated) Object.assign(requester, updated);
+    } catch (error) {
+      if (page !== "admin" || session !== requester) return;
+      if (error.message === "auth") returnToGate();
+      else feedback = errorText(error.message);
+    }
+    render();
+    return;
+  }
   if (action.startsWith("revoke-member-") && page === "admin" && session?.sessionAdmin) {
     const member = action.slice("revoke-member-".length);
     if (!confirm(t("همهٔ نشست‌های فعال این عضو باطل شوند؟", "Revoke all active sessions for this member?"))) return;
@@ -1990,6 +2034,7 @@ app.addEventListener("click", async (event) => {
     drawer = false;
     users = null;
     revocations = [];
+    guardianState = null;
     skillInventory = null;
     modelRegistry = null;
     if (page === "plans" && session?.customer) {
@@ -2006,14 +2051,16 @@ app.addEventListener("click", async (event) => {
     if (page === "admin" && !review) {
       try {
         const requester = session;
-        const [result, registry] = await Promise.all([
+        const [result, registry, security] = await Promise.all([
           api("admin"),
           requester.chatAvailable ? api("models") : null,
+          requester.sessionAdmin ? api("guardian") : null,
         ]);
         if (page !== "admin" || session !== requester) return;
         users = result.users;
         revocations = result.revocations ?? [];
         modelRegistry = registry;
+        guardianState = security;
       } catch (err) {
         users = null;
         feedback = errorText(err.message);

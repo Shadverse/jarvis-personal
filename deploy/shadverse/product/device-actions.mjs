@@ -28,6 +28,7 @@ export function openDeviceActions({ grant, supports, dispatch, audit, timeout = 
       if (pending.size >= 64) pending.delete(pending.keys().next().value);
       const plan = {
         id: randomUUID(), device: body.device, revision: before.revision, owner: session.userId,
+        admission: connection,
         expires: Math.min(Date.now() + 120_000, before.expires),
       };
       pending.set(session.id, plan);
@@ -41,7 +42,7 @@ export function openDeviceActions({ grant, supports, dispatch, audit, timeout = 
         typeof body.id !== "string")
       return { status: 400, error: "device_action_invalid" };
     const plan = pending.get(session.id);
-    if (!plan || plan.id !== body.id || plan.owner !== session.userId || !current()) return unavailable;
+    if (!plan || plan.admission.aborted || plan.id !== body.id || plan.owner !== session.userId || !current()) return unavailable;
     if (body.operation === "cancel") {
       pending.delete(session.id);
       audit(plan, "canceled");

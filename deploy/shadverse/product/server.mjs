@@ -30,6 +30,7 @@ import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
 import { loadGateway, postResponses, readGatewayJson } from "./gateway.mjs";
+import { openGuardian } from "./guardian.mjs";
 import { openIntegrations } from "./integrations.mjs";
 import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
 import { rankContext } from "./memory-context.mjs";
@@ -45,6 +46,7 @@ import { openWorkflows } from "./workflows.mjs";
 process.umask(0o077);
 const customer = customerRuntime();
 const db = openStore(process.env.JARVIS_STATE, customer);
+const guardian = customer ? null : openGuardian(db);
 const entitlements = customer ? openEntitlements(db) : null;
 const limits = entitlements ? () => entitlements.read().limits : undefined;
 const conversations = openConversations(db);
@@ -149,13 +151,13 @@ const sessionInfo = (user) => ({
   role: user.role,
   ...(customer ? { customer: true, entitlement: entitlements.read() } : {}),
   csrf: user.csrf,
-  chatAvailable: canChat(user),
-  vision: canChat(user) ? (vision?.limits ?? null) : null,
-  research: canChat(user) && Boolean(research),
+  chatAvailable: canChat(user) && !guardian?.signal("inference").aborted,
+  vision: canChat(user) && !guardian?.signal("inference").aborted ? (vision?.limits ?? null) : null,
+  research: canChat(user) && Boolean(research) && !guardian?.signal("inference").aborted,
   bootstrap: canBootstrap(user),
   sessionAdmin: canRevokeMembers(user),
   skillsAdmin: canInspectSkills(user),
-  deviceActions: Boolean(deviceAction),
+  deviceActions: Boolean(deviceAction) && !guardian?.signal("device_actions").aborted,
   deviceAdmin: user.role === "creator" && user.name.toLowerCase() === deviceAdmin,
 });
 const root = fileURLToPath(new URL("./dist/", import.meta.url));
@@ -396,6 +398,10 @@ const server = createServer(async (req, res) => {
         if (!canChat(session)) return json(403, { error: "forbidden" });
         return json(200, models?.inspect() ?? { status: "unconfigured" });
       }
+      if (path === "/api/guardian") {
+        if (!guardian || !canRevokeMembers(session)) return json(403, { error: "forbidden" });
+        return json(200, guardian.view());
+      }
       if (path === "/api/admin") {
         if (session.role !== "creator") return json(403, { error: "forbidden" });
         return json(200, {
@@ -422,6 +428,7 @@ const server = createServer(async (req, res) => {
     const manageDevices = path === "/api/devices";
     const executeDevice = path === "/api/device-actions";
     const manageAccounts = path === "/api/admin";
+    const manageGuardian = path === "/api/guardian";
     const manageBootstrap = path === "/api/creator/bootstrap";
     const manageIntegrations = path === "/api/integrations";
     if (
@@ -440,6 +447,7 @@ const server = createServer(async (req, res) => {
       executeDevice ||
       manageBootstrap ||
       manageAccounts ||
+      manageGuardian ||
       manageIntegrations ||
       path === "/api/logout"
     ) {
@@ -448,6 +456,8 @@ const server = createServer(async (req, res) => {
         return json(401, { error: "auth" });
       }
       if (req.headers["x-csrf-token"] !== session.csrf) return json(403, { error: "csrf" });
+      if (manageGuardian && (!guardian || !canRevokeMembers(session)))
+        return json(403, { error: "forbidden" });
       if (manageAccounts && !canRevokeMembers(session)) return json(403, { error: "forbidden" });
       if (manageBootstrap && !canBootstrap(session)) return json(403, { error: "forbidden" });
       if (path === "/api/logout") {
@@ -468,6 +478,9 @@ const server = createServer(async (req, res) => {
       if (pending >= 4 || rateLimit(db, "ip/" + req.socket.remoteAddress, 40))
         return json(429, { error: "limit" });
     }
+    const safety = chat || visionRequest || researchRequest ? guardian?.signal("inference")
+      : executeDevice ? guardian?.signal("device_actions") : undefined;
+    if (safety?.aborted) return json(503, { error: "feature_paused" });
     if (visionRequest && !vision) return json(503, { error: "vision_unavailable" });
     const chunks = [];
     let length = 0;
@@ -491,6 +504,11 @@ const server = createServer(async (req, res) => {
     } catch {
       return json(400, { error: "invalid" });
     }
+    if (manageGuardian) {
+      const { status, ...result } = guardian.change(session.userId, body);
+      return json(status, result);
+    }
+    if (safety?.aborted) return json(503, { error: "feature_paused" });
     if (manageAccounts) {
       if (
         body?.operation !== "revoke_member_sessions" ||
@@ -508,10 +526,12 @@ const server = createServer(async (req, res) => {
       if (rateLimit(db, "research/" + session.userId, 12)) return json(429, { error: "limit" });
       if (res.destroyed) return;
       const cancel = new AbortController();
+      const signal = safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal;
       const onClose = () => cancel.abort();
       res.once("close", onClose);
       try {
-        const result = await research.run(session, body, cancel.signal);
+        const result = await research.run(session, body, signal);
+        if (!res.destroyed && safety?.aborted) return json(503, { error: "feature_paused" });
         if (result && !res.destroyed) {
           const { status, ...data } = result;
           return json(status, data);
@@ -531,10 +551,12 @@ const server = createServer(async (req, res) => {
         return json(400, { error: "invalid" });
       if (res.destroyed) return;
       const cancel = new AbortController();
+      const signal = safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal;
       const onClose = () => cancel.abort();
       res.once("close", onClose);
       try {
-        const result = await vision.analyze(session, body, cancel.signal);
+        const result = await vision.analyze(session, body, signal);
+        if (!res.destroyed && safety?.aborted) return json(503, { error: "feature_paused" });
         if (result && !res.destroyed) {
           const { status, ...data } = result;
           return json(status, data);
@@ -576,12 +598,14 @@ const server = createServer(async (req, res) => {
       if (!deviceAction) return json(403, { error: "device_action_unavailable" });
       if (rateLimit(db, "device-action/" + session.userId, 40)) return json(429, { error: "limit" });
       const cancel = new AbortController();
+      const signal = safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal;
       const onClose = () => cancel.abort();
       res.once("close", onClose);
       try {
         const { status, ...result } = await deviceAction(
-          session, body, () => getSession(db, req.headers.cookie)?.id === session.id, cancel.signal,
+          session, body, () => getSession(db, req.headers.cookie)?.id === session.id, signal,
         );
+        if (!res.destroyed && safety?.aborted) return json(503, { error: "feature_paused" });
         if (!res.destroyed) return json(status, result);
         return;
       } finally {
@@ -760,6 +784,7 @@ const server = createServer(async (req, res) => {
         return res.end();
       };
       const cancel = new AbortController();
+      const signal = safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal;
       const onClose = () => cancel.abort();
       res.once("close", onClose);
       try {
@@ -786,11 +811,12 @@ const server = createServer(async (req, res) => {
             gateway.token,
             120_000,
             attempt?.route.model,
-            cancel.signal,
+            signal,
           ).catch(() => null);
           if (!upstream) {
             if (attempt) models.finish(attempt, "uncertain", null);
-            if (cancel.signal.aborted) return;
+            if (signal.aborted)
+              return !res.destroyed && safety?.aborted ? complete(503, { error: "feature_paused" }) : undefined;
             return json(502, { error: "gateway" });
           }
           if (upstream.statusCode !== 200) {
@@ -802,7 +828,7 @@ const server = createServer(async (req, res) => {
                 error.error.message ===
                   `Model '${attempt.route.model}' is not allowed for agent 'main'.`;
               models.finish(attempt, notAdmitted ? "rejected" : "uncertain", null);
-              if (notAdmitted && retry + 1 < maxAttempts && !cancel.signal.aborted) {
+              if (notAdmitted && retry + 1 < maxAttempts && !signal.aborted) {
                 exclude.add(attempt.route.model);
                 continue;
               }
@@ -853,9 +879,9 @@ const server = createServer(async (req, res) => {
             .map((part) => part.text)
             .join("\n")
             .trim();
-          if (cancel.signal.aborted) {
+          if (signal.aborted) {
             if (attempt) models.finish(attempt, "uncertain", usage);
-            return;
+            return !res.destroyed && safety?.aborted ? complete(503, { error: "feature_paused" }) : undefined;
           }
           if (!hasSession()) {
             if (attempt) models.finish(attempt, "uncertain", usage);

@@ -49,6 +49,9 @@ export function openStore(dir, customer = customerRuntime()) {
     db.exec(`
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL CHECK(role IN ('creator','member')), salt TEXT NOT NULL, hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user INTEGER REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS member_suspensions (
+      user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, suspended INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS codes(id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS account_session_audit(
@@ -110,7 +113,9 @@ export function invite(db) {
 export async function login(db, name, password) {
   const user = db.prepare("SELECT * FROM users WHERE name=?").get(name);
   const secret = await hash(password, user?.salt ?? dummySalt);
-  if (!user || !timingSafeEqual(secret, Buffer.from(user.hash, "hex"))) return null;
+  if (!user || !timingSafeEqual(secret, Buffer.from(user.hash, "hex")) ||
+      (user.role === "member" && db.prepare("SELECT user FROM member_suspensions WHERE user=?").get(user.id)))
+    return null;
   const id = token(),
     csrf = token();
   db.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
@@ -128,7 +133,7 @@ export function getSession(db, cookie = "") {
     match &&
     db
       .prepare(
-        "SELECT s.id,s.csrf,u.id AS userId,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user WHERE s.id=? AND s.expires>?",
+        "SELECT s.id,s.csrf,u.id AS userId,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user WHERE s.id=? AND s.expires>? AND NOT EXISTS (SELECT 1 FROM member_suspensions x WHERE x.user=u.id)",
       )
       .get(digest(match[1]), Date.now())
   );

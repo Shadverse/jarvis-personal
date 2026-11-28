@@ -108,6 +108,7 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
       JARVIS_DEVICES_STATE: runtime,
       JARVIS_DEVICES_PORT: String(nodePort),
       JARVIS_DEVICES_ADMIN: "creator",
+      JARVIS_SESSION_ADMIN: "creator",
       JARVIS_DEVICE_ACTIONS_OPENCLAW: cli,
       JARVIS_DEVICE_ACTIONS_STATE: actionState,
       JARVIS_DEVICE_ACTIONS_PORT: String(actionPort),
@@ -272,5 +273,13 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
     }],
   ]);
   assert.deepEqual(db.prepare("SELECT outcome FROM device_action_audit").get().outcome, "acknowledged");
+
+  const guardPlan = (await (await act(preview)).json()).plan;
+  const guard = (operation) => post("guardian", { operation, target: "device_actions" }, creator);
+  assert.equal((await guard("pause")).status, 200);
+  assert.equal((await act({ operation: "confirm", id: guardPlan.id })).status, 503);
+  assert.equal((await guard("resume")).status, 200);
+  assert.equal((await act({ operation: "confirm", id: guardPlan.id })).status, 404);
+  assert.equal((await readFile(join(actionState, "calls"), "utf8")).split("node.invoke").length, 2);
 
 });

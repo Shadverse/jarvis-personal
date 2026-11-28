@@ -290,3 +290,10 @@ The existing Bootstrap now supports exact fingerprint approval and revocation fo
 Voice turns use the existing text stream and request final transcription at the browser speech-end event. Monitor & tools distinguishes recognition, first useful model text, first playback event, local playback cancel call and turn time. Chromium verified the production browser path against synthetic local recognition, synthesis and Gateway fixtures, including stream and playback cancellation. Actual acoustics, multiturn latency and audio streaming are pending. [Latency procedure](deploy/shadverse/product/CONVERSATION_LATENCY.md)
 
 **Continuation.** Add Creator Guardian's server-enforced emergency pause for private inference and reviewed device dispatch, with a bounded audit. Preserve default behavior until the Creator pauses a capability.
+
+
+## A–Z package 10 · Guardian
+
+Creator-only account suspension revokes member sessions and prevents new login. An emergency pause survives restarts, gates inference and reviewed device dispatch server-side, stops local in-flight requests, and invalidates pre-pause device approvals. Targeted security fixtures covered roles, CSRF, fresh login after restore, stream disconnect, no retry/persistence of the aborted turn, and device approval replay denial. Isolated tenant entitlements remain operator-managed. [Guardian](deploy/shadverse/product/GUARDIAN.md)
+
+**Continuation.** Add signed offline staging of compatible SQLite copies and rollback from an untouched snapshot. Exercise uploaded document and Studio artifact custody in package 11.

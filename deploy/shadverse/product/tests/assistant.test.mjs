@@ -648,6 +648,22 @@ test(
     for (let attempt = 0; attempt < 40 && !upstreamCanceled; attempt++)
       await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(upstreamCanceled, true);
+    upstreamCanceled = false;
+    const emergency = await post("/api/chat", { message: "لغو جریان", stream: true }, owner);
+    assert.match(emergency.headers.get("content-type"), /^text\/event-stream/u);
+    const gate = (operation) => post("/api/guardian", { operation, target: "inference" }, owner);
+    assert.equal((await gate("pause")).status, 200);
+    assert.match(await emergency.text(), /"error":"feature_paused"/u);
+    const beforePausedChat = requests.length;
+    const refused = await post("/api/chat", { message: "ارسال ممنوع" }, owner);
+    assert.equal(refused.status, 503);
+    assert.equal((await refused.json()).error, "feature_paused");
+    assert.equal(requests.length, beforePausedChat);
+    for (let attempt = 0; attempt < 40 && !upstreamCanceled; attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(upstreamCanceled, true);
+    assert.equal((await gate("resume")).status, 200);
+    assert.equal((await post("/api/chat", { message: "بازگشت" }, owner)).status, 200);
     const persistedHistory = await (await history(owner)).text();
     assert.match(persistedHistory, /متن پیوسته/u);
     assert.doesNotMatch(persistedHistory, /لغو جریان|آزمون بخش‌بندی/u);

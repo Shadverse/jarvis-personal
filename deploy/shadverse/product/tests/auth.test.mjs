@@ -139,6 +139,25 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
     assert.equal((await (await get("admin", other.cookie)).json()).revocations, undefined);
     assert.deepEqual(await (await revoke(administrator, "guest")).json(), { count: 0, revocations });
   });
+  await t.test("Guardian suspends and restores members without reviving a session", async () => {
+    await addUser(db, "guardmember", password, "member", invite(db));
+    const admin = await auth("creator"), member = await auth("guardmember"), other = await auth("othercreator");
+    const actor = (entry) => ({ Cookie: entry.cookie, "X-CSRF-Token": entry.body.csrf });
+    const apply = (operation, target, entry = admin) => post("guardian", { operation, target }, actor(entry));
+    assert.equal((await get("guardian", member.cookie)).status, 403);
+    assert.equal((await apply("suspend", "guardmember", other)).status, 403);
+    assert.equal((await apply("suspend", "creator")).status, 404);
+    assert.equal((await post("guardian", { operation: "suspend", target: "guardmember" }, { Cookie: admin.cookie })).status, 403);
+    const suspended = await (await apply("suspend", "guardmember")).json();
+    assert.deepEqual(suspended.suspended, ["guardmember"]);
+    assert.equal((await get("session", member.cookie)).status, 401);
+    assert.equal((await post("login", credentials("guardmember"))).status, 401);
+    const repeated = await (await apply("suspend", "guardmember")).json();
+    assert.equal(repeated.audit.length, 1);
+    assert.equal((await apply("restore", "guardmember")).status, 200);
+    assert.equal((await get("session", member.cookie)).status, 401);
+    assert.equal((await get("session", (await auth("guardmember")).cookie)).status, 200);
+  });
   await t.test("Origin and CSRF checks protect sign-in and logout", async () => {
     const who = await auth("creator");
     assert.equal(
