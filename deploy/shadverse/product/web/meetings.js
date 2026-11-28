@@ -1,7 +1,7 @@
 import { createMeetingRecorder } from "./meeting-recorder.js";
 
 export function createMeetingUI({ api, t, safe, button, title, user, active, render, show, onAuth }) {
-  let data = null, projects = [], busy = false, audio = null, pipeline = null, review = null;
+  let data = null, projects = [], busy = false, audio = null, pipeline = null, review = null, validation = null, validating = false;
   const recorder = createMeetingRecorder({
     api,
     visible: () => active() && !document.hidden && Boolean(user()),
@@ -32,10 +32,16 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
         ${state === "paused" ? button("meeting-audio-resume", t("ادامهٔ ضبط", "Resume recording")) : ""}
         ${state !== "requesting" ? button("meeting-audio-stop", t("توقف ضبط", "Stop recording")) : ""}
         ${button("meeting-audio-cancel", t("لغو و پاک کردن این ضبط", "Cancel and discard recording"))}</div>` : ""}
+      ${validating ? button("meeting-audio-cancel-validation", t("لغو اعتبارسنجی", "Cancel validation")) : ""}
+      ${validation ? `<p role="status" data-audio-validation="${validation.status}">
+        ${validation.status === "complete" ? t("صدا و کُدک تأیید شد.", "Audio and codec verified.") : t("بخش قابل‌بازیابی صدا تأیید شد.", "Recoverable audio prefix verified.")}
+        ${Math.round(validation.durationMs / 1000)}s</p>` : ""}
       ${button("meeting-audio-refresh", t("به‌روزرسانی فهرست ضبط‌ها", "Refresh recordings"))}
       ${(audio?.recordings ?? []).filter((row) => !["recording", "paused"].includes(row.state))
         .map((row) => `<div class="work-row"><bdi>${row.state === "stopped" ? t("متوقف‌شده", "Stopped") : t("قطع‌شده", "Interrupted")}</bdi>
           ${row.bytes ? `<a class="outline" href="/api/meeting-audio?take=${encodeURIComponent(row.id)}">${t("دانلود صدا", "Download audio")}</a>` : ""}
+          ${row.bytes && pipeline?.audioValidation ? button("meeting-audio-validate-" + row.id,
+            t("اعتبارسنجی صدا", "Validate audio"), "outline", validating) : ""}
           ${button("meeting-audio-delete-" + row.id, t("حذف صدا", "Delete audio"))}</div>`).join("")}
     </section>`;
   }
@@ -174,7 +180,7 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
         projects = workspace.projects;
       }
       if (user() === requester && active()) {
-        if (data?.meeting?.id !== result.meeting?.id) audio = pipeline = review = null;
+        if (data?.meeting?.id !== result.meeting?.id) audio = pipeline = review = validation = null;
         data = result;
         if (result.meeting) {
           const target = result.meeting.id;
@@ -238,6 +244,26 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
     if (action.startsWith("meeting-audio-")) {
       const operation = action.slice("meeting-audio-".length);
       const requester = user();
+      if (operation === "cancel-validation") {
+        await api("meeting-pipeline", { operation: "cancel_validation" }).catch(() => {});
+        return;
+      }
+      if (operation.startsWith("validate-") && !validating) {
+        validating = true;
+        validation = null;
+        render();
+        try {
+          const result = await api("meeting-pipeline", { operation: "validate_audio", id, take: operation.slice(9) });
+          if (requester === user() && active() && data?.meeting?.id === id) validation = result.validation;
+        } catch (error) {
+          if (requester === user() && active() && data?.meeting?.id === id && error.message !== "meeting_validation_canceled")
+            show(t("صدا تأیید نشد یا اعتبارسنج در دسترس نیست.", "Audio was rejected or the validator is unavailable."));
+        } finally {
+          validating = false;
+          if (requester === user() && active()) render();
+        }
+        return;
+      }
       if (operation.startsWith("delete-")) {
         if (!confirm(t("این ضبط حذف شود؟", "Delete this recording?"))) return;
         try {
@@ -266,5 +292,5 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
       return load({ body: { operation, id } });
     }
   }
-  return { view, load, submit, click, leave: recorder.leave, clear() { recorder.leave(); data = audio = pipeline = review = null; projects = []; busy = false; } };
+  return { view, load, submit, click, leave: recorder.leave, clear() { recorder.leave(); data = audio = pipeline = review = validation = null; projects = []; busy = false; } };
 }

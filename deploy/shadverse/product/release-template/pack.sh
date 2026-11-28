@@ -15,7 +15,7 @@ product=deploy/shadverse/product
 product_files=()
 while IFS= read -r -d '' entry; do
   case "$entry" in
-    *.mjs|*.md|document-worker.py) product_files+=("$product/$entry") ;;
+    *.mjs|*.md|document-worker.py|meeting-audio-worker.py) product_files+=("$product/$entry") ;;
   esac
 done < <(git -C "$repo" ls-tree -z --name-only "$commit:$product")
 [[ ${#product_files[@]} -gt 0 ]]

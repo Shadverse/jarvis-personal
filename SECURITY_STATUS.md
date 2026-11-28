@@ -44,3 +44,5 @@
 Use the [live acceptance queue](LIVE_ACCEPTANCE_QUEUE.md) to close staging requirements.
 
 All Creator routing strategies enforce the same verified-free eligibility and token admission checks. Manual routing uses one pinned eligible route.
+
+Audio decoding is opt-in and confined in a separate Linux process. File, network and process creation denial is checked during startup. Validation is canceled when authorization is lost.

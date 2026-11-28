@@ -56,3 +56,5 @@ Keep account identifiers, credentials, prompts containing private data, and raw 
 2. In a browser with an installed local Persian recognition pack and local Persian synthesis voice, choose **Voice → Speak Persian** and grant microphone permission for that origin. Say a short synthetic Persian sentence and verify its transcript, live model reply, Persian playback, and matching Text Chat transcript.
 3. Repeat on desktop and mobile where the local pack is available. Cancel during listening, processing and playback. Confirm microphone and playback release, no new turn after cancellation, and Gateway cancellation or explicit uncertainty in staging logs.
 4. With no Persian pack or voice, verify the Persian text fallback and absence of a remote speech call. A prerecorded sample or a microphone level signal does not satisfy this acceptance.
+
+Offline WebM/Opus decoding is VERIFIED LOCAL on synthetic Chromium recordings. Device/browser coverage and deployment worker isolation remain LIVE PENDING.

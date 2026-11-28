@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -24,8 +24,9 @@ test("meeting audio has private sequenced storage and releases the foreground mi
   const port = reserve.address().port;
   await new Promise((resolve) => reserve.close(resolve));
   const origin = "http://localhost:" + port;
+  const python = execFileSync("python3", ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
   const server = spawn(process.execPath, [new URL("../server.mjs", import.meta.url).pathname], {
-    env: { PATH: process.env.PATH, PORT: String(port), JARVIS_ORIGIN: origin, JARVIS_STATE: dir, JARVIS_SESSION_ADMIN: "creator" },
+    env: { PATH: process.env.PATH, PORT: String(port), JARVIS_ORIGIN: origin, JARVIS_STATE: dir, JARVIS_SESSION_ADMIN: "creator", JARVIS_MEETING_AUDIO_PYTHON: python },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exit = once(server, "exit");
@@ -85,6 +86,9 @@ test("meeting audio has private sequenced storage and releases the foreground mi
   assert.equal(reviewed.status, 200);
   assert.equal((await reviewed.json()).selected[0].chunks, 2);
   assert.equal((await post("meeting-pipeline", transcription, other)).status, 404);
+  const validate = (take, who = owner) => post("meeting-pipeline", { operation: "validate_audio", id, take }, who);
+  assert.equal((await validate(capture, other)).status, 404);
+  assert.equal((await validate(capture)).status, 422);
   const stopped = await download(capture);
   assert.equal(stopped.headers.get("content-type"), "audio/webm");
   assert.deepEqual(Buffer.from(await stopped.arrayBuffer()), Buffer.concat([Buffer.from(packet.data, "base64"), Buffer.from("xyz")]));
@@ -183,7 +187,16 @@ test("meeting audio has private sequenced storage and releases the foreground mi
     await link.waitFor();
     const real = await page.request.get(new URL(await link.getAttribute("href"), origin).href);
     assert.equal(real.status(), 200);
-    assert.equal((await real.body()).subarray(0, 4).toString("hex"), "1a45dfa3");
+    const webm = await real.body();
+    assert.equal(webm.subarray(0, 4).toString("hex"), "1a45dfa3");
+    const takeId = new URL(await link.getAttribute("href"), origin).searchParams.get("take");
+    const proof = await validate(takeId);
+    assert.equal(proof.status, 200, await proof.clone().text());
+    assert.equal((await proof.json()).validation.status, "complete");
+    await page.getByRole("button", { name: "اعتبارسنجی صدا" }).click();
+    await page.locator('[data-audio-validation="complete"]').waitFor();
+    const unchanged = await download(takeId);
+    assert.deepEqual(Buffer.from(await unchanged.arrayBuffer()), webm);
     await record();
     await state("recording");
     await action("meeting-audio-cancel").click();

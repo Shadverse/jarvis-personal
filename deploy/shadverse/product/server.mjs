@@ -35,6 +35,7 @@ import { openIntegrations } from "./integrations.mjs";
 import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
 import { rankContext } from "./memory-context.mjs";
 import { meetingAudioBodyLimit, openMeetingAudio } from "./meeting-audio.mjs";
+import { loadMeetingAudioValidator, openMeetingAudioValidation } from "./meeting-audio-validation.mjs";
 import { openMeetingPipeline } from "./meeting-pipeline.mjs";
 import { openMeetings } from "./meetings.mjs";
 import { openMemory } from "./memory.mjs";
@@ -58,6 +59,9 @@ const studio = customer ? null : openStudio(db, documents, documentProcessor);
 const actions = openActions(db, limits && (() => limits().projects));
 const meetings = openMeetings(db, actions, documentProcessor);
 const meetingAudio = openMeetingAudio(db, meetings);
+const audioValidation = openMeetingAudioValidation({
+  validator: await loadMeetingAudioValidator(), meetings, audio: meetingAudio,
+});
 const workflows = openWorkflows(db);
 const actionIntents = openActionIntents(actions);
 const memory = openMemory(db, limits && (() => limits().notes));
@@ -331,7 +335,7 @@ const server = createServer(async (req, res) => {
         if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
           return json(403, { error: "plan_required" });
         const { status, ...result } = meetingPipeline.catalog(session.userId, url.searchParams.get("meeting"));
-        return json(status, result);
+        return json(status, { ...result, audioValidation: audioValidation.available });
       }
       if (path === "/api/meeting-audio") {
         if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
@@ -681,6 +685,31 @@ const server = createServer(async (req, res) => {
           (entitlements && !entitlements.active())) return json(401, { error: "auth" });
       if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
         return json(403, { error: "plan_required" });
+      if (body?.operation === "cancel_validation" && Object.keys(body).length === 1) {
+        const { status, ...result } = audioValidation.cancel(session);
+        return json(status, result);
+      }
+      if (body?.operation === "validate_audio") {
+        if (typeof body.id !== "string" || typeof body.take !== "string" || Object.keys(body).length !== 3)
+          return json(400, { error: "meeting_pipeline_invalid" });
+        const safety = guardian?.signal("meeting_audio");
+        if (safety?.aborted) return json(503, { error: "feature_paused" });
+        if (rateLimit(db, "meeting-audio-validation/" + session.userId, 12))
+          return json(429, { error: "limit" });
+        const cancel = new AbortController();
+        const onClose = () => cancel.abort();
+        res.once("close", onClose);
+        try {
+          const { status, ...result } = await audioValidation.run(session, body.id, body.take,
+            () => getSession(db, req.headers.cookie)?.id === session.id &&
+              (!entitlements || (entitlements.active() && entitlements.read().limits.meetings)),
+            safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal);
+          if (!res.destroyed) return json(status, result);
+          return;
+        } finally {
+          res.off("close", onClose);
+        }
+      }
       const { status, ...result } = meetingPipeline.change(session, body);
       return json(status, result);
     }

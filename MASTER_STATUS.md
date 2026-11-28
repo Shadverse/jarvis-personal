@@ -349,3 +349,7 @@ Creator Guardian can pause recording and permanently interrupt already issued pe
 The targeted cross-module pass completed 21 tests, with no failures or skips. It covers authenticated product paths, synthetic microphone capture in Chromium, ordered WebM storage, reviewed meeting sources and task reminders, connector cancellation and offline recovery. The teardown path was rechecked after ensuring an unexpected recorder-stop error still releases its tracks. The unsigned source snapshot remains engineering-only.
 
 **Next implementation checkpoint.** Add an isolated media decoder and segment validation at the meeting processing boundary. Prove its resource limits and interval integrity using synthetic audio. Add a transcription or diarization adapter only after an exact provider/runtime and its data policy are approved. Actual desktop/mobile device and output acceptance, executable skill custody, external OAuth, creative media, visual approval and final release stay open.
+
+## Audio hardening milestone 1
+
+The opt-in Linux worker uses a bounded WebM parser and maintained libopus decoding after a deny-by-default seccomp probe. Original evidence is retained unchanged. Browser and HTTP fixtures exercised actual synthetic Chromium WebM, limits, malformed and reordered packets, truncated-prefix classification and canceled/withdrawn work. External adapters remain disabled.
