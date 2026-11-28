@@ -28,7 +28,7 @@ Statuses apply to the SHADVERSE product. Upstream OpenClaw capability alone does
 | D | Persistent Creator session context | PARTIALLY IMPLEMENTED | OpenClaw keeps its stable Creator session. The product stores completed text and voice turns per Creator and restores them after reload or sign-in. HTTP and Chromium fixtures passed. |
 | D | Explicit personal notes, text search, edit, delete and export | VERIFIED LOCAL | Saved in the private product SQLite store by authenticated owner. The API fixture checked sign-out and sign-in persistence, persisted bytes on a separate database connection, and cross-account read or mutation denial. |
 | D | Project notes and explicit retrieval into Creator text chat | VERIFIED LOCAL | The HTTP Gateway fixture checked personal and project note selection, exact owner/project/revision boundaries and separate sessions for selected-note turns. Live inference remains pending. |
-| D | Consent-based relevance retrieval, preferences and persistent knowledge | VERIFIED LOCAL | Creator previews up to three relevant eligible notes and optional prior questions from the same owned scope. Exact revisions are checked before dispatch. Managed backup remains a separate milestone. |
+| D | Consent-based relevance retrieval, preferences and persistent knowledge | VERIFIED LOCAL | Creator previews up to three relevant eligible notes and optional prior questions from the same owned scope. Exact revisions are checked before dispatch. SQLite backup and restore are available through the offline release tooling. |
 | E | Browser camera, selected-frame screen capture and screenshot upload | VERIFIED LOCAL | Authenticated browser fixture tested permission denial, facing switch, preview, capture, screen shutdown, upload fallback, route navigation and mobile RTL. Real device acceptance is pending. |
 | E | Selected visual context and Persian voice questions | LOCAL FIXTURE; LIVE PENDING | Shared vision endpoint accepts an explicit frame or bounded follow-up. Continuous voice alternates local recognition and synthesis; it never uploads a live feed. |
 | E | Private TXT, Markdown and CSV storage, plain-text preview, download and deletion | VERIFIED LOCAL | The signed-in product API fixture checked exact downloaded bytes, UTF-8 and filename validation, size enforcement, CSRF and cross-account denial. |
@@ -49,7 +49,7 @@ Statuses apply to the SHADVERSE product. Upstream OpenClaw capability alone does
 | K | Free, Pro and Ultra monthly and annual presentation | MOCKED | Displayed tier offers have no entitlements or checkout. |
 | K | Registration-code activation and Creator credential separation | PARTIALLY IMPLEMENTED | Activation is enforced. The Creator bridge denies member accounts. Commercial isolated runtimes are an approved architecture, with implementation pending. |
 | K | Entitlements, model restrictions, limits, lifecycle, isolated tenants and payments | MISSING | No server-enforced commercial subscription or billing pipeline. |
-| L | Reliability and readiness | PARTIALLY IMPLEMENTED | Existing startup validation and local regression coverage. Operational health, backup restore and shutdown acceptance are pending. |
+| L | Reliability and readiness | PARTIALLY IMPLEMENTED | Existing startup validation and local regression coverage. Offline artifact verification and database-only backup and restore are verified locally. Operational staging, shutdown and full recovery acceptance are pending. |
 | Cross-cutting | Persian-first, RTL, headings, branding and accessible mobile interaction | PARTIALLY IMPLEMENTED | Persian Gate and direction handling are implemented. Authenticated Chromium verified a single composer row and no horizontal overflow at 320, 360, 390 and 393 CSS pixels in Persian and English. The 320-pixel file preview and Workspace controls were exercised. |
 
 No production deployment, database migration, credential grant, or paid-provider activation is part of this milestone.
@@ -211,4 +211,8 @@ The Creator composer now displays authenticated OpenResponses SSE deltas as they
 
 The Creator composer supports FREE FIRST, BALANCED, QUALITY and manual selection through the existing policy. The audit records route, strategy, task and outcome. Local fixtures verified ranking, manual selection, refusal of unapproved routes, budget reservation and measured accounting.
 
-**Continuation.** Add an offline release manifest verifier and tested private database backup and restore.
+## Offline release readiness checkpoint
+
+The operator CLI verifies a detached Ed25519 signature, archive digest and length, release channel, forward version and installed schema compatibility. It snapshots the SQLite database, checks integrity, and restores to a fresh private directory while invalidating sessions and activation codes in the copy. Synthetic tests exercised tampering, rollback rejection, live-mode SQLite reads and restore isolation. Upload recovery, migration, release activation and rollback drills remain pending. [Operator procedure](deploy/shadverse/product/RELEASE_CENTER.md)
+
+**Continuation.** Add Creator-only bounded session administration with local audit records. Keep customer runtime activation disabled pending tenant isolation.

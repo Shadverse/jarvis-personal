@@ -26,6 +26,7 @@
 | Restricted vision | Default-deny admission uses a separate loopback port, credential, deny-all configuration and operator evidence. The product validates normalized PNG, strips ancillary metadata, keeps only bounded session metadata and never routes images to the legacy Creator Gateway. Effective runtime policy and provider cost remain live gates. Explicit Stop ends the upstream request and releases the connected HTTP response. Unknown usage remains reserved. The preflight performs only anonymous and authenticated empty requests to approved loopback endpoints. |
 | Commercial isolation | DISABLED FOR SECURITY. No commercial account can route through the Creator Gateway. Independent runtime, storage and credential isolation requires live acceptance before activation. |
 | Provider grants and billing | Provider configuration requires official verified grants. No paid services or real billing are authorized. |
+| Offline release and recovery | Verifies Ed25519 signatures against an operator-owned key and checks exact archive bytes and installed compatibility. SQLite restore writes a fresh owner-only directory outside Git and clears the restored sessions and activation codes. Full data custody, migrations and rollback remain operator acceptance gates. |
 | Production | Deployment, public Gateway access, production DB changes and infrastructure changes remain gated. |
 
 Use the [live acceptance queue](LIVE_ACCEPTANCE_QUEUE.md) to close staging requirements.

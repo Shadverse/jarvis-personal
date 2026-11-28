@@ -15,11 +15,11 @@ export const validName = (name) => typeof name === "string" && /^[a-zA-Z0-9_.-]{
 export const validPassword = (password) =>
   typeof password === "string" && password.length >= 12 && Buffer.byteLength(password) <= 256;
 
-export function openStore(dir) {
+export function privateStateDirectory(dir) {
   if (!dir || !path.isAbsolute(dir))
     throw Error("Set JARVIS_STATE to a private absolute directory outside Git.");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  for (let here = realpathSync(dir); here !== path.dirname(here); here = path.dirname(here)) {
+  const resolved = realpathSync(dir);
+  for (let here = resolved; here !== path.dirname(here); here = path.dirname(here)) {
     const marker = path.join(here, ".git");
     if (
       statSync(marker, { throwIfNoEntry: false })?.isFile() ||
@@ -31,7 +31,13 @@ export function openStore(dir) {
   const info = statSync(dir);
   if (info.uid !== process.getuid() || info.mode & 0o077)
     throw Error("Use an owner-only state directory.");
-  const db = new DatabaseSync(path.join(dir, "gate.sqlite"));
+  return resolved;
+}
+export function openStore(dir) {
+  if (!dir || !path.isAbsolute(dir))
+    throw Error("Set JARVIS_STATE to a private absolute directory outside Git.");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const db = new DatabaseSync(path.join(privateStateDirectory(dir), "gate.sqlite"));
   db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL CHECK(role IN ('creator','member')), salt TEXT NOT NULL, hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user INTEGER REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
