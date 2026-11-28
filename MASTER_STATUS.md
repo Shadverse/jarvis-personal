@@ -371,3 +371,7 @@ Recovery tests preserve accepted audio and earlier generated artifacts while cle
 The focused cross-module run passed all 27 tests. It covered real Chromium WebM from synthetic input, independent document reading, Studio digest and pause, OpenClaw inventory and connector fixtures, tenant and Creator scopes, consent and emergency-stop behavior, and offline recovery. The unsigned engineering snapshot remains distinct from final release, provider and physical-device approval.
 
 **Next implementation checkpoint.** Accept the isolated worker on the approved physical desktop and mobile matrix. Then select an explicitly authorized zero-cost Persian provider and implement the first scoped transcription adapter using the validated-source contract. Executable skills, creative adapters and final signing remain separately gated.
+
+## Audio hardening milestone 6
+
+The visual handoff records the premium SHADVERSE direction, guest-first navigation, contextual authentication, mobile Persian Gate, accessible intro, Creator workspace, voice, vision and four meeting modes. Visual production and approval remain pending. [Visual handoff](deploy/shadverse/product/VISUAL_HANDOFF.md)

@@ -1,0 +1,16 @@
+# SHADVERSE visual handoff
+
+Design review follows the functional milestones. This brief prepares Creator approval. Implementation starts only after that approval.
+
+| Surface | Review requirement |
+| --- | --- |
+| Identity | Use a restrained, premium SHADVERSE visual system with consistent typography, contrast and interaction feedback. Keep rejected portrait and particle work outside the design. |
+| Guest entry | Let visitors understand the product from the homepage. Preserve guest-first navigation and contextual sign-in or registration at the point of need. |
+| Persian Gate | Design mobile first with readable Persian typography, RTL order, logical focus return and touch targets. Keep the workspace usable on narrow screens and keyboards. |
+| Creator workspace | Make the boundaries between projects, knowledge, documents, tasks, devices and settings visible. Keep owner-only actions and their consequences explicit. |
+| Voice and vision | Prioritize the active status, microphone and camera indicators, consent, and an accessible Stop control. Show provider-disabled, permission-denied and unavailable states in the layout. |
+| Meeting Intelligence | Distinguish Silent Observer, Active Participant, Private Advisor and Meeting Moderator. Show foreground recording, pause, stop and audience clearly. Mark unapproved provider functions unavailable. |
+| Intro | Review a lightweight 3–4 second intro with immediate Skip, reduced-motion behavior and no delay to navigation or forms. |
+| Acceptance | Verify keyboard navigation, screen-reader labels, contrast, RTL/LTR, touch interaction, mobile overflow and startup performance. Check the same functional states under reduced motion. |
+
+Review the mobile Persian Gate, guest and signed-in desktop surfaces, then voice, vision and all four meeting modes. The Creator approves the visual direction before styling work or final release signing.

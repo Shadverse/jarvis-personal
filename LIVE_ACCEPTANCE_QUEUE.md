@@ -58,3 +58,5 @@ Keep account identifiers, credentials, prompts containing private data, and raw 
 4. With no Persian pack or voice, verify the Persian text fallback and absence of a remote speech call. A prerecorded sample or a microphone level signal does not satisfy this acceptance.
 
 Offline WebM/Opus decoding is VERIFIED LOCAL on synthetic Chromium recordings. Device/browser coverage and deployment worker isolation remain LIVE PENDING.
+
+The visual handoff brief is ready for Creator review. Visual production and final signing remain pending independent approval.
