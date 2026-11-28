@@ -44,8 +44,8 @@ Statuses apply to the SHADVERSE product. Upstream OpenClaw capability alone does
 | H | Email, calendar, web search, GitHub, cloud storage, messaging, APIs and MCP integrations | DISABLED | Catalog entries are unavailable. Official provider authorization, external adapters and credentials are pending. |
 | I | Private task reminders | VERIFIED LOCAL | One cancellable deadline per task with persistent acknowledgement. A repeated acknowledgement preserves its timestamp; rescheduling resets it. The local API fixture verified account isolation and stale-deadline rejection. |
 | I | Scheduled summaries, task follow-ups and in-app notifications | VERIFIED LOCAL | Persistent timer and startup recovery, account pause, cancellation, private inbox and idempotent acknowledgement. External delivery and workflows remain unavailable. |
-| J | Creator role, read-only directory and operator registration codes and revocation | PARTIALLY IMPLEMENTED | Creator and member roles are present. Operator commands and the directory cover limited administration. |
-| J | Administrator role, suspension, provider and permission management, usage, spend, audit, security monitoring and emergency controls | MISSING | Product enforcement and administrative operations are absent. |
+| J | Creator role, read-only directory and operator registration codes and revocation | PARTIALLY IMPLEMENTED | Creator and member roles are present. The configured Creator can also revoke active member sessions from the browser and see a bounded local audit. The HTTP and Chromium tests verified enforcement. |
+| J | Administrator role, suspension, provider and permission management, usage, spend, audit, security monitoring and emergency controls | PARTIALLY IMPLEMENTED | Member session revocation and its audit are implemented. Account suspension, expanded roles and emergency controls remain pending. |
 | K | Free, Pro and Ultra monthly and annual presentation | MOCKED | Displayed tier offers have no entitlements or checkout. |
 | K | Registration-code activation and Creator credential separation | PARTIALLY IMPLEMENTED | Activation is enforced. The Creator bridge denies member accounts. Commercial isolated runtimes are an approved architecture, with implementation pending. |
 | K | Entitlements, model restrictions, limits, lifecycle, isolated tenants and payments | MISSING | No server-enforced commercial subscription or billing pipeline. |
@@ -215,4 +215,8 @@ The Creator composer supports FREE FIRST, BALANCED, QUALITY and manual selection
 
 The operator CLI verifies a detached Ed25519 signature, archive digest and length, release channel, forward version and installed schema compatibility. It snapshots the SQLite database, checks integrity, and restores to a fresh private directory while invalidating sessions and activation codes in the copy. Synthetic tests exercised tampering, rollback rejection, live-mode SQLite reads and restore isolation. Upload recovery, migration, release activation and rollback drills remain pending. [Operator procedure](deploy/shadverse/product/RELEASE_CENTER.md)
 
-**Continuation.** Add Creator-only bounded session administration with local audit records. Keep customer runtime activation disabled pending tenant isolation.
+## Creator session administration checkpoint
+
+The configured Creator can revoke all active sessions for an individual member from the existing administration panel. The same transaction writes a bounded audit without credential material. The interface displays the ten most recent events. The local HTTP and Chromium tests exercised Creator and account boundaries, CSRF, repeated revocation and denial on the next request.
+
+**Continuation.** Define the customer runtime admission boundary and route tenant operations through an explicitly isolated runtime and state mapping. Verify two synthetic accounts cannot cross state, credentials or action permissions before adding server-side Free, Pro and Ultra entitlements. Customer inference stays disabled. Scoped device-action preparation, external connectors, creative generation, skills activation and consolidated release packaging remain open.

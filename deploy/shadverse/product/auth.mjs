@@ -43,6 +43,10 @@ export function openStore(dir) {
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user INTEGER REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS codes(id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS account_session_audit(
+      id INTEGER PRIMARY KEY, actor INTEGER NOT NULL REFERENCES users(id),
+      member INTEGER NOT NULL REFERENCES users(id), count INTEGER NOT NULL, recorded INTEGER NOT NULL
+    );
   `);
   return db;
 }
@@ -113,4 +117,36 @@ export function rateLimit(db, key, limit) {
     .prepare("INSERT INTO attempts VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET n=n+1 RETURNING n")
     .get(digest(key), now + 600000);
   return row.n > limit;
+}
+
+export function memberRevocations(db) {
+  return db.prepare(`
+    SELECT u.name AS member, a.count, a.recorded FROM account_session_audit a
+    JOIN users u ON u.id=a.member ORDER BY a.id DESC LIMIT 10
+  `).all();
+}
+
+export function revokeMemberSessions(db, actor, name) {
+  const member = db.prepare("SELECT id FROM users WHERE name=? AND role='member'").get(name);
+  if (!member) return null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const now = Date.now();
+    const { changes: count } = db.prepare("DELETE FROM sessions WHERE user=? AND expires>?").run(
+      member.id,
+      now,
+    );
+    if (count) {
+      db.prepare("INSERT INTO account_session_audit(actor,member,count,recorded) VALUES (?,?,?,?)")
+        .run(actor, member.id, count, now);
+      db.exec(`DELETE FROM account_session_audit WHERE id < (
+        SELECT id FROM account_session_audit ORDER BY id DESC LIMIT 1 OFFSET 199
+      )`);
+    }
+    db.exec("COMMIT");
+    return count;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }

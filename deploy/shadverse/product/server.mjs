@@ -14,6 +14,8 @@ import {
   validName,
   validPassword,
   sessionAge,
+  memberRevocations,
+  revokeMemberSessions,
 } from "./auth.mjs";
 import { bootstrapBodyLimit, openBootstrap } from "./bootstrap.mjs";
 import { readGatewayChatStream } from "./chat-stream.mjs";
@@ -66,6 +68,9 @@ const bootstrap = openBootstrap(db, memory.ownsScope, gateway?.token);
 const bootstrapCreator = process.env.JARVIS_BOOTSTRAP_CREATOR?.toLowerCase() ?? gateway?.creator;
 const canBootstrap = (user) =>
   user.role === "creator" && user.name.toLowerCase() === bootstrapCreator;
+const sessionAdmin = process.env.JARVIS_SESSION_ADMIN?.toLowerCase() ?? gateway?.creator;
+const canRevokeMembers = (user) =>
+  user.role === "creator" && user.name.toLowerCase() === sessionAdmin;
 const deviceAdmin = process.env.JARVIS_DEVICES_ADMIN?.toLowerCase() ?? gateway?.creator;
 const research = await openResearch(gateway, port).catch(() => {
   console.error("Restricted research admission is invalid. Research dispatch is disabled.");
@@ -83,6 +88,7 @@ const sessionInfo = (user) => ({
   vision: canChat(user) ? (vision?.limits ?? null) : null,
   research: canChat(user) && Boolean(research),
   bootstrap: canBootstrap(user),
+  sessionAdmin: canRevokeMembers(user),
   deviceAdmin: user.role === "creator" && user.name.toLowerCase() === deviceAdmin,
 });
 const root = fileURLToPath(new URL("./dist/", import.meta.url));
@@ -311,7 +317,10 @@ createServer(async (req, res) => {
       }
       if (path === "/api/admin") {
         if (session.role !== "creator") return json(403, { error: "forbidden" });
-        return json(200, { users: db.prepare("SELECT name,role FROM users ORDER BY name").all() });
+        return json(200, {
+          users: db.prepare("SELECT name,role FROM users ORDER BY name").all(),
+          ...(canRevokeMembers(session) ? { revocations: memberRevocations(db) } : {}),
+        });
       }
       return json(404, { error: "missing" });
     }
@@ -328,6 +337,7 @@ createServer(async (req, res) => {
     const executeAction = path === "/api/actions";
     const manageWorkflows = path === "/api/workflows";
     const manageDevices = path === "/api/devices";
+    const manageAccounts = path === "/api/admin";
     const manageBootstrap = path === "/api/creator/bootstrap";
     const manageIntegrations = path === "/api/integrations";
     if (
@@ -342,6 +352,7 @@ createServer(async (req, res) => {
       manageWorkflows ||
       manageDevices ||
       manageBootstrap ||
+      manageAccounts ||
       manageIntegrations ||
       path === "/api/logout"
     ) {
@@ -350,6 +361,7 @@ createServer(async (req, res) => {
         return json(401, { error: "auth" });
       }
       if (req.headers["x-csrf-token"] !== session.csrf) return json(403, { error: "csrf" });
+      if (manageAccounts && !canRevokeMembers(session)) return json(403, { error: "forbidden" });
       if (manageBootstrap && !canBootstrap(session)) return json(403, { error: "forbidden" });
       if (path === "/api/logout") {
         vision?.clear(session.id);
@@ -391,6 +403,16 @@ createServer(async (req, res) => {
       body = JSON.parse(Buffer.concat(chunks));
     } catch {
       return json(400, { error: "invalid" });
+    }
+    if (manageAccounts) {
+      if (
+        body?.operation !== "revoke_member_sessions" ||
+        !validName(body.member) ||
+        Object.keys(body).length !== 2
+      ) return json(400, { error: "invalid" });
+      const count = revokeMemberSessions(db, session.userId, body.member);
+      if (count === null) return json(404, { error: "member_missing" });
+      return json(200, { count, revocations: memberRevocations(db) });
     }
     if (researchRequest) {
       if (!research) return json(503, { error: "research_unavailable" });

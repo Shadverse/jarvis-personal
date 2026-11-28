@@ -23,6 +23,7 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
     ...process.env,
     PORT: String(port),
     JARVIS_STATE: dir,
+    JARVIS_SESSION_ADMIN: "creator",
     JARVIS_ORIGIN: origin,
   };
   const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -107,6 +108,37 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       assert.ok(!db.prepare("SELECT id FROM sessions WHERE id=?").get(member.cookie.split("=")[1]));
     },
   );
+  await t.test("Only the configured Creator can revoke and audit active member sessions", async () => {
+    await addUser(db, "othercreator", password, "creator");
+    const administrator = await auth("creator");
+    const other = await auth("othercreator");
+    const first = await auth("guest");
+    const second = await auth("guest");
+    const revoke = (actor, member, csrf = actor.body.csrf) =>
+      post("admin", { operation: "revoke_member_sessions", member }, {
+        Cookie: actor.cookie,
+        "X-CSRF-Token": csrf,
+      });
+    assert.equal((await revoke(first, "guest")).status, 403);
+    assert.equal((await revoke(other, "guest")).status, 403);
+    assert.equal((await revoke(administrator, "guest", "wrong")).status, 403);
+    assert.equal((await revoke(administrator, "othercreator")).status, 404);
+    assert.equal((await get("session", first.cookie)).status, 200);
+    const result = await revoke(administrator, "guest");
+    assert.equal(result.status, 200);
+    const { count, revocations } = await result.json();
+    assert.ok(count >= 2);
+    assert.equal(revocations.length, 1);
+    assert.equal(revocations[0].member, "guest");
+    assert.equal(revocations[0].count, count);
+    assert.deepEqual(Object.keys(revocations[0]).sort(), ["count", "member", "recorded"]);
+    for (const member of [first, second])
+      assert.equal((await get("session", member.cookie)).status, 401);
+    assert.equal((await get("session", other.cookie)).status, 200);
+    assert.equal((await get("session", administrator.cookie)).status, 200);
+    assert.equal((await (await get("admin", other.cookie)).json()).revocations, undefined);
+    assert.deepEqual(await (await revoke(administrator, "guest")).json(), { count: 0, revocations });
+  });
   await t.test("Origin and CSRF checks protect sign-in and logout", async () => {
     const who = await auth("creator");
     assert.equal(
@@ -151,7 +183,13 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       await page.reload();
       await page.locator("#draft").waitFor();
       await page.locator("nav [data-action=admin]").click();
-      await page.getByText("guest", { exact: true }).waitFor();
+      const guest = await auth("guest");
+      const revoke = page.locator('[data-action="revoke-member-guest"]');
+      await revoke.waitFor();
+      page.once("dialog", (dialog) => dialog.accept());
+      await revoke.click();
+      await page.getByRole("status").filter({ hasText: "نشست‌های فعال باطل شدند." }).waitFor();
+      assert.equal((await get("session", guest.cookie)).status, 401);
       assert.equal(await page.evaluate(() => document.cookie.includes("jarvis")), false);
       assert.equal(
         await page.evaluate(async () => Boolean(await navigator.serviceWorker.ready)),

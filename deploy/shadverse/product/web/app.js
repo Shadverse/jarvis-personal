@@ -28,6 +28,7 @@ let tab = "history",
   files = [],
   demoState = "idle",
   users = null,
+  revocations = [],
   modelRegistry = null,
   connectorState = null,
   connectorBusy = false,
@@ -613,6 +614,11 @@ function plans() {
   );
 }
 function admin() {
+  const sessionAudit = session?.sessionAdmin && revocations.length
+    ? `<h2>${t("ابطال‌های اخیر", "Recent session revocations")}</h2>
+      ${revocations.map((row) => `<div class="auditrow split"><bdi>${safe(row.member)}</bdi>
+      <span>${row.count} · ${safe(new Date(row.recorded).toLocaleString(lang))}</span></div>`).join("")}`
+    : "";
   const health = {
     unknown: t("بررسی‌نشده", "Unchecked"),
     healthy: t("سالم", "Healthy"),
@@ -628,8 +634,8 @@ function admin() {
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
   return (
     title("admin") +
-    `<div class="surface stack"><h2>${t("کاربران", "Users")}</h2>${users ? users.map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi><span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")}</span></div>`).join("") : `<p class="sub">${t("فهرست حساب‌ها فقط در نشست سازنده در دسترس است.", "The account list requires a Creator session.")}</p>`}
- ${models}<h2>${t("کنترل‌های برنامه‌ریزی‌شده", "Planned controls")}</h2><p class="sub">${t("مدیریت اشتراک و مدل‌ها، گزارش هزینه، صدور کد، ثبت رویدادها و توقف اضطراری.", "Subscription and model management, cost reporting, code issuance, audit and emergency stop.")}</p></div>` + deviceUI.admin() + bootstrapUI.view()
+    `<div class="surface stack"><h2>${t("کاربران", "Users")}</h2>${users ? users.map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi><span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")}</span>${session?.sessionAdmin && u.role === "member" ? button("revoke-member-" + safe(u.name), t("ابطال نشست‌ها", "Revoke sessions")) : ""}</div>`).join("") : `<p class="sub">${t("فهرست حساب‌ها فقط در نشست سازنده در دسترس است.", "The account list requires a Creator session.")}</p>`}
+ ${sessionAudit}${models}<h2>${t("کنترل‌های برنامه‌ریزی‌شده", "Planned controls")}</h2><p class="sub">${t("مدیریت اشتراک و مدل‌ها، گزارش هزینه، صدور کد، ثبت رویدادها و توقف اضطراری.", "Subscription and model management, cost reporting, code issuance, audit and emergency stop.")}</p></div>` + deviceUI.admin() + bootstrapUI.view()
   );
 }
 function shell() {
@@ -1228,6 +1234,26 @@ app.addEventListener("click", async (event) => {
     await runPersianTurn(true);
     return;
   }
+  if (action.startsWith("revoke-member-") && page === "admin" && session?.sessionAdmin) {
+    const member = action.slice("revoke-member-".length);
+    if (!confirm(t("همهٔ نشست‌های فعال این عضو باطل شوند؟", "Revoke all active sessions for this member?"))) return;
+    const requester = session;
+    control.disabled = true;
+    try {
+      const result = await api("admin", { operation: "revoke_member_sessions", member });
+      if (page !== "admin" || session !== requester) return;
+      revocations = result.revocations;
+      feedback = result.count
+        ? t("نشست‌های فعال باطل شدند.", "Active sessions revoked.")
+        : t("این عضو نشست فعالی ندارد.", "This member has no active sessions.");
+    } catch (error) {
+      if (page !== "admin" || session !== requester) return;
+      if (error.message === "auth") returnToGate();
+      else feedback = errorText(error.message);
+    }
+    render();
+    return;
+  }
   const modelAction = /^model-(pause|resume)-([a-z0-9-]+)$/.exec(action);
   if (modelAction && page === "admin" && session?.chatAvailable) {
     const requester = session;
@@ -1652,6 +1678,7 @@ app.addEventListener("click", async (event) => {
     page = action;
     drawer = false;
     users = null;
+    revocations = [];
     modelRegistry = null;
     if (page === "admin" && !review) {
       try {
@@ -1662,6 +1689,7 @@ app.addEventListener("click", async (event) => {
         ]);
         if (page !== "admin" || session !== requester) return;
         users = result.users;
+        revocations = result.revocations ?? [];
         modelRegistry = registry;
       } catch (err) {
         users = null;

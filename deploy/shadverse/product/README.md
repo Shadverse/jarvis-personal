@@ -30,6 +30,8 @@ unset gate_password
 
 Use `node manage.mjs invite` privately to issue a one-use member code valid for 24 hours. Choose the activation entry on the login screen. Use `node manage.mjs revoke NAME` to invalidate all existing sessions for an account. Revocation permits a later password login.
 
+For browser-based revocation, set `JARVIS_SESSION_ADMIN` to the exact Creator account name and restart the private product service. If unset, the configured Creator Gateway account owns the capability. It is unavailable if neither identity is configured. The Creator administration panel can revoke member sessions and shows the ten most recent revocations. The database retains the latest 200 events. Revocation denies subsequent authenticated requests with those sessions and permits a new password login. Use the service operator command for Creator-session revocation.
+
 ## What each screen can do
 
 | Screen         | Implemented here                                                                                   | Requires later integration                                               |
