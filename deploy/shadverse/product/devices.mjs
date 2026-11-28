@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { validName } from "./auth.mjs";
 import { loadLocalInventory } from "./local-inventory.mjs";
 
@@ -27,7 +28,7 @@ function projected(node, nodeId) {
   };
 }
 
-export function openDeviceGrants(db, read) {
+export function openDeviceGrants(db, read, actionsEnabled = false) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS device_inventory_grants (
       owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -36,20 +37,26 @@ export function openDeviceGrants(db, read) {
       PRIMARY KEY(owner,node_id), UNIQUE(node_id)
     );
   `);
+  if (!db.prepare("PRAGMA table_info(device_inventory_grants)").all().some(({ name }) => name === "action_revision"))
+    db.exec("ALTER TABLE device_inventory_grants ADD COLUMN action_revision TEXT");
+  const actionGrant = db.prepare(`
+    SELECT label,expires,action_revision AS revision FROM device_inventory_grants
+    WHERE owner=? AND node_id=? AND expires>? AND accepted=1 AND action_revision IS NOT NULL
+  `);
   const user = db.prepare("SELECT id FROM users WHERE name=?");
   const inspect = db.prepare(`
-    SELECT node_id AS id,label,expires,accepted FROM device_inventory_grants
+    SELECT node_id AS id,label,expires,accepted,action_revision IS NOT NULL AS notify FROM device_inventory_grants
     WHERE owner=? AND expires>? ORDER BY node_id
   `);
   const detail = db.prepare(`
-    SELECT label,expires,accepted FROM device_inventory_grants
+    SELECT label,expires,accepted,action_revision AS revision FROM device_inventory_grants
     WHERE owner=? AND node_id=? AND expires>?
   `);
   const grant = db.prepare(`
-    INSERT INTO device_inventory_grants(owner,node_id,label,expires)
-    SELECT ?,?,?,? WHERE (SELECT count(*) FROM device_inventory_grants WHERE owner=?) < 32
+    INSERT INTO device_inventory_grants(owner,node_id,label,expires,action_revision)
+    SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM device_inventory_grants WHERE owner=?) < 32
       OR EXISTS(SELECT 1 FROM device_inventory_grants WHERE owner=? AND node_id=?)
-    ON CONFLICT(node_id) DO UPDATE SET label=excluded.label,expires=excluded.expires,accepted=0
+    ON CONFLICT(node_id) DO UPDATE SET label=excluded.label,expires=excluded.expires,accepted=0,action_revision=excluded.action_revision
       WHERE device_inventory_grants.owner=excluded.owner
   `);
   const remove = db.prepare("DELETE FROM device_inventory_grants WHERE owner=? AND node_id=?");
@@ -60,12 +67,18 @@ export function openDeviceGrants(db, read) {
     UPDATE device_inventory_grants SET accepted=1 WHERE owner=? AND node_id=? AND expires>?
   `);
 
+  const list = (owner, now) => inspect.all(owner, now).map(({ notify, ...row }) =>
+    actionsEnabled && notify ? { ...row, notificationOffered: true } : row);
+
   return {
+    actionGrant(owner, id) {
+      return actionsEnabled && nodeKey.test(id) ? actionGrant.get(owner, id, Date.now()) : null;
+    },
     async inventory(owner, id, current = () => true) {
       const authorized = id === null ? null : detail.get(owner, id, Date.now());
       if (id !== null && (!nodeKey.test(id) || !authorized?.accepted))
         return { status: 404, error: "device_missing" };
-      const grants = inspect.all(owner, Date.now());
+      const grants = list(owner, Date.now());
       if (!read || !grants.some((row) => row.accepted)) {
         return id === null
           ? { status: 200, available: Boolean(read), grants, nodes: [] }
@@ -82,7 +95,7 @@ export function openDeviceGrants(db, read) {
             : { status: 404, error: "device_missing" };
         }
         if (!Array.isArray(remote?.nodes)) throw Error("Invalid inventory response.");
-        const visible = inspect.all(owner, Date.now());
+        const visible = list(owner, Date.now());
         const admitted = new Map(
           grants.filter((row) => row.accepted).map((row) => [row.id, row.expires]),
         );
@@ -106,7 +119,7 @@ export function openDeviceGrants(db, read) {
       } catch {
         if (!current()) return { status: 401, error: "auth" };
         return id === null
-          ? { status: 200, available: false, grants: inspect.all(owner, Date.now()), nodes: [] }
+          ? { status: 200, available: false, grants: list(owner, Date.now()), nodes: [] }
           : { status: 503, error: "device_unavailable" };
       }
     },
@@ -121,6 +134,8 @@ export function openDeviceGrants(db, read) {
       if (administrative && !account) return { status: 404, error: "device_missing" };
       const now = Date.now();
       if (operation === "grant") {
+        if (body.notify !== undefined && (!actionsEnabled || typeof body.notify !== "boolean"))
+          return { status: 400, error: "device_invalid" };
         const label = typeof body.label === "string" ? body.label.trim() : "";
         if (
           !label ||
@@ -134,7 +149,7 @@ export function openDeviceGrants(db, read) {
         purge.run(account.id, id, now);
         // Re-issuing an existing grant always requires fresh account consent.
         if (
-          !grant.run(account.id, id, label, now + body.days * day, account.id, account.id, id)
+          !grant.run(account.id, id, label, now + body.days * day, body.notify ? randomUUID() : null, account.id, account.id, id)
             .changes
         )
           return { status: 409, error: "device_limit" };
@@ -142,10 +157,13 @@ export function openDeviceGrants(db, read) {
         if (!remove.run(account?.id ?? session.userId, id).changes)
           return { status: 404, error: "device_missing" };
       } else if (operation === "accept") {
+        const offered = detail.get(session.userId, id, now);
+        if (offered?.revision && (!actionsEnabled || body.notify !== true))
+          return { status: 400, error: "device_invalid" };
         if (!accept.run(session.userId, id, now).changes)
           return { status: 404, error: "device_missing" };
       } else return { status: 400, error: "device_invalid" };
-      return { status: 200, grants: inspect.all(session.userId, now) };
+      return { status: 200, grants: list(session.userId, now) };
     },
   };
 }

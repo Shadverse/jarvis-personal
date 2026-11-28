@@ -255,3 +255,10 @@ The configured Creator can inspect readiness, disabled/restricted state, platfor
 The designated Creator can explicitly admit a 15-minute connection check for one loopback MCP profile. The product reuses OpenClaw's fixed probe command and reports projected health. Consent expiry, revocation, account scope, closed behavior after an endpoint change and rejection of tool invocation passed the CLI fixture. Actual OpenClaw-to-MCP transport and external provider OAuth remain pending. [Connect Hub procedure](deploy/shadverse/product/CONNECT_HUB.md)
 
 **Continuation.** Begin package 05 with offline reviewed device action preparation. Bind each preview to a specific accepted device grant, session and fixed supported capability. Verify cancellation, replay rejection and account isolation in the paired-runtime fixture before adding any dispatch. Continue external OAuth and skill activation separately after their approved runtime and permission contracts are defined.
+
+
+## A–Z package 05 · Reviewed Windows notification
+
+A distinct, opt-in action profile can dispatch one fixed passive Windows notification after an explicit expanded device grant and single-use session-bound preview approval. Focused tests proved changed permissions, cross-account and cross-session denial, stale sessions, unsupported commands, cancellation, timeout, revocation during dispatch and exact single OpenClaw CLI invocation. Windows pairing and actual delivery remain pending. [Procedure](deploy/shadverse/product/DEVICE_INVENTORY.md)
+
+**Continuation.** Implement the Creative Studio job lifecycle with a real local document provider and honest provider-disabled states for image, audio, video and music. Require owner-only artifacts, validated output, quota and cancellation.

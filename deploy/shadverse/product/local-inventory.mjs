@@ -16,7 +16,7 @@ export async function privateInventoryConfig(path) {
   }
 }
 
-export async function loadLocalInventory(env, profile, excludedPorts) {
+export async function loadLocalInventory(env, profile, excludedPorts, validate = () => true) {
   const bin = env[`JARVIS_${profile}_OPENCLAW`];
   if (bin === undefined) return null;
   const state = env[`JARVIS_${profile}_STATE`];
@@ -54,17 +54,19 @@ export async function loadLocalInventory(env, profile, excludedPorts) {
       gateway.bind !== "loopback" ||
       gateway.mode !== "local" ||
       gateway.auth?.mode !== "token" ||
-      gateway.http?.endpoints?.responses?.enabled === true
+      gateway.http?.endpoints?.responses?.enabled === true ||
+      !validate(config)
     )
       throw Error("Expected an isolated loopback inventory Gateway.");
   };
   await verify();
   let active = 0;
-  return async (method, params) => {
+  return async (method, params, signal, admit = () => true) => {
     if (active >= 2) throw Error("Local inventory busy.");
     active++;
     try {
       await verify();
+      if (signal?.aborted || !admit()) throw Error("Local RPC is no longer authorized.");
       return await callLocalOpenClaw(bin, root, [
         "gateway",
         "call",
@@ -75,7 +77,7 @@ export async function loadLocalInventory(env, profile, excludedPorts) {
         "5000",
         "--json",
         ...(params ? ["--params", JSON.stringify(params)] : []),
-      ]);
+      ], signal);
     } finally {
       active--;
     }

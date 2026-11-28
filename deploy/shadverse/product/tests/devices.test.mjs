@@ -21,6 +21,11 @@ test("device and skill inventory use distinct fixed OpenClaw calls and account p
   const mcpConfig = join(mcpState, "openclaw.json");
   const configMcp = (url) => ({ mcp: { servers: { "reviewed-catalog": { transport: "streamable-http", url } } } });
   await writeFile(mcpConfig, JSON.stringify(configMcp("http://127.0.0.1:20486/mcp")), { mode: 0o600 });
+  const actionState = await mkdtemp(join(tmpdir(), "jarvis-action-"));
+  const actionPort = 20488;
+  await writeFile(join(actionState, "openclaw.json"), JSON.stringify({
+    gateway: { ...skillProfile.gateway, port: actionPort, nodes: { pluginTools: { enabled: false } } },
+  }), { mode: 0o600 });
   const db = openStore(dir);
   const password = randomUUID();
   await addUser(db, "creator", password, "creator");
@@ -67,6 +72,17 @@ if (args[2] === "skills.status") {
   }));
   process.exit(0);
 }
+if (args[4] === "20488") {
+  const params = JSON.parse(args.at(-1));
+  if (params.nodeId !== "desk") process.exit(8);
+  fs.appendFileSync(path.join(process.env.OPENCLAW_STATE_DIR, "calls"), JSON.stringify([args[2],params])+"\\n");
+  if (args[2] === "node.describe") {
+    console.log(JSON.stringify({ nodeId: "desk", platform: "windows", connected: true, paired: true, commands: ["system.notify"] }));
+  } else if (args[2] === "node.invoke") {
+    console.log(JSON.stringify({ ok: true, nodeId: "desk", command: "system.notify", payload: "private" }));
+  } else process.exit(9);
+  process.exit(0);
+}
 const id = args.includes("--params") ? JSON.parse(args.at(-1)).nodeId : null;
 fs.appendFileSync(path.join(process.env.OPENCLAW_STATE_DIR, "calls"), JSON.stringify([args[2], id])+"\\n");
 const first = { nodeId:"desk", platform:"Windows", version:"2026.11", paired:true, connected:true, privateIp:"sensitive", commands:["system.run"] };
@@ -92,6 +108,9 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
       JARVIS_DEVICES_STATE: runtime,
       JARVIS_DEVICES_PORT: String(nodePort),
       JARVIS_DEVICES_ADMIN: "creator",
+      JARVIS_DEVICE_ACTIONS_OPENCLAW: cli,
+      JARVIS_DEVICE_ACTIONS_STATE: actionState,
+      JARVIS_DEVICE_ACTIONS_PORT: String(actionPort),
       JARVIS_MCP_OPENCLAW: cli,
       JARVIS_MCP_STATE: mcpState,
       JARVIS_MCP_CREATOR: "creator",
@@ -109,6 +128,7 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
     await exit;
     db.close();
     await rm(dir, { recursive: true, force: true });
+    await rm(actionState, { recursive: true, force: true });
     await rm(runtime, { recursive: true, force: true });
     await rm(skillState, { recursive: true, force: true });
     await rm(mcpState, { recursive: true, force: true });
@@ -220,4 +240,37 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
       ["node.describe", "desk"],
     ],
   );
+  const act = (body, headers = member) => post("device-actions", body, headers);
+  const preview = { operation: "preview", device: "desk", capability: "system.notify" };
+  assert.equal((await act(preview)).status, 404);
+  assert.equal((await command("grant", creator, { ...info, notify: true })).status, 200);
+  assert.equal((await command("accept", member)).status, 400);
+  assert.equal((await command("accept", member, { notify: true })).status, 200);
+  assert.equal((await act(preview, { Cookie: member.Cookie })).status, 403);
+  assert.equal((await act(preview, other)).status, 404);
+  assert.equal((await act({ ...preview, capability: "system.run" })).status, 400);
+  await assert.rejects(readFile(join(actionState, "calls")), { code: "ENOENT" });
+  const plan = (await (await act(preview)).json()).plan;
+  const confirm = { operation: "confirm", id: plan.id };
+  const newSession = await login("member");
+  assert.equal((await act(confirm, newSession)).status, 404);
+  const results = await Promise.all([act(confirm), act(confirm)]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 404]);
+  assert.deepEqual(await results.find(({ status }) => status === 200).json(), { outcome: "acknowledged" });
+  assert.equal((await act(confirm)).status, 404);
+  const forwarded = (await readFile(join(actionState, "calls"), "utf8")).trim().split("\n").map(JSON.parse);
+  assert.deepEqual(forwarded, [
+    ["node.describe", { nodeId: "desk" }],
+    ["node.describe", { nodeId: "desk" }],
+    ["node.invoke", {
+      nodeId: "desk", command: "system.notify",
+      params: {
+        title: "SHADVERSE JARVIS", body: "Notification test requested from your account.",
+        priority: "passive", delivery: "system",
+      },
+      idempotencyKey: plan.id, timeoutMs: 2500,
+    }],
+  ]);
+  assert.deepEqual(db.prepare("SELECT outcome FROM device_action_audit").get().outcome, "acknowledged");
+
 });

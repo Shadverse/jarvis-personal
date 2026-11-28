@@ -21,6 +21,8 @@ import { bootstrapBodyLimit, openBootstrap } from "./bootstrap.mjs";
 import { readGatewayChatStream } from "./chat-stream.mjs";
 import { openConversations } from "./conversations.mjs";
 import { customerRuntime } from "./customer-runtime.mjs";
+import { loadDeviceActionBackend } from "./device-action-backend.mjs";
+import { openDeviceActions } from "./device-actions.mjs";
 import { loadDeviceInventory, openDeviceGrants } from "./devices.mjs";
 import { analyzeDocument, documentKind, plainFormats, readDocument } from "./document-analysis.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
@@ -79,13 +81,36 @@ const vision = customer ? null : await openVision(db, gateway, port).catch(() =>
   console.error("Restricted vision admission is invalid. Vision dispatch is disabled.");
   return null;
 });
+const deviceBackend = customer ? null : await loadDeviceActionBackend(process.env, gateway?.port).catch(() => {
+  console.error("Invalid device action profile.");
+  return null;
+});
 const devices = openDeviceGrants(
   db,
   customer ? null : await loadDeviceInventory(process.env, gateway?.port).catch(() => {
     console.error("Invalid device inventory profile.");
     return null;
   }),
+  Boolean(deviceBackend),
 );
+let deviceAction = null;
+if (deviceBackend) {
+  db.exec(`CREATE TABLE IF NOT EXISTS device_action_audit (
+    id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    outcome TEXT NOT NULL, time INTEGER NOT NULL
+  )`);
+  const record = db.prepare("INSERT INTO device_action_audit VALUES (?,?,?,?)");
+  const trim = db.prepare(`DELETE FROM device_action_audit WHERE rowid IN (
+    SELECT rowid FROM device_action_audit ORDER BY rowid DESC LIMIT -1 OFFSET 200
+  )`);
+  deviceAction = openDeviceActions({
+    ...deviceBackend, grant: devices.actionGrant,
+    audit(plan, outcome) {
+      record.run(plan.id, plan.owner, outcome, Date.now());
+      trim.run();
+    },
+  });
+}
 const bootstrap = customer ? null : openBootstrap(db, memory.ownsScope, gateway?.token);
 const bootstrapCreator = process.env.JARVIS_BOOTSTRAP_CREATOR?.toLowerCase() ?? gateway?.creator;
 const canBootstrap = (user) =>
@@ -125,6 +150,7 @@ const sessionInfo = (user) => ({
   bootstrap: canBootstrap(user),
   sessionAdmin: canRevokeMembers(user),
   skillsAdmin: canInspectSkills(user),
+  deviceActions: Boolean(deviceAction),
   deviceAdmin: user.role === "creator" && user.name.toLowerCase() === deviceAdmin,
 });
 const root = fileURLToPath(new URL("./dist/", import.meta.url));
@@ -387,6 +413,7 @@ const server = createServer(async (req, res) => {
     const executeAction = path === "/api/actions";
     const manageWorkflows = path === "/api/workflows";
     const manageDevices = path === "/api/devices";
+    const executeDevice = path === "/api/device-actions";
     const manageAccounts = path === "/api/admin";
     const manageBootstrap = path === "/api/creator/bootstrap";
     const manageIntegrations = path === "/api/integrations";
@@ -401,6 +428,7 @@ const server = createServer(async (req, res) => {
       executeAction ||
       manageWorkflows ||
       manageDevices ||
+      executeDevice ||
       manageBootstrap ||
       manageAccounts ||
       manageIntegrations ||
@@ -532,6 +560,22 @@ const server = createServer(async (req, res) => {
     if (manageBootstrap) {
       const result = bootstrap.replace(session.userId, body);
       return json(result.error === "bootstrap_conflict" ? 409 : result.error ? 400 : 200, result);
+    }
+    if (executeDevice) {
+      if (!deviceAction) return json(403, { error: "device_action_unavailable" });
+      if (rateLimit(db, "device-action/" + session.userId, 40)) return json(429, { error: "limit" });
+      const cancel = new AbortController();
+      const onClose = () => cancel.abort();
+      res.once("close", onClose);
+      try {
+        const { status, ...result } = await deviceAction(
+          session, body, () => getSession(db, req.headers.cookie)?.id === session.id, cancel.signal,
+        );
+        if (!res.destroyed) return json(status, result);
+        return;
+      } finally {
+        res.off("close", onClose);
+      }
     }
     if (manageDevices) {
       const { status, ...result } = await devices.change(
