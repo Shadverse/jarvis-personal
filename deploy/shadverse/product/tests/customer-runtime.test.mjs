@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { addUser, openStore } from "../auth.mjs";
+import { openConversations } from "../conversations.mjs";
+import { copyState } from "../release.mjs";
+
+const cwd = fileURLToPath(new URL("../", import.meta.url));
+
+test("two customer processes and the Creator own separate data and execution boundaries", { timeout: 20_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "jarvis-tenants-"));
+  const children = [];
+  t.after(async () => {
+    for (const child of children) {
+      if (child.exitCode !== null || child.signalCode !== null) continue;
+      const stopped = once(child, "exit");
+      child.kill();
+      await stopped;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  const password = randomUUID();
+  const creatorDir = join(root, "creator");
+  const db = openStore(creatorDir);
+  await addUser(db, "creator", password, "creator");
+  db.close();
+  const tokenPath = join(root, "creator.token");
+  await writeFile(tokenPath, randomUUID(), { mode: 0o600 });
+  const gateway = createServer((req, res) => {
+    calls++;
+    res.end(JSON.stringify({
+      status: "completed",
+      output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "پاسخ آزمایشی" }] }],
+    }));
+  }).listen(0, "127.0.0.1");
+  let calls = 0;
+  await once(gateway, "listening");
+  t.after(() => new Promise((resolve) => gateway.close(resolve)));
+  const slot = createServer().listen(0, "127.0.0.1");
+  await once(slot, "listening");
+  const port = slot.address().port;
+  await new Promise((resolve) => slot.close(resolve));
+  const privilege = {
+    JARVIS_GATEWAY_TOKEN_FILE: tokenPath,
+    JARVIS_GATEWAY_CREATOR: "creator",
+    JARVIS_GATEWAY_PORT: String(gateway.address().port),
+  };
+  async function start(env) {
+    const child = spawn(process.execPath, ["server.mjs"], { cwd, env });
+    children.push(child);
+    let errors = "";
+    child.stderr.on("data", (chunk) => { errors += chunk; });
+    await Promise.race([
+      once(child.stdout, "data"),
+      once(child, "exit").then(([code]) => assert.fail(`App exited ${code}: ${errors}`)),
+    ]);
+  }
+  function client(origin, connection) {
+    const host = new URL(origin).host;
+    return (path, body, session = {}) => new Promise((resolve, reject) => {
+      const req = request({
+        ...connection,
+        path: "/api/" + path,
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          Host: host,
+          Origin: origin,
+          "Content-Type": "application/json",
+          Cookie: session.cookie ?? "",
+          "X-CSRF-Token": session.csrf ?? "",
+        },
+      }, (res) => {
+        const parts = [];
+        res.on("data", (chunk) => parts.push(chunk));
+        res.on("end", () => {
+          const bytes = Buffer.concat(parts);
+          const data = res.headers["content-type"]?.startsWith("application/json") ? JSON.parse(bytes) : bytes;
+          resolve({ status: res.statusCode, data, cookie: res.headers["set-cookie"]?.[0].split(";")[0] });
+        });
+        res.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  }
+  async function customer(name) {
+    const dir = join(root, name);
+    const socketDir = join(root, name + "-sock");
+    const socketPath = join(socketDir, "jarvis.sock");
+    await mkdir(socketDir, { mode: 0o700 });
+    const origin = `https://${name}.example.invalid`;
+    const env = {
+      ...privilege,
+      JARVIS_STATE: dir,
+      JARVIS_CUSTOMER_ACCOUNT: name,
+      JARVIS_CUSTOMER_SOCKET: socketPath,
+      JARVIS_ORIGIN: origin,
+      JARVIS_MODEL_POLICY_FILE: "/unreadable-creator-policy",
+    };
+    const code = execFileSync(process.execPath, ["manage.mjs", "invite"], { cwd, env }).toString().trim();
+    await start(env);
+    assert.equal((await stat(socketPath)).mode & 0o777, 0o660);
+    const api = client(origin, { socketPath });
+    assert.equal((await api("activate", { name: "stranger", password, code })).status, 400);
+    assert.equal((await api("activate", { name, password, code })).status, 201);
+    return { api, env, dir };
+  }
+  async function login(api, name) {
+    const result = await api("login", { name, password });
+    assert.equal(result.status, 200);
+    return { cookie: result.cookie, csrf: result.data.csrf };
+  }
+  const origin = "http://localhost:" + port;
+  await start({ ...privilege, PORT: String(port), JARVIS_STATE: creatorDir, JARVIS_ORIGIN: origin });
+  const creator = client(origin, { host: "127.0.0.1", port });
+  const alice = await customer("alice");
+  const bob = await customer("bobby");
+  const a = await login(alice.api, "alice");
+  const b = await login(bob.api, "bobby");
+  const c = await login(creator, "creator");
+
+  for (const [api, session] of [[alice.api, b], [bob.api, a], [creator, a], [alice.api, c]])
+    assert.equal((await api("session", undefined, session)).status, 401);
+  assert.equal((await creator("login", { name: "alice", password })).status, 401);
+  for (const route of ["models", "admin", "creator/bootstrap"])
+    assert.equal((await alice.api(route, undefined, a)).status, 403);
+  for (const route of ["chat", "research", "vision", "devices"])
+    assert.equal((await alice.api(route, {}, a)).status, 403);
+  assert.equal(calls, 0);
+  assert.equal((await creator("chat", { message: "آزمون" }, c)).status, 200);
+  assert.equal(calls, 1);
+
+  const create = { action: "project.create", input: { name: "پروژهٔ آزمایشی" } };
+  const project = (await alice.api("actions", create, a)).data.projects[0];
+  const other = (await bob.api("actions", create, b)).data.projects[0];
+  assert.notEqual(project.id, other.id);
+  assert.equal((await bob.api("actions?project=" + project.id, undefined, b)).status, 404);
+  assert.equal((await alice.api("memory", { operation: "add", text: "یادداشت آزمایشی", projectId: project.id }, a)).status, 200);
+  assert.equal((await bob.api("memory?project=" + project.id, undefined, b)).status, 404);
+  const file = (await alice.api("documents", { operation: "add", name: "fixture.txt", content: "YWJj" }, a)).data.files[0];
+  assert.equal((await bob.api("documents?id=" + file.id, undefined, b)).status, 404);
+  assert.equal((await alice.api("documents?id=" + file.id, undefined, a)).data.toString(), "abc");
+  const schedule = { operation: "schedule", projectId: project.id, due: Date.now() + 60_000, cadence: "once" };
+  const job = (await alice.api("workflows", schedule, a)).data.workflows[0];
+  assert.equal((await bob.api("workflows", schedule, b)).status, 404);
+  assert.equal((await bob.api("workflows", { operation: "cancel", id: job.id }, b)).status, 404);
+  assert.deepEqual((await bob.api("documents", undefined, b)).data.files, []);
+
+  const store = new DatabaseSync(join(alice.dir, "gate.sqlite"));
+  const aliceId = store.prepare("SELECT id FROM users WHERE name='alice'").get().id;
+  openConversations(store).record(aliceId, "سؤال آزمایشی", "پاسخ جدا");
+  assert.throws(() => store.exec("UPDATE users SET role='creator'"), /customer account mismatch/);
+  store.close();
+  assert.equal((await alice.api("conversation", undefined, a)).data.turns[0].reply, "پاسخ جدا");
+  assert.deepEqual((await bob.api("conversation", undefined, b)).data.turns, []);
+
+  assert.throws(() => openStore(alice.dir, null), /different runtime/);
+  assert.throws(() => openStore(alice.dir, { origin: bob.env.JARVIS_ORIGIN, account: "bobby" }), /different runtime/);
+  assert.throws(() => openStore(creatorDir, { origin: alice.env.JARVIS_ORIGIN, account: "alice" }), /fresh state/);
+  const snapshot = join(root, "snapshot");
+  const restored = join(root, "restored");
+  await copyState(alice.dir, snapshot);
+  await copyState(snapshot, restored, true);
+  assert.throws(() => openStore(restored, { origin: bob.env.JARVIS_ORIGIN, account: "bobby" }), /different runtime/);
+  const checked = openStore(restored, { origin: alice.env.JARVIS_ORIGIN, account: "alice" });
+  assert.equal(checked.prepare("SELECT COUNT(*) AS count FROM sessions").get().count, 0);
+  assert.equal(checked.prepare("SELECT COUNT(*) AS count FROM private_documents").get().count, 1);
+  checked.close();
+});

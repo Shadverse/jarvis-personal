@@ -1,8 +1,9 @@
 import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
-import { mkdirSync, realpathSync, existsSync, statSync } from "node:fs";
+import { mkdirSync, realpathSync, existsSync, statSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import { bindCustomerStore, customerRuntime } from "./customer-runtime.mjs";
 
 const derive = promisify(scrypt);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -33,12 +34,19 @@ export function privateStateDirectory(dir) {
     throw Error("Use an owner-only state directory.");
   return resolved;
 }
-export function openStore(dir) {
+export function openStore(dir, customer = customerRuntime()) {
   if (!dir || !path.isAbsolute(dir))
     throw Error("Set JARVIS_STATE to a private absolute directory outside Git.");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(path.join(privateStateDirectory(dir), "gate.sqlite"));
-  db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;
+  const file = path.join(privateStateDirectory(dir), "gate.sqlite");
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  if (customer && info && (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid() || info.mode & 0o077))
+    throw Error("Use a private, unshared customer database.");
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; BEGIN IMMEDIATE;");
+    bindCustomerStore(db, customer);
+    db.exec(`
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL CHECK(role IN ('creator','member')), salt TEXT NOT NULL, hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, user INTEGER REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS codes(id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
@@ -47,8 +55,23 @@ export function openStore(dir) {
       id INTEGER PRIMARY KEY, actor INTEGER NOT NULL REFERENCES users(id),
       member INTEGER NOT NULL REFERENCES users(id), count INTEGER NOT NULL, recorded INTEGER NOT NULL
     );
-  `);
-  return db;
+    `);
+    if (customer) {
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS customer_identity_insert BEFORE INSERT ON users
+        WHEN NEW.role <> 'member' OR NEW.name COLLATE NOCASE <> (SELECT account FROM customer_runtime)
+        BEGIN SELECT RAISE(ABORT, 'customer account mismatch'); END;
+        CREATE TRIGGER IF NOT EXISTS customer_identity_update BEFORE UPDATE OF role, name ON users
+        WHEN NEW.role <> 'member' OR NEW.name COLLATE NOCASE <> (SELECT account FROM customer_runtime)
+        BEGIN SELECT RAISE(ABORT, 'customer account mismatch'); END;
+      `);
+    }
+    db.exec("COMMIT; PRAGMA journal_mode=WAL;");
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 export async function addUser(db, name, password, role, code) {
   if (!validName(name) || !validPassword(password)) return false;

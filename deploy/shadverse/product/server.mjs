@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { chmod, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import {
 import { bootstrapBodyLimit, openBootstrap } from "./bootstrap.mjs";
 import { readGatewayChatStream } from "./chat-stream.mjs";
 import { openConversations } from "./conversations.mjs";
+import { customerRuntime } from "./customer-runtime.mjs";
 import { loadDeviceInventory, openDeviceGrants } from "./devices.mjs";
 import { analyzeDocument, documentKind, plainFormats, readDocument } from "./document-analysis.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
@@ -34,9 +35,10 @@ import { visionBodyLimit } from "./vision-image.mjs";
 import { openVision } from "./vision.mjs";
 import { openWorkflows } from "./workflows.mjs";
 process.umask(0o077);
-const db = openStore(process.env.JARVIS_STATE);
+const customer = customerRuntime();
+const db = openStore(process.env.JARVIS_STATE, customer);
 const conversations = openConversations(db);
-const documentProcessor = await loadDocumentProcessor();
+const documentProcessor = customer ? null : await loadDocumentProcessor();
 const documents = openDocuments(db, documentProcessor);
 const actions = openActions(db);
 const workflows = openWorkflows(db);
@@ -51,38 +53,44 @@ if (
   (origin.protocol === "http:" && !["localhost", "127.0.0.1"].includes(origin.hostname))
 )
   throw Error("Use HTTPS for an external application origin.");
-const localReview = ["localhost", "127.0.0.1"].includes(origin.hostname);
-const gateway = await loadGateway();
-const vision = await openVision(db, gateway, port).catch(() => {
+const localReview = !customer && ["localhost", "127.0.0.1"].includes(origin.hostname);
+const gateway = customer ? null : await loadGateway();
+const vision = customer ? null : await openVision(db, gateway, port).catch(() => {
   console.error("Restricted vision admission is invalid. Vision dispatch is disabled.");
   return null;
 });
 const devices = openDeviceGrants(
   db,
-  await loadDeviceInventory(process.env, gateway?.port).catch(() => {
+  customer ? null : await loadDeviceInventory(process.env, gateway?.port).catch(() => {
     console.error("Invalid device inventory profile.");
     return null;
   }),
 );
-const bootstrap = openBootstrap(db, memory.ownsScope, gateway?.token);
+const bootstrap = customer ? null : openBootstrap(db, memory.ownsScope, gateway?.token);
 const bootstrapCreator = process.env.JARVIS_BOOTSTRAP_CREATOR?.toLowerCase() ?? gateway?.creator;
 const canBootstrap = (user) =>
-  user.role === "creator" && user.name.toLowerCase() === bootstrapCreator;
+  Boolean(bootstrap && user.role === "creator" && user.name.toLowerCase() === bootstrapCreator);
 const sessionAdmin = process.env.JARVIS_SESSION_ADMIN?.toLowerCase() ?? gateway?.creator;
 const canRevokeMembers = (user) =>
   user.role === "creator" && user.name.toLowerCase() === sessionAdmin;
 const deviceAdmin = process.env.JARVIS_DEVICES_ADMIN?.toLowerCase() ?? gateway?.creator;
-const research = await openResearch(gateway, port).catch(() => {
+const research = customer ? null : await openResearch(gateway, port).catch(() => {
   console.error("Restricted research admission is invalid. Research dispatch is disabled.");
   return null;
 });
-const modelPolicy = await loadModelPolicy();
+const modelPolicy = customer ? null : await loadModelPolicy();
 const models = modelPolicy && createModelRegistry(db, modelPolicy);
+const customerRoutes = new Set([
+  "/api/activate", "/api/login", "/api/logout", "/api/session", "/api/conversation",
+  "/api/actions", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
+  "/api/devices",
+]);
 const canChat = (user) =>
   Boolean(gateway && user.role === "creator" && user.name.toLowerCase() === gateway.creator);
 const sessionInfo = (user) => ({
   name: user.name,
   role: user.role,
+  ...(customer ? { customer: true } : {}),
   csrf: user.csrf,
   chatAvailable: canChat(user),
   vision: canChat(user) ? (vision?.limits ?? null) : null,
@@ -154,7 +162,7 @@ runLocalWorkflows();
 setInterval(runLocalWorkflows, 15_000).unref();
 let pending = 0;
 let chatPending = false;
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const json = (status, data) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(data));
@@ -195,11 +203,13 @@ createServer(async (req, res) => {
       return res.end(content);
     }
     const session = getSession(db, req.headers.cookie);
+    if (customer && (!customerRoutes.has(path) || (path === "/api/devices" && req.method !== "GET")))
+      return json(session ? 403 : 401, { error: session ? "forbidden" : "auth" });
     if (req.method === "GET") {
       if (!session) return json(401, { error: "auth" });
       if (path === "/api/session") return json(200, sessionInfo(session));
       if (path === "/api/conversation") {
-        if (session.role !== "creator") return json(403, { error: "forbidden" });
+        if (!customer && session.role !== "creator") return json(403, { error: "forbidden" });
         const key = url.searchParams.get("before");
         const before = key === null ? null : Number(key);
         if (key !== null && (!/^\d+$/u.test(key) || !Number.isSafeInteger(before) || before < 1))
@@ -744,6 +754,10 @@ createServer(async (req, res) => {
     }
     if (!validName(body?.name) || !validPassword(body.password))
       return json(400, { error: "invalid" });
+    if (customer && body.name.toLowerCase() !== customer.account)
+      return json(path === "/api/activate" ? 400 : 401, {
+        error: path === "/api/activate" ? "activation" : "credentials",
+      });
     if (rateLimit(db, "user/" + body.name.toLowerCase(), 8) || pending >= 4)
       return json(429, { error: "limit" });
     pending++;
@@ -769,6 +783,14 @@ createServer(async (req, res) => {
     if (res.headersSent) return res.end();
     return json(500, { error: "server" });
   }
-}).listen(port, "127.0.0.1", () =>
-  console.log(`SHADVERSE JARVIS listening on loopback port ${port}`),
-);
+});
+if (customer) {
+  server.listen(customer.socket, async () => {
+    await chmod(customer.socket, 0o660);
+    console.log("SHADVERSE JARVIS customer runtime listening on private Unix socket");
+  });
+} else {
+  server.listen(port, "127.0.0.1", () =>
+    console.log(`SHADVERSE JARVIS listening on loopback port ${port}`),
+  );
+}

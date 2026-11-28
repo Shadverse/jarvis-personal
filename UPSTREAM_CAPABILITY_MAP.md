@@ -20,3 +20,6 @@ Inspected at SHADVERSE baseline `f5753c670283e49669a0fe471c025c6e7c719825`. Upst
 | External integrations | Supported extensions and custom product consent | [MCP](docs/tools/mcp.md) supports `mcp.servers` and official authorization flows. Channel and MCP state must stay out of the vision runtime. |
 
 OpenResponses shared-secret ingress grants owner authority. `tools: []` does not remove server tools and `store: false` is ignored. The legacy Creator Gateway is unsuitable for untrusted visual input. The product uses a separate gated route and forwards selected images only after explicit submission.
+
+
+A–Z customer mode intentionally starts without an OpenClaw Gateway. The existing Creator Gateway remains the only inference backend and is unreachable through a customer instance. An independent per-tenant OpenClaw runtime and verified provider authorization are prerequisites to future customer inference. [Runtime boundary](deploy/shadverse/product/CUSTOMER_RUNTIME.md)
