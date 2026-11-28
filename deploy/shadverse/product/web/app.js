@@ -49,6 +49,7 @@ const safe = (value) =>
 const canPreview = standalone || ["localhost", "127.0.0.1"].includes(location.hostname);
 let modelChoices = null, routingChoice = null;
 let textRun = null, partialReply = "", textLatency = null;
+let voiceTiming = null, voiceStopAt = null;
 let turns = [],
   historyBefore = null,
   historyLoading = false,
@@ -98,12 +99,15 @@ function stopAudio() {
   clearInterval(meterTimer);
   signal.stop();
   if (voiceRun) {
+    voiceStopAt = performance.now();
     voiceRun.abort();
     voiceRun = null;
     sending = false;
   }
 }
 function clearWorkspace() {
+  voiceTiming = null;
+  voiceStopAt = null;
   meetingUI.clear();
   studioState = null;
   modelChoices = null;
@@ -695,6 +699,22 @@ function mcpConnectorView() {
       : button("mcp-grant", t("اجازهٔ بررسی اتصال", "Allow connection check"))}</div>
     ${granted ? `<output>${health[connector.health]}</output>` : ""}</section>`;
 }
+function voiceDiagnostics() {
+  if (!session?.chatAvailable || !voiceTiming) return "";
+  const labels = {
+    speechEndMs: t("تشخیص پایان گفتار", "Recognizer detected speech end"),
+    transcriptionMs: t("پایان بازشناسی", "Recognition complete"),
+    finalizationMs: t("تشخیص پایان تا متن نهایی", "Detected end to final transcript"),
+    firstTextMs: t("نخستین متن مدل", "First model text received"),
+    firstPlaybackMs: t("متن نهایی تا رویداد شروع پخش", "Final transcript to playback start event"),
+    interruptMs: t("اجرای توقف پخش در مرورگر", "Browser playback cancel call"),
+    totalMs: t("کل نوبت", "Total turn"),
+  };
+  return `<section class="surface stack"><h2>${t("زمان‌سنجی آخرین نوبت صوتی", "Last voice turn timings")}</h2>
+    <p class="sub">${t("زمان‌های رویداد مرورگر، بر حسب میلی‌ثانیه.", "Browser event timings in milliseconds.")}</p>
+    <dl>${Object.entries(labels).map(([key, label]) =>
+      `<dt>${label}</dt><dd data-voice-metric="${key}">${voiceTiming[key] ?? "—"}</dd>`).join("")}</dl></section>`;
+}
 function monitor() {
   const cards = [
     [t("پردازش تصویر", "Renderer"), lastPortrait?.renderer ?? "—"],
@@ -710,7 +730,7 @@ function monitor() {
     title("monitor") +
     `<section class="surface stack"><h2>${t("زمان هر فریم مرورگر", "Browser frame interval")}</h2><p class="sub">${t("اندازه‌گیری زنده در همین زبانه", "Live measurements from this tab")}</p>
  <div class="instrument" id="scope"><div class="split"><output dir="auto">—</output><button class="outline" type="button" aria-pressed="false">${t("مکث", "Pause")}</button></div><canvas tabindex="0" aria-label="${t("نمودار زمان فریم؛ برای مرور از کلیدهای جهت استفاده کنید.", "Frame interval chart. Inspect with arrow keys.")}"></canvas><dl class="trace-stats"><div><dt>${t("میانه", "Median")}</dt><dd data-stat="median">—</dd></div><div><dt>${t("بیشینه", "Peak")}</dt><dd data-stat="peak">—</dd></div><div><dt>${t("بازهٔ ثبت", "Window")}</dt><dd data-stat="window">—</dd></div></dl><p class="trace-detail"></p></div>
- <div class="readouts">${cards.map(([k, v]) => `<div><span>${k}</span><bdi>${safe(v)}</bdi></div>`).join("")}</div></section>` + workspaceConnector() + mcpConnectorView() + deviceUI.view()
+ <div class="readouts">${cards.map(([k, v]) => `<div><span>${k}</span><bdi>${safe(v)}</bdi></div>`).join("")}</div></section>` + voiceDiagnostics() + workspaceConnector() + mcpConnectorView() + deviceUI.view()
   );
 }
 function plans() {
@@ -1025,25 +1045,42 @@ async function runPersianTurn(continuous = false) {
   stopAudio();
   const controller = new AbortController();
   voiceRun = controller;
+  voiceStopAt = null;
   sending = true;
   demoState = "listening";
   micState = t("به فارسی صحبت کنید.", "Speak in Persian.");
   syncVoice();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
+  let started, timing;
   try {
     do {
+      started = performance.now();
+      timing = {};
+      voiceTiming = timing;
+      let speechEnd = null;
       if (continuous) {
         demoState = "listening";
         micState = t("به فارسی صحبت کنید.", "Speak in Persian.");
         syncVoice();
       }
       const listening = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-      const message = (await recognizePersian(listening)).slice(0, 4000).trim();
+      const message = (await recognizePersian(listening, () => {
+        speechEnd = performance.now();
+        timing.speechEndMs = Math.round(speechEnd - started);
+      })).slice(0, 4000).trim();
+      const transcribed = performance.now();
+      timing.transcriptionMs = Math.round(transcribed - started);
+      if (speechEnd !== null) timing.finalizationMs = Math.round(transcribed - speechEnd);
       signal.throwIfAborted();
       demoState = "thinking";
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
-      const { reply, turn } = await api("chat", { message, projectId: memoryScope(), ...(routingChoice ? { routing: routingChoice } : {}) }, signal);
+      const { reply, turn } = await api("chat", {
+        message, stream: true, projectId: memoryScope(), ...(routingChoice ? { routing: routingChoice } : {}),
+      }, signal, (text) => {
+        if (timing.firstTextMs === undefined && text.trim())
+          timing.firstTextMs = Math.round(performance.now() - transcribed);
+      });
       signal.throwIfAborted();
       if (session !== requester) return;
       mergeTurns([turn]);
@@ -1055,7 +1092,13 @@ async function runPersianTurn(continuous = false) {
       demoState = "speaking";
       micState = t("پاسخ جارویس", "JARVIS reply");
       syncVoice();
-      await speakPersian(reply, voice, signal);
+      await speakPersian(reply, voice, signal, {
+        onStart() { timing.firstPlaybackMs = Math.round(performance.now() - transcribed); },
+        onCancel() {
+          if (voiceStopAt !== null) timing.interruptMs = Math.round(performance.now() - voiceStopAt);
+        },
+      });
+      timing.totalMs = Math.round(performance.now() - started);
       micState = t("پاسخ در گفت‌وگوی متنی هم در دسترس است.", "The reply is also in Text chat.");
     } while (continuous && !signal.aborted);
   } catch (error) {
@@ -1064,6 +1107,7 @@ async function runPersianTurn(continuous = false) {
       else micState = errorText(error.name === "TimeoutError" ? "speech_empty" : error.message);
     }
   } finally {
+    if (session === requester && timing) timing.totalMs ??= Math.round(performance.now() - started);
     if (voiceRun === controller) {
       voiceRun = null;
       sending = false;

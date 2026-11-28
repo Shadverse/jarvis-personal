@@ -16,3 +16,9 @@ Measure on the approved staging device and provider with synthetic Persian promp
 | Playback stop | User presses Stop to audible playback ending | ≤ 250 ms |
 
 Use browser performance marks for UI events and a local audio observation for audible thresholds. Record stage timings and failure counts without speech contents. Current Persian voice uses local browser recognition and then local synthesis of the completed answer. Provider streaming audio, connection reuse, and physical Persian latency acceptance remain pending.
+
+## Local Persian voice diagnostics
+
+The local recognizer requests final results at its browser speech-end event. The authenticated voice turn reuses OpenResponses streaming text. Only the complete validated reply is sent to on-device synthesis and saved. Cancel stops the active recognizer, HTTP stream or speech synthesis as appropriate. The product makes no request for remote speech services.
+
+Monitor & tools shows the latest turn's browser timings in milliseconds. Speech-end detection and transcription completion use the listening start as their origin. Finalization measures the interval between those browser events. First model text is the first useful streamed delta received after transcription. Playback start is the browser utterance event after transcription. Interruption measures the local cancel call, while total turn runs from the start of listening to completion or cancellation. Missing events remain blank. These values stay in browser memory and contain no transcript, credentials, or recordings. Browser events do not measure the last audible syllable or actual speaker output. Measure those separately at physical acceptance.

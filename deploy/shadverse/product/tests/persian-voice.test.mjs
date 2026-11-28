@@ -30,25 +30,20 @@ test(
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
-      requests.push({ input: body.input, auth: req.headers.authorization });
+      requests.push({ input: body.input, auth: req.headers.authorization, stream: body.stream });
       if (body.input === "لغو") {
         res.once("close", () => {
           canceled = true;
         });
         return;
       }
-      res.end(
-        JSON.stringify({
-          status: "completed",
-          output: [
-            {
-              type: "message",
-              role: "assistant",
-              content: [{ type: "output_text", text: "درود از جارویس" }],
-            },
-          ],
-        }),
-      );
+      res.setHeader("Content-Type", "text/event-stream");
+      const emit = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      emit("response.output_text.delta", { delta: "درود " });
+      emit("response.completed", { response: { status: "completed", output: [
+        { type: "message", role: "assistant", content: [{ type: "output_text", text: "درود از جارویس" }] },
+      ] } });
+      res.end();
     }).listen(0, "127.0.0.1");
     await once(gateway, "listening");
     const reserve = createServer().listen(0, "127.0.0.1");
@@ -89,7 +84,7 @@ test(
     page.setDefaultTimeout(4500);
     page.on("pageerror", (error) => console.error(error.message));
     await page.addInitScript(() => {
-      window.speechFixture = { transcript: "سلام", status: "available", spoken: [], starts: 0 };
+      window.speechFixture = { transcript: "سلام", status: "available", spoken: [], starts: 0, stops: 0, canceled: 0 };
       window.SpeechRecognition = class {
         processLocally = false;
         static async available({ langs, processLocally }) {
@@ -104,9 +99,12 @@ test(
             ? window.speechFixture.next.shift()
             : window.speechFixture.transcript;
           if (!transcript) return;
-          this.onresult({
-            results: [Object.assign([{ transcript: transcript }], { isFinal: true })],
-          });
+          this.transcript = transcript;
+          this.onspeechend();
+        }
+        stop() {
+          window.speechFixture.stops++;
+          this.onresult({ results: [Object.assign([{ transcript: this.transcript }], { isFinal: true })] });
         }
         abort() {}
       };
@@ -118,9 +116,10 @@ test(
           ],
           speak(utterance) {
             window.speechFixture.spoken.push([utterance.text, utterance.voice.localService]);
-            queueMicrotask(() => utterance.onend());
+            utterance.onstart();
+            if (!window.speechFixture.hold) queueMicrotask(() => utterance.onend?.());
           },
-          cancel() {},
+          cancel() { window.speechFixture.canceled++; },
         },
       });
       window.SpeechSynthesisUtterance = class {
@@ -140,7 +139,12 @@ test(
     assert.deepEqual(await page.evaluate(() => window.speechFixture.spoken), [
       ["درود از جارویس", true],
     ]);
-    assert.deepEqual(requests, [{ input: "سلام", auth: "Bearer " + token }]);
+    assert.deepEqual(requests, [{ input: "سلام", auth: "Bearer " + token, stream: true }]);
+    assert.equal(await page.evaluate(() => window.speechFixture.stops), 1);
+    await page.locator('nav [data-action="monitor"]').click();
+    for (const key of ["speechEndMs", "transcriptionMs", "finalizationMs", "firstTextMs", "firstPlaybackMs", "totalMs"])
+      assert.match(await page.locator(`[data-voice-metric="${key}"]`).textContent(), /^\d+$/u);
+    await page.locator('nav [data-action="voice"]').click();
 
     await page.evaluate(() => {
       window.speechFixture.transcript = "لغو";
@@ -191,5 +195,17 @@ test(
     );
     await page.locator('[data-action="mic-continuous"]').click();
     await page.locator('.voice-stage[data-state="idle"]').waitFor();
+    await page.evaluate(() => {
+      window.speechFixture.next = null;
+      window.speechFixture.transcript = "توقف پخش";
+      window.speechFixture.hold = true;
+    });
+    await mic.click();
+    await page.locator('.voice-stage[data-state="speaking"]').waitFor();
+    await mic.click();
+    await page.locator('.voice-stage[data-state="idle"]').waitFor();
+    assert.equal(await page.evaluate(() => window.speechFixture.canceled), 1);
+    await page.locator('nav [data-action="monitor"]').click();
+    assert.match(await page.locator('[data-voice-metric="interruptMs"]').textContent(), /^\d+$/u);
   },
 );

@@ -283,3 +283,10 @@ Four meeting mode labels share a working manual workflow with owned project asso
 The existing Bootstrap now supports exact fingerprint approval and revocation for context-only skills. The fingerprint binds text and permission to the mapped project. The local HTTP integration verified inactive imports, denial for other creators and wrong pins, scoped retrieval through the genuine conversation entry point with a Gateway fixture, and invalidation on revoke, reapproval or replacement. Executable OpenClaw skills and remote installation remain unavailable. [Creator Bootstrap](deploy/shadverse/product/CREATOR_BOOTSTRAP.md)
 
 **Continuation.** Instrument the supported local Persian voice pipeline and use the existing streaming text boundary for voice turns. Measure recognition completion, first useful model text, first playback signal and cancellation separately without recording speech in diagnostics.
+
+
+## A–Z package 09 · Persian voice turn diagnostics
+
+Voice turns use the existing text stream and request final transcription at the browser speech-end event. Monitor & tools distinguishes recognition, first useful model text, first playback event, local playback cancel call and turn time. Chromium verified the production browser path against synthetic local recognition, synthesis and Gateway fixtures, including stream and playback cancellation. Actual acoustics, multiturn latency and audio streaming are pending. [Latency procedure](deploy/shadverse/product/CONVERSATION_LATENCY.md)
+
+**Continuation.** Add Creator Guardian's server-enforced emergency pause for private inference and reviewed device dispatch, with a bounded audit. Preserve default behavior until the Creator pauses a capability.
