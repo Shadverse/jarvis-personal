@@ -662,6 +662,24 @@ function workspaceConnector() {
     ${!granted || connectorState.projectCount === undefined ? "" : `<output>${t("تعداد پروژه‌ها", "Projects")} · <bdi>${safe(connectorState.projectCount)}</bdi></output>`}
     </section>`;
 }
+function mcpConnectorView() {
+  const connector = connectorState?.connectors.find(({ id }) => id === "mcp");
+  if (!session || review || !connector?.scopes?.includes("catalog:probe")) return "";
+  const granted = connector.status === "granted" && connector.expires > Date.now();
+  const health = {
+    unchecked: t("بررسی‌نشده", "Unchecked"),
+    reachable: t("در دسترس", "Reachable"),
+    unavailable: t("در دسترس نیست", "Unavailable"),
+  };
+  return `<section class="surface stack" aria-busy="${connectorBusy}">
+    <h2>${t("اتصال MCP محلی", "Local MCP connection")}</h2>
+    <p class="sub">${t("مجوز ۱۵ دقیقه‌ای برای بررسی اتصال به پروفایل محلی تأییدشده.", "Allow a 15-minute connection check for the reviewed local profile.")}</p>
+    <div class="controls">${granted
+      ? button("mcp-probe", t("بررسی اتصال", "Check connection")) +
+        button("mcp-revoke", t("لغو دسترسی", "Revoke access"))
+      : button("mcp-grant", t("اجازهٔ بررسی اتصال", "Allow connection check"))}</div>
+    ${granted ? `<output>${health[connector.health]}</output>` : ""}</section>`;
+}
 function monitor() {
   const cards = [
     [t("پردازش تصویر", "Renderer"), lastPortrait?.renderer ?? "—"],
@@ -677,7 +695,7 @@ function monitor() {
     title("monitor") +
     `<section class="surface stack"><h2>${t("زمان هر فریم مرورگر", "Browser frame interval")}</h2><p class="sub">${t("اندازه‌گیری زنده در همین زبانه", "Live measurements from this tab")}</p>
  <div class="instrument" id="scope"><div class="split"><output dir="auto">—</output><button class="outline" type="button" aria-pressed="false">${t("مکث", "Pause")}</button></div><canvas tabindex="0" aria-label="${t("نمودار زمان فریم؛ برای مرور از کلیدهای جهت استفاده کنید.", "Frame interval chart. Inspect with arrow keys.")}"></canvas><dl class="trace-stats"><div><dt>${t("میانه", "Median")}</dt><dd data-stat="median">—</dd></div><div><dt>${t("بیشینه", "Peak")}</dt><dd data-stat="peak">—</dd></div><div><dt>${t("بازهٔ ثبت", "Window")}</dt><dd data-stat="window">—</dd></div></dl><p class="trace-detail"></p></div>
- <div class="readouts">${cards.map(([k, v]) => `<div><span>${k}</span><bdi>${safe(v)}</bdi></div>`).join("")}</div></section>` + workspaceConnector() + deviceUI.view()
+ <div class="readouts">${cards.map(([k, v]) => `<div><span>${k}</span><bdi>${safe(v)}</bdi></div>`).join("")}</div></section>` + workspaceConnector() + mcpConnectorView() + deviceUI.view()
   );
 }
 function plans() {
@@ -1095,12 +1113,12 @@ app.addEventListener("submit", async (event) => {
   const name = app.querySelector("#auth [name=name]");
   if (name) name.value = data.name;
 });
-async function updateConnector(operation) {
+async function updateConnector(operation, connector = "shadverse-workspace") {
   if (connectorBusy) return;
   const requester = session;
   connectorBusy = true;
   try {
-    const body = operation && { operation, connector: "shadverse-workspace", scope: "projects:count" };
+    const body = operation && { operation, connector, scope: connector === "mcp" ? "catalog:probe" : "projects:count" };
     const result = await api("integrations", body);
     if (session === requester) connectorState = result;
   } catch (error) {
@@ -1110,8 +1128,9 @@ async function updateConnector(operation) {
       return;
     }
     if (error.message === "integration_scope" && connectorState) {
-      connectorState.connectors[0].status = "not_granted";
-      delete connectorState.projectCount;
+      const entry = connectorState.connectors.find(({ id }) => id === connector);
+      if (entry) entry.status = "not_granted";
+      if (connector === "shadverse-workspace") delete connectorState.projectCount;
     }
     feedback = errorText(error.message);
   } finally {
@@ -1688,6 +1707,11 @@ app.addEventListener("click", async (event) => {
       if (task) await updateTasks("task.setCompleted", { taskId: task.id, completed: task.completed === null });
       return;
     }
+  }
+  if (page === "monitor" && session && !review && /^mcp-(grant|probe|revoke)$/u.test(action)) {
+    control.disabled = true;
+    await updateConnector(action.slice(4), "mcp");
+    return;
   }
   if (page === "monitor" && session && !review && action.startsWith("connector-")) {
     control.disabled = true;

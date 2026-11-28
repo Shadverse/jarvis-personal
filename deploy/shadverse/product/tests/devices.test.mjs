@@ -17,6 +17,10 @@ test("device and skill inventory use distinct fixed OpenClaw calls and account p
   const skillPort = 20485;
   const skillProfile = { gateway: { port: skillPort, bind: "loopback", mode: "local", auth: { mode: "token" } } };
   await writeFile(skillConfig, JSON.stringify(skillProfile), { mode: 0o600 });
+  const mcpState = await mkdtemp(join(tmpdir(), "jarvis-mcp-"));
+  const mcpConfig = join(mcpState, "openclaw.json");
+  const configMcp = (url) => ({ mcp: { servers: { "reviewed-catalog": { transport: "streamable-http", url } } } });
+  await writeFile(mcpConfig, JSON.stringify(configMcp("http://127.0.0.1:20486/mcp")), { mode: 0o600 });
   const db = openStore(dir);
   const password = randomUUID();
   await addUser(db, "creator", password, "creator");
@@ -38,7 +42,18 @@ test("device and skill inventory use distinct fixed OpenClaw calls and account p
       "\n" +
       `
 const fs = require("node:fs"), path = require("node:path"), args = process.argv.slice(2);
-if (process.env.OPENCLAW_GATEWAY_TOKEN || args.slice(0,2).join(" ") !== "gateway call") process.exit(2);
+if (process.env.OPENCLAW_GATEWAY_TOKEN) process.exit(2);
+if (args[0] === "mcp") {
+  if (args.join(" ") !== "mcp probe reviewed-catalog --json") process.exit(5);
+  fs.appendFileSync(path.join(process.env.OPENCLAW_STATE_DIR, "calls"), "mcp.probe");
+  console.log(JSON.stringify({
+    servers: { "reviewed-catalog": { launch: "private-url", tools: 1 } },
+    tools: ["fixture__private"],
+    diagnostics: [],
+  }));
+  process.exit(0);
+}
+if (args.slice(0,2).join(" ") !== "gateway call") process.exit(2);
 if (args[2] === "skills.status") {
   if (args[4] !== "20485" || JSON.parse(args.at(-1)).agentId !== "inventory") process.exit(4);
   fs.appendFileSync(path.join(process.env.OPENCLAW_STATE_DIR, "calls"), "skills.status");
@@ -77,6 +92,9 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
       JARVIS_DEVICES_STATE: runtime,
       JARVIS_DEVICES_PORT: String(nodePort),
       JARVIS_DEVICES_ADMIN: "creator",
+      JARVIS_MCP_OPENCLAW: cli,
+      JARVIS_MCP_STATE: mcpState,
+      JARVIS_MCP_CREATOR: "creator",
       JARVIS_SKILLS_OPENCLAW: cli,
       JARVIS_SKILLS_STATE: skillState,
       JARVIS_SKILLS_PORT: String(skillPort),
@@ -93,6 +111,7 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
     await rm(dir, { recursive: true, force: true });
     await rm(runtime, { recursive: true, force: true });
     await rm(skillState, { recursive: true, force: true });
+    await rm(mcpState, { recursive: true, force: true });
   });
   await Promise.race([once(server.stdout, "data"), exit.then(() => assert.fail("App exited"))]);
   const post = (path, body, headers) =>
@@ -130,6 +149,32 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
   await writeFile(skillConfig, JSON.stringify({ gateway: { ...skillProfile.gateway, bind: "lan" } }));
   assert.equal((await inspect(creator)).status, 503);
   assert.equal((await readFile(join(skillState, "calls"), "utf8")).trim(), "skills.status");
+  const mcp = (operation, headers, scope = "catalog:probe") =>
+    post("integrations", { operation, connector: "mcp", scope }, headers);
+  const readMcp = (result) => result.connectors.find(({ id }) => id === "mcp");
+  const status = async (headers) => readMcp(await (await fetch(origin + "/api/integrations", { headers })).json());
+  assert.equal((await status(member)).status, "unavailable");
+  assert.equal((await status(creator)).status, "not_granted");
+  assert.equal((await mcp("grant", member)).status, 403);
+  assert.equal((await mcp("grant", { Cookie: creator.Cookie })).status, 403);
+  assert.equal((await mcp("probe", creator)).status, 403);
+  assert.equal((await mcp("grant", creator, "tools:call")).status, 400);
+  await assert.rejects(readFile(join(mcpState, "calls")), { code: "ENOENT" });
+  assert.equal((await mcp("grant", creator)).status, 200);
+  assert.equal((await mcp("invoke", creator)).status, 400);
+  const connected = readMcp(await (await mcp("probe", creator)).json());
+  assert.deepEqual(Object.keys(connected).sort(), ["expires", "health", "id", "scopes", "status"]);
+  assert.equal(connected.health, "reachable");
+  assert.equal((await mcp("revoke", creator)).status, 200);
+  assert.equal((await status(creator)).status, "revoked");
+  assert.equal((await mcp("probe", creator)).status, 403);
+  await mcp("grant", creator);
+  db.exec("UPDATE mcp_probe_grants SET expires=1");
+  assert.equal((await mcp("probe", creator)).status, 403);
+  await mcp("grant", creator);
+  await writeFile(mcpConfig, JSON.stringify(configMcp("http://127.0.0.1:20487/mcp")));
+  assert.equal(readMcp(await (await mcp("probe", creator)).json()).health, "unavailable");
+  assert.equal(await readFile(join(mcpState, "calls"), "utf8"), "mcp.probe");
   const command = (operation, headers, fields = {}) =>
     post("devices", { operation, id: "desk", ...fields }, headers);
   const info = { account: "member", label: "رایانهٔ کار", days: 2 };

@@ -28,6 +28,7 @@ import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
 import { loadGateway, postResponses, readGatewayJson } from "./gateway.mjs";
 import { openIntegrations } from "./integrations.mjs";
+import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
 import { rankContext } from "./memory-context.mjs";
 import { openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
@@ -59,6 +60,21 @@ if (
   throw Error("Use HTTPS for an external application origin.");
 const localReview = !customer && ["localhost", "127.0.0.1"].includes(origin.hostname);
 const gateway = customer ? null : await loadGateway();
+const mcp = customer ? null : openMcpConnector(db, await loadMcpProbe(process.env, gateway?.port).catch(() => {
+  console.error("Invalid MCP connector profile.");
+  return null;
+}));
+const mcpAdmin = process.env.JARVIS_MCP_CREATOR?.toLowerCase() ?? gateway?.creator;
+const canProbeMcp = (user) => mcp && user.role === "creator" && user.name.toLowerCase() === mcpAdmin;
+function integrationView(user, view = integrations.list(user.userId)) {
+  if (!canProbeMcp(user)) return view;
+  return {
+    ...view,
+    connectors: view.connectors.map((entry) =>
+      entry.id === mcpConnector ? mcp.inspect(user.userId) : entry
+    ),
+  };
+}
 const vision = customer ? null : await openVision(db, gateway, port).catch(() => {
   console.error("Restricted vision admission is invalid. Vision dispatch is disabled.");
   return null;
@@ -263,7 +279,7 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (path === "/api/workflows") return json(200, workflows.snapshot(session.userId));
-      if (path === "/api/integrations") return json(200, integrations.list(session.userId));
+      if (path === "/api/integrations") return json(200, integrationView(session));
       if (path === "/api/actions") {
         const projectId = url.searchParams.get("project");
         if (projectId === null) return json(200, actions.list(session.userId));
@@ -492,8 +508,26 @@ const server = createServer(async (req, res) => {
       }
     }
     if (manageIntegrations) {
+      if (body?.connector === mcpConnector) {
+        if (!canProbeMcp(session)) return json(403, { error: "integration_scope" });
+        if (body.operation === "probe" && rateLimit(db, "mcp/" + session.userId, 12))
+          return json(429, { error: "limit" });
+        const cancel = new AbortController();
+        const onClose = () => cancel.abort();
+        res.once("close", onClose);
+        try {
+          const error = await mcp.change(session.userId, body, cancel.signal);
+          if (res.destroyed) return;
+          if (error) return json(error === "integration_scope" ? 403 : 400, { error });
+          if (getSession(db, req.headers.cookie)?.id !== session.id)
+            return json(401, { error: "auth" });
+          return json(200, integrationView(session));
+        } finally {
+          res.off("close", onClose);
+        }
+      }
       const result = integrations.execute(session.userId, body);
-      return json(result.error === "integration_scope" ? 403 : result.error ? 400 : 200, result);
+      return json(result.error === "integration_scope" ? 403 : result.error ? 400 : 200, result.error ? result : integrationView(session, result));
     }
     if (manageBootstrap) {
       const result = bootstrap.replace(session.userId, body);

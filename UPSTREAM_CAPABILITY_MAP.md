@@ -17,7 +17,7 @@ Inspected at SHADVERSE baseline `f5753c670283e49669a0fe471c025c6e7c719825`. Upst
 | Device actions | Native, paired and allowlisted | [Device commands](docs/nodes/device-commands.md) and [command policy](docs/nodes/command-policy.md) document `node.invoke` with per-command authorization. No device tools in vision inference. |
 | Scheduling | Native upstream | [Cron CLI](docs/cli/cron.md) and [service](src/cron/service.ts). SHADVERSE reminders remain account-scoped and do not run upstream jobs. |
 | Skills | Native upstream | [Skills](docs/tools/skills.md) and [Gateway methods](src/gateway/server-methods/skills.ts). SHADVERSE uses the native `skills.status` Gateway RPC through a dedicated Creator-only read profile. Skills are excluded from the dedicated vision deployment. [Inventory boundary](deploy/shadverse/product/SKILL_INVENTORY.md) |
-| External integrations | Supported extensions and custom product consent | [MCP](docs/tools/mcp.md) supports `mcp.servers` and official authorization flows. Channel and MCP state must stay out of the vision runtime. |
+| External integrations | Supported extensions and custom product consent | [MCP](docs/tools/mcp.md) supports `mcp.servers` and official authorization flows. SHADVERSE reuses the pinned `mcp probe` CLI for one reviewed loopback catalog. External credentials and tool invocation remain disabled. [MCP check](deploy/shadverse/product/CONNECT_HUB.md) |
 
 OpenResponses shared-secret ingress grants owner authority. `tools: []` does not remove server tools and `store: false` is ignored. The legacy Creator Gateway is unsuitable for untrusted visual input. The product uses a separate gated route and forwards selected images only after explicit submission.
 

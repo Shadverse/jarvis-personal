@@ -248,3 +248,10 @@ Guest-first Persian and English module navigation uses static descriptions. The 
 The configured Creator can inspect readiness, disabled/restricted state, platform compatibility and available installed versions through a dedicated OpenClaw inventory Gateway. The product projects a narrow vocabulary and sends no paths, descriptions or install commands to the browser. The fixed RPC, role checks, rejection of caller-selected agent parameters, separation from device inventory, and a closed response after profile misconfiguration were verified by a local CLI fixture. External connector adapters and controlled skill activation remain open. [Operating procedure](deploy/shadverse/product/SKILL_INVENTORY.md)
 
 **Continuation.** Implement the first narrow authorized connector adapter against a synthetic protocol server, with per-account consent expiry and revocation. Keep real authorization disabled. Review the skill activation boundary separately and require a pinned approved revision before any enable operation.
+
+
+## A–Z package 04 · Reviewed MCP connection check
+
+The designated Creator can explicitly admit a 15-minute connection check for one loopback MCP profile. The product reuses OpenClaw's fixed probe command and reports projected health. Consent expiry, revocation, account scope, closed behavior after an endpoint change and rejection of tool invocation passed the CLI fixture. Actual OpenClaw-to-MCP transport and external provider OAuth remain pending. [Connect Hub procedure](deploy/shadverse/product/CONNECT_HUB.md)
+
+**Continuation.** Begin package 05 with offline reviewed device action preparation. Bind each preview to a specific accepted device grant, session and fixed supported capability. Verify cancellation, replay rejection and account isolation in the paired-runtime fixture before adding any dispatch. Continue external OAuth and skill activation separately after their approved runtime and permission contracts are defined.

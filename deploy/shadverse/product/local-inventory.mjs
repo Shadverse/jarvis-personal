@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
-async function privateConfig(path) {
+export async function privateInventoryConfig(path) {
   const file = await open(path);
   try {
     const info = await file.stat();
@@ -47,7 +47,7 @@ export async function loadLocalInventory(env, profile, excludedPorts) {
     throw Error("Separate the skills and device inventory profiles.");
   const verify = async () => {
     if (await realpath(path) !== path) throw Error("Use a dedicated inventory config file.");
-    const config = await privateConfig(path);
+    const config = await privateInventoryConfig(path);
     const gateway = config.gateway;
     if (
       gateway?.port !== port ||
@@ -65,36 +65,38 @@ export async function loadLocalInventory(env, profile, excludedPorts) {
     active++;
     try {
       await verify();
-      const { stdout } = await execute(
-        bin,
-        [
-          "gateway",
-          "call",
-          method,
-          "--port",
-          String(port),
-          "--timeout",
-          "5000",
-          "--json",
-          ...(params ? ["--params", JSON.stringify(params)] : []),
-        ],
-        {
-          cwd: root,
-          env: {
-            PATH: dirname(bin) + ":/usr/local/bin:/usr/bin:/bin",
-            OPENCLAW_STATE_DIR: root,
-            OPENCLAW_CONFIG_PATH: path,
-            NO_COLOR: "1",
-            LANG: "C.UTF-8",
-          },
-          timeout: 7000,
-          maxBuffer: 128_000,
-          killSignal: "SIGKILL",
-        },
-      );
-      return JSON.parse(stdout);
+      return await callLocalOpenClaw(bin, root, [
+        "gateway",
+        "call",
+        method,
+        "--port",
+        String(port),
+        "--timeout",
+        "5000",
+        "--json",
+        ...(params ? ["--params", JSON.stringify(params)] : []),
+      ]);
     } finally {
       active--;
     }
   };
+}
+
+
+export async function callLocalOpenClaw(bin, root, args, signal) {
+  const { stdout } = await execute(bin, args, {
+    cwd: root,
+    env: {
+      PATH: dirname(bin) + ":/usr/local/bin:/usr/bin:/bin",
+      OPENCLAW_STATE_DIR: root,
+      OPENCLAW_CONFIG_PATH: join(root, "openclaw.json"),
+      NO_COLOR: "1",
+      LANG: "C.UTF-8",
+    },
+    signal,
+    timeout: 7000,
+    maxBuffer: 128_000,
+    killSignal: "SIGKILL",
+  });
+  return JSON.parse(stdout);
 }
