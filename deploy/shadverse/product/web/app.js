@@ -39,6 +39,7 @@ const safe = (value) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 const canPreview = standalone || ["localhost", "127.0.0.1"].includes(location.hostname);
+let modelChoices = null, routingChoice = null;
 let textRun = null, partialReply = "", textLatency = null;
 let turns = [],
   historyBefore = null,
@@ -95,6 +96,8 @@ function stopAudio() {
   }
 }
 function clearWorkspace() {
+  modelChoices = null;
+  routingChoice = null;
   textRun?.abort();
   textRun = null;
   partialReply = "";
@@ -260,6 +263,25 @@ function actionComposer() {
       : `<bdi>${safe(plan.label)}${plan.target ? " · " + safe(plan.target) : ""}</bdi>${button("intent-confirm", t("تأیید و اجرا", "Confirm and run"))}`}
       ${button("intent-cancel", t("لغو اقدام", "Cancel action"))}</div>` : ""}</div>`;
 }
+function modelControls() {
+  if (modelChoices === null)
+    return button("routing-load", t("انتخاب مسیر مدل", "Choose model routing"));
+  if (!modelChoices.length) return t("مسیر مدیریتی در دسترس نیست.", "Managed routing is unavailable.");
+  const labels = {
+    "free-first": t("اولویت رایگان", "Free first"),
+    balanced: t("متعادل", "Balanced"),
+    quality: t("اولویت کیفیت", "Quality"),
+    manual: t("دستی", "Manual"),
+  };
+  return `<div class="controls">
+    <label>${t("مسیر مدل", "Model routing")} <select id="routing-mode">
+      ${Object.entries(labels).map(([id, name]) => `<option value="${id}" ${(routingChoice?.strategy ?? "free-first") === id ? "selected" : ""}>${name}</option>`).join("")}
+    </select></label>
+    ${routingChoice?.strategy === "manual" ? `<label>${t("مدل", "Model")} <select id="routing-route">
+      ${modelChoices.map((route) => `<option value="${safe(route.id)}" ${route.id === routingChoice.routeId ? "selected" : ""}>${safe(route.model)}</option>`).join("")}
+    </select></label>` : ""}
+  </div>`;
+}
 function home() {
   const connected = !review && session?.chatAvailable;
   return `<div class="studio"><section class="greeting">${emblem()}<h1>${t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1><div class="starters">${Object.entries(
@@ -275,6 +297,7 @@ function home() {
  <form id="conversation" class="composer glass"><textarea id="draft" maxlength="4000" aria-label="${t("پیام", "Message")}" placeholder="${t("برای جارویس شادوِرس بنویسید…", "Write your message…")}">${safe(draft)}</textarea>
  ${connected && selectedMemory ? `<div class="controls selected-memory"><bdi>${t("یادداشت همراه این پیام به مدل تنظیم‌شده ارسال می‌شود", "Note sent to the configured model with this message")} · ${safe(selectedMemory.text)}</bdi>${button("memory-unselect", t("برداشتن یادداشت", "Remove selected note"))}</div>` : ""}
  ${connected && !selectedMemory ? memoryComposer() : ""}
+ ${connected ? modelControls() : ""}
  ${actionComposer()}
  <div id="attachments">${files.map((f, i) => `<span class="chip"><bdi>${safe(f.name)}</bdi>${button("remove-" + i, icon("close"), "remove")}</span>`).join("")}</div>
  <div class="tools">${button("attach", icon("attach"), "iconbtn")}<input type="file" multiple id="file" hidden>${button("save-draft", icon("layers") + t("ذخیرهٔ پیش‌نویس", "Save draft"), "textbtn")}
@@ -599,6 +622,7 @@ function admin() {
   };
   const models = !modelRegistry?.routes ? "" : `<h2>${t("مدیریت مدل‌ها", "Model management")}</h2>
     <p class="sub">${t("سهمیهٔ مصرف امروز", "Token budget used today")} <bdi>${modelRegistry.usage.chargedTokens} / ${modelRegistry.dailyTokens}</bdi></p>
+    ${modelRegistry.lastSelection ? `<p class="sub">${t("آخرین انتخاب", "Last selection")} · <bdi>${safe(modelRegistry.lastSelection.model)} · ${safe(modelRegistry.lastSelection.strategy)} · ${safe(modelRegistry.lastSelection.status)}</bdi></p>` : ""}
     ${modelRegistry.routes.map((route) => `<div class="auditrow split"><bdi>${safe(route.model)}</bdi>
       <span>${route.eligible ? (route.paused ? t("متوقف", "Paused") : health[route.health]) : t("در انتظار تأیید", "Approval pending")}</span>
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
@@ -682,6 +706,7 @@ async function api(path, body, signal, onDelta) {
 }
 function errorText(code) {
   const errors = {
+    routing_invalid: t("مسیر مدل نامعتبر است.", "Invalid model route."),
     credentials: t("نام کاربری یا رمز عبور درست نیست.", "Incorrect username or password."),
     invalid: t(
       "نام کاربری باید ۳ تا ۴۸ نویسهٔ لاتین و رمز عبور دست‌کم ۱۲ نویسه باشد.",
@@ -817,7 +842,7 @@ async function runPersianTurn(continuous = false) {
       demoState = "thinking";
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
-      const { reply, turn } = await api("chat", { message, projectId: memoryScope() }, signal);
+      const { reply, turn } = await api("chat", { message, projectId: memoryScope(), ...(routingChoice ? { routing: routingChoice } : {}) }, signal);
       signal.throwIfAborted();
       if (session !== requester) return;
       mergeTurns([turn]);
@@ -873,7 +898,7 @@ app.addEventListener("submit", async (event) => {
     try {
       const memory = selectedMemory;
       const ranked = rankedMemory?.message === message && rankedMemory.scope.projectId === memoryScope() ? rankedMemory : null;
-      const payload = { message, projectId: memoryScope() };
+      const payload = { message, projectId: memoryScope(), ...(routingChoice ? { routing: routingChoice } : {}) };
       if (memory) payload.memory = memory.ref;
       else if (ranked?.context.length) {
         payload.memoryContext = { ...ranked.scope,
@@ -1121,6 +1146,20 @@ app.addEventListener("click", async (event) => {
   if (!control) return;
   const action = control.dataset.action;
   feedback = "";
+  if (action === "routing-load" && session?.chatAvailable && page === "main") {
+    const requester = session;
+    control.disabled = true;
+    try {
+      const result = await api("models");
+      if (session === requester) modelChoices = (result.routes ?? []).filter((route) => route.eligible && !route.paused);
+    } catch (error) {
+      if (session !== requester) return;
+      if (error.message === "auth") returnToGate();
+      else chatFeedback = errorText(error.message);
+    }
+    if (session === requester && page === "main") render();
+    return;
+  }
   if (action === "chat-stop") {
     textRun?.abort();
     return;
@@ -1662,6 +1701,17 @@ app.addEventListener("input", (event) => {
   }
 });
 app.addEventListener("change", async (event) => {
+  if (event.target.id === "routing-mode" && modelChoices?.length) {
+    const strategy = event.target.value;
+    routingChoice = strategy === "manual" ? { strategy, routeId: modelChoices[0].id }
+      : strategy === "free-first" ? null : { strategy };
+    render();
+    return;
+  }
+  if (event.target.id === "routing-route" && routingChoice?.strategy === "manual") {
+    routingChoice = { strategy: "manual", routeId: event.target.value };
+    return;
+  }
   if (event.target.id === "bootstrap-file") return bootstrapUI.import(event.target.files[0]);
   if (event.target.id === "memory-bootstrap") {
     includeBootstrap = event.target.checked;

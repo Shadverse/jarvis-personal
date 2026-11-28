@@ -41,3 +41,5 @@ For live acceptance, use the [queue](../../../LIVE_ACCEPTANCE_QUEUE.md).
 
 
 Managed route metadata distinguishes text, image and multimodal input. The model inventory alone cannot verify standalone recognition or speech synthesis. Those capabilities stay unverified in the provider registry. The current product only uses its existing local Persian browser engines for speech. Vision dispatch uses a separately approved catalog and credential, as described in [Restricted vision staging](VISION_STAGING.md).
+
+The Creator composer offers FREE FIRST, BALANCED, QUALITY and manual selection. BALANCED uses measured latency for routes that passed eligibility and task checks. QUALITY uses the operator-reviewed optional `qualityRank` from 1–1000. Manual selection requests one eligible route with a single attempt. All modes enforce the zero-spend and daily reservation rules. The Creator administration view exposes the most recent audited strategy, task, model and result. Customer connection lifecycles remain pending behind the independent tenant-runtime boundary.

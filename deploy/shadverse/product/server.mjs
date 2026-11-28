@@ -26,7 +26,7 @@ import { loadGateway, postResponses, readGatewayJson } from "./gateway.mjs";
 import { openIntegrations } from "./integrations.mjs";
 import { rankContext } from "./memory-context.mjs";
 import { openMemory } from "./memory.mjs";
-import { createModelRegistry, loadModelPolicy, readUsage } from "./models.mjs";
+import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch } from "./research.mjs";
 import { visionBodyLimit } from "./vision-image.mjs";
 import { openVision } from "./vision.mjs";
@@ -561,6 +561,22 @@ createServer(async (req, res) => {
         // Keep a deliberately shared note out of the ordinary Gateway session and later unselected turns.
         user = "shadverse-memory:" + randomUUID();
       }
+      const routing = body.routing;
+      if (
+        routing !== undefined &&
+        (!routing ||
+          typeof routing !== "object" ||
+          !routingModes.includes(routing.strategy) ||
+          Object.keys(routing).some((key) => !["strategy", "routeId"].includes(key)) ||
+          (routing.strategy === "manual"
+            ? typeof routing.routeId !== "string" ||
+              !/^[a-z0-9][a-z0-9-]{0,47}$/u.test(routing.routeId)
+            : routing.routeId !== undefined))
+      )
+        return json(400, { error: "routing_invalid" });
+      if (routing && !models) return json(503, { error: "no_model" });
+      const strategy = routing?.strategy ?? "free-first";
+      const maxAttempts = models && strategy !== "manual" ? 2 : 1;
       if (chatPending) return json(429, { error: "busy" });
       if (res.destroyed) return;
       chatPending = true;
@@ -590,8 +606,11 @@ createServer(async (req, res) => {
       res.once("close", onClose);
       try {
         const exclude = new Set();
-        for (let retry = 0; retry < (models ? 2 : 1); retry++) {
-          const attempt = models?.reserve(message, exclude, input);
+        for (let retry = 0; retry < maxAttempts; retry++) {
+          const attempt = models?.reserve(message, exclude, input, {
+            strategy,
+            routeId: routing?.routeId ?? null,
+          });
           if (attempt?.error) {
             return json(attempt.error === "token_budget" ? 429 : 503, { error: attempt.error });
           }
@@ -625,7 +644,7 @@ createServer(async (req, res) => {
                 error.error.message ===
                   `Model '${attempt.route.model}' is not allowed for agent 'main'.`;
               models.finish(attempt, notAdmitted ? "rejected" : "uncertain", null);
-              if (notAdmitted && retry === 0 && !cancel.signal.aborted) {
+              if (notAdmitted && retry + 1 < maxAttempts && !cancel.signal.aborted) {
                 exclude.add(attempt.route.model);
                 continue;
               }

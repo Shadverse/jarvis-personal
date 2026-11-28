@@ -8,6 +8,7 @@ const modelRef = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_./:\-]{0,126}$/i;
 const validInt = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const dayMs = 86_400_000;
 const cooldown = 60_000;
+export const routingModes = ["free-first", "balanced", "quality", "manual"];
 
 export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FILE) {
   if (path === undefined) return null;
@@ -47,6 +48,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         cost,
         languages,
         priority,
+        qualityRank,
         maxOutputTokens,
         verification,
       } = route;
@@ -65,6 +67,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         route.tasks.length === 0 ||
         route.tasks.some((task) => !tasks.includes(task)) ||
         !validInt(priority, 0, 1000) ||
+        (qualityRank !== undefined && !validInt(qualityRank, 1, 1000)) ||
         !validInt(maxOutputTokens, 1, 2048)
       )
         throw Error();
@@ -100,6 +103,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         cost,
         languages,
         priority,
+        qualityRank: qualityRank ?? null,
         maxOutputTokens,
         tasks: route.tasks,
         input,
@@ -152,6 +156,18 @@ export function createModelRegistry(db, policy) {
     CREATE INDEX IF NOT EXISTS model_attempts_day ON model_attempts(started);
     CREATE INDEX IF NOT EXISTS model_attempts_route ON model_attempts(route, started);
   `);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const columns = db.prepare("PRAGMA table_info(model_attempts)").all();
+    if (!columns.some(({ name }) => name === "strategy"))
+      db.exec("ALTER TABLE model_attempts ADD COLUMN strategy TEXT NOT NULL DEFAULT 'free-first'");
+    if (!columns.some(({ name }) => name === "task"))
+      db.exec("ALTER TABLE model_attempts ADD COLUMN task TEXT");
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
   const publicRoute = (route, now) => {
     const paused = Boolean(db.prepare("SELECT 1 FROM model_pauses WHERE id=?").get(route.id));
     const last = db
@@ -185,6 +201,14 @@ export function createModelRegistry(db, policy) {
     inspect(now = Date.now()) {
       return {
         routes: policy.routes.map((route) => publicRoute(route, now)),
+        routingModes,
+        lastSelection:
+          db
+            .prepare(`
+          SELECT route,model,strategy,task,status FROM model_attempts
+          WHERE route NOT LIKE 'vision:%' ORDER BY started DESC,rowid DESC LIMIT 1
+        `)
+            .get() ?? null,
         usage: use(now),
         dailyTokens: policy.dailyTokens,
         dailySpendMicros: policy.dailySpendMicros,
@@ -197,7 +221,12 @@ export function createModelRegistry(db, policy) {
       else db.prepare("DELETE FROM model_pauses WHERE id=?").run(id);
       return true;
     },
-    reserve(message, exclude, input = message, { image = false, routeId = null } = {}) {
+    reserve(
+      message,
+      exclude,
+      input = message,
+      { image = false, routeId = null, strategy = "free-first" } = {},
+    ) {
       const now = Date.now();
       const task = taskFor(message);
       const persian = /[\u0600-\u06ff]/u.test(input);
@@ -209,6 +238,7 @@ export function createModelRegistry(db, policy) {
           .filter(
             (route) =>
               route.eligible &&
+              (strategy !== "quality" || route.qualityRank !== null) &&
               (!image || route.capabilities.vision) &&
               (routeId === null || route.id === routeId) &&
               !route.paused &&
@@ -222,6 +252,11 @@ export function createModelRegistry(db, policy) {
           .sort(
             (a, b) =>
               Number(b.tasks.includes(task)) - Number(a.tasks.includes(task)) ||
+              (strategy === "quality" ? b.qualityRank - a.qualityRank : 0) ||
+              (strategy === "balanced"
+                ? Number(b.health === "healthy") - Number(a.health === "healthy") ||
+                  (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity)
+                : 0) ||
               a.priority - b.priority ||
               (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity) ||
               a.id.localeCompare(b.id),
@@ -234,13 +269,15 @@ export function createModelRegistry(db, policy) {
           return { error: candidates.length ? "token_budget" : "no_model" };
         }
         const id = randomUUID();
-        db.prepare(`INSERT INTO model_attempts(id,route,model,started,reserved,status)
-          VALUES (?,?,?,?,?,'pending')`).run(
+        db.prepare(`INSERT INTO model_attempts(id,route,model,started,reserved,status,strategy,task)
+          VALUES (?,?,?,?,?,'pending',?,?)`).run(
           id,
           route.id,
           route.model,
           now,
           route.contextWindow + route.maxOutputTokens,
+          strategy,
+          task,
         );
         db.exec("COMMIT");
         return { id, route, now };

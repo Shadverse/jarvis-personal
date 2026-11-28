@@ -29,3 +29,5 @@
 | Production | Deployment, public Gateway access, production DB changes and infrastructure changes remain gated. |
 
 Use the [live acceptance queue](LIVE_ACCEPTANCE_QUEUE.md) to close staging requirements.
+
+All Creator routing strategies enforce the same verified-free eligibility and token admission checks. Manual routing uses one pinned eligible route.

@@ -205,3 +205,10 @@ The private Creator realm supports a versioned schema and authenticated import/e
 The Creator composer now displays authenticated OpenResponses SSE deltas as they arrive and persists the validated final turn only. Local HTTP and browser fixtures verified first text preceding completion, disconnect propagation, credential fragments crossing events, and no retention of canceled or failed turns. Time to first useful text and completion are measured. [RC latency targets](deploy/shadverse/product/CONVERSATION_LATENCY.md) describe first audio, speech completion and interruption measurements. Physical Persian and provider acceptance remain deferred.
 
 **Continuation.** Add audited FREE FIRST, BALANCED, QUALITY and manual selection to the existing zero-spend Creator model router. Customer credential and tenant-runtime activation remain disabled.
+
+
+## Creator model selection checkpoint
+
+The Creator composer supports FREE FIRST, BALANCED, QUALITY and manual selection through the existing policy. The audit records route, strategy, task and outcome. Local fixtures verified ranking, manual selection, refusal of unapproved routes, budget reservation and measured accounting.
+
+**Continuation.** Add an offline release manifest verifier and tested private database backup and restore.

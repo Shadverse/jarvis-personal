@@ -53,6 +53,7 @@ test("private managed routing admits only eligible routes and reserves ambiguous
         cost,
         verification,
         priority,
+        qualityRank: id === "backup" ? 10 : 1,
         maxOutputTokens: 128,
         authentication: "local",
       })),
@@ -178,28 +179,49 @@ test("private managed routing admits only eligible routes and reserves ambiguous
         item.body.max_output_tokens === 128,
     ),
   );
+  const via = (routing) => post("/api/chat", { message: "سلام", routing }, creator);
+  assert.equal((await via({ strategy: "manual", routeId: "paid" })).status, 503);
+  assert.equal((await via({ strategy: "manual", routeId: "unverified" })).status, 503);
+  assert.equal((await via({ strategy: "quality" })).status, 200);
+  assert.equal(requests.at(-1).model, "local/backup");
+  const latencyDb = openStore(dir);
+  latencyDb.prepare("UPDATE model_attempts SET latency=80 WHERE route='general'").run();
+  latencyDb.prepare("UPDATE model_attempts SET latency=10 WHERE route='backup'").run();
+  latencyDb.close();
+  assert.equal((await via({ strategy: "balanced" })).status, 200);
+  assert.equal(requests.at(-1).model, "local/backup");
+  assert.equal((await via({ strategy: "manual", routeId: "general" })).status, 200);
+  assert.equal(requests.at(-1).model, "local/general");
+  const manual = await (await get("/api/models", creator)).json();
+  assert.deepEqual(manual.lastSelection, {
+    route: "general",
+    model: "local/general",
+    strategy: "manual",
+    task: "chat",
+    status: "completed",
+  });
   for (const id of ["general", "backup"]) {
     assert.equal((await post("/api/models", { id, paused: true }, creator)).status, 200);
   }
   const blocked = await chat("سلام");
   assert.deepEqual(await blocked.json(), { error: "no_model" });
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 5);
   assert.equal((await post("/api/models", { id: "general", paused: false }, creator)).status, 200);
   unavailable = true;
   assert.equal((await chat("سلام")).status, 502);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 6);
   assert.equal((await post("/api/models", { id: "backup", paused: false }, creator)).status, 200);
   const capped = await chat("سلام");
   assert.equal(capped.status, 429);
   assert.deepEqual(await capped.json(), { error: "token_budget" });
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 6);
   const result = await get("/api/models", creator);
   const metadata = await result.text();
   assert.ok(!metadata.includes(token) && !metadata.includes("ترجمه: سلام"));
   assert.deepEqual(JSON.parse(metadata).usage, {
-    chargedTokens: 1184,
-    measuredTokens: 32,
-    attempts: 3,
+    chargedTokens: 1280,
+    measuredTokens: 128,
+    attempts: 6,
     unmeasured: 1,
   });
 });
