@@ -276,3 +276,10 @@ A versioned Studio catalog and bounded, owner-only queue generate real local doc
 Four meeting mode labels share a working manual workflow with owned project association, explicit participant-consent attestation, pause/resume/stop, ordered transcript entries with uncertainty, private summaries and decisions, retention and one-time approved task creation. The tests opened real RTL DOCX minutes, rejected cross-account requests and verified a plan downgrade blocks further meeting access. JSON exports preserve manual provenance. Capture, transcription and live participation remain unavailable. [Meeting guide](deploy/shadverse/product/MEETINGS.md)
 
 **Continuation.** Start package 08 by extending the existing Bootstrap with a reviewed activation policy for exact pinned organizational skill revisions. Keep remote skills and executable actions disabled during offline work.
+
+
+## A–Z package 08 · Reviewed organizational knowledge skills
+
+The existing Bootstrap now supports exact fingerprint approval and revocation for context-only skills. The fingerprint binds text and permission to the mapped project. The local HTTP integration verified inactive imports, denial for other creators and wrong pins, scoped retrieval through the genuine conversation entry point with a Gateway fixture, and invalidation on revoke, reapproval or replacement. Executable OpenClaw skills and remote installation remain unavailable. [Creator Bootstrap](deploy/shadverse/product/CREATOR_BOOTSTRAP.md)
+
+**Continuation.** Instrument the supported local Persian voice pipeline and use the existing streaming text boundary for voice turns. Measure recognition completion, first useful model text, first playback signal and cancellation separately without recording speech in diagnostics.

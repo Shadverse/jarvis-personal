@@ -489,6 +489,7 @@ test(
             workspaceProjectId: ownProject,
           },
         ],
+        skills: [{ id: "review", title: "سرواژهٔ یکتا", projectId: "sample", text: "نمونهٔ روش بازبینی" }],
         milestones: [
           { id: "budget", title: "بودجه آزمایشی", projectId: "sample", text: projectText },
         ],
@@ -579,6 +580,42 @@ test(
     assert.doesNotMatch(requests.at(-1).body.input, /بودجه آزمایشی/u);
     assert.equal((await post(realm, { revision: 1, package: pack }, owner)).status, 200);
     assert.equal((await post("/api/chat", approvedTurn, owner)).status, 409);
+    const skillQuestion = "سرواژه یکتا";
+    let skillState = await (await read(realm, owner)).json();
+    const pin = skillState.skills[0];
+    assert.equal(pin.permission, "context.read");
+    assert.equal(pin.active, false);
+    assert.deepEqual((await (await findOrg(skillQuestion, ownProject, true)).json()).context, []);
+    const reviewSkill = (operation, revision, digest = pin.digest, who = owner) =>
+      post(realm, { operation, revision, id: pin.id, digest }, who);
+    assert.equal((await reviewSkill("skill_approve", skillState.revision, pin.digest, other)).status, 403);
+    assert.equal((await reviewSkill("skill_approve", skillState.revision, "0".repeat(64))).status, 409);
+    skillState = await (await reviewSkill("skill_approve", skillState.revision)).json();
+    assert.ok(skillState.skills[0].active);
+    assert.deepEqual((await (await findOrg(skillQuestion, null, true)).json()).context, []);
+    const skillContext = (await (await findOrg(skillQuestion, ownProject, true)).json()).context;
+    assert.deepEqual(skillContext.map(({ id }) => id), ["bootstrap:skills:review"]);
+    const reviewedSkillTurn = {
+      message: skillQuestion, projectId: ownProject,
+      memoryContext: {
+        projectId: ownProject, includeBootstrap: true, includeHistory: false,
+        refs: skillContext.map(({ id, updated, kind }) => [id, updated, kind]),
+      },
+    };
+    assert.equal((await post("/api/chat", reviewedSkillTurn, owner)).status, 200);
+    assert.match(requests.at(-1).body.input, /نمونهٔ روش بازبینی/u);
+    skillState = await (await reviewSkill("skill_disable", skillState.revision)).json();
+    assert.equal(skillState.skills[0].active, false);
+    assert.equal((await post("/api/chat", reviewedSkillTurn, owner)).status, 409);
+    skillState = await (await reviewSkill("skill_approve", skillState.revision)).json();
+    assert.equal((await post("/api/chat", reviewedSkillTurn, owner)).status, 409);
+    const edited = structuredClone(pack);
+    edited.sections.skills[0].text = "نسخهٔ تازه";
+    skillState = await (await post(realm, { revision: skillState.revision, package: edited }, owner)).json();
+    assert.equal(skillState.skills[0].active, false);
+    assert.notEqual(skillState.skills[0].digest, pin.digest);
+    skillState = await (await post(realm, { revision: skillState.revision, package: pack }, owner)).json();
+    assert.equal(skillState.skills[0].active, false);
     const streamed = await post("/api/chat", { message: "جریان پاسخ", stream: true }, owner);
     assert.match(streamed.headers.get("content-type"), /^text\/event-stream/u);
     assert.equal(streamed.headers.get("x-accel-buffering"), "no");

@@ -567,7 +567,9 @@ const server = createServer(async (req, res) => {
       return json(result.error === "integration_scope" ? 403 : result.error ? 400 : 200, result.error ? result : integrationView(session, result));
     }
     if (manageBootstrap) {
-      const result = bootstrap.replace(session.userId, body);
+      const result = body?.operation
+        ? bootstrap.reviewSkill(session.userId, body)
+        : bootstrap.replace(session.userId, body);
       return json(result.error === "bootstrap_conflict" ? 409 : result.error ? 400 : 200, result);
     }
     if (executeDevice) {

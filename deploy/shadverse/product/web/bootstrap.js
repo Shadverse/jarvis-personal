@@ -12,11 +12,13 @@ export function createBootstrapUI({
 }) {
   let draft = "",
     revision = null,
+    skills = [],
     busy = false;
   return {
     clear() {
       draft = "";
       revision = null;
+      skills = [];
       busy = false;
     },
     input(value) {
@@ -37,7 +39,15 @@ export function createBootstrapUI({
             <input id="bootstrap-file" type="file" accept=".json,application/json" hidden>
             ${button("bootstrap-save", t("جایگزینی بسته", "Replace package"), "outline", busy)}
             <a class="outline" href="/api/creator/bootstrap?export=1">${t("دریافت بسته", "Export package")}</a>
-          </div>`
+          </div>
+          ${skills.map((skill) => `<div class="stack">
+            <strong><bdi>${safe(skill.title)}</bdi></strong>
+            <p><bdi>${safe(skill.text)}</bdi></p>
+            <p class="sub">${t("مجوز خواندن زمینه", "Context-read permission")} · <bdi>${safe(skill.projectId ?? t("شخصی", "Personal"))}</bdi></p>
+            <p class="sub"><bdi>${safe(skill.digest)}</bdi></p>
+            ${button("bootstrap-skill-" + (skill.active ? "disable-" : "approve-") + skill.id,
+              skill.active ? t("غیرفعال کردن", "Disable") : t("تأیید این نسخه", "Approve this revision"), "outline", busy)}
+            </div>`).join("")}`
         }</section>`;
     },
     async import(file) {
@@ -83,14 +93,21 @@ export function createBootstrapUI({
           render();
           return;
         }
-      } else if (action !== "load") return;
+      } else if (action !== "load") {
+        const review = /^skill-(approve|disable)-([a-zA-Z0-9_-]+)$/u.exec(action);
+        const skill = review && skills.find(({ id }) => id === review[2]);
+        if (!skill || revision === null) return;
+        if (review[1] === "approve" && !confirm(t("این نسخه برای خواندن زمینه تأیید شود؟", "Approve this exact revision for context retrieval?"))) return;
+        body = { operation: "skill_" + review[1], id: skill.id, digest: skill.digest, revision };
+      }
       busy = true;
       render();
       try {
         const result = await api("creator/bootstrap", body);
         if (user() !== requester || !active()) return;
         revision = result.revision;
-        draft = JSON.stringify(result.package, null, 2);
+        skills = result.skills ?? [];
+        if (!body?.operation) draft = JSON.stringify(result.package, null, 2);
         if (body) show(t("بسته ذخیره شد.", "Package saved."));
       } catch (error) {
         if (user() !== requester || !active()) return;

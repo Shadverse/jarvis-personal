@@ -14,3 +14,7 @@ Each record requires a stable ASCII `id`, a `title` of up to 100 characters and 
 Enable **Search Creator Bootstrap** for a question and run **Find relevant memory**. Only personal-scope records or entries mapped to the selected project are ranked. The user reviews the exact excerpts before Send. The server compares source IDs and revision again and routes reviewed context through the existing isolated shared-context conversation. The same selection and contract apply independently of the model route. Product identity is supplied as an OpenResponses instruction, with no invented personal facts.
 
 For local fixtures use synthetic records. Release-candidate acceptance should check the Creator-only boundary, stale preview rejection, successful exact selection and revocation before using genuine private data.
+
+## Reviewed context-only skills
+
+An imported skill starts inactive. In Creator administration, read the stored skill text, scope and computed SHA-256 digest. Approve the exact revision for `context.read` or disable it. The digest binds the contents, organization project and its mapped Workspace project. Approval permits discovery through the existing explicit context preview. It cannot execute a tool, install a skill, or send data without a reviewed turn. Active status is stored privately and omitted from exports. An altered or removed skill loses its approval. Approval changes invalidate prior context previews even when the same text is later approved again.
