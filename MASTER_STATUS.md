@@ -2,7 +2,7 @@
 
 **Branch** `feature/shadverse-product-recovery`
 **Reference baseline** `c23824d5821ddb4a260c6e13c882cc25fe5bc628`
-**Active milestone** GC-01 · Guide Center and private live readiness
+**Active milestone** Functional recovery of the GC-01 private staging baseline
 
 **Creator-approved GC-01 baseline** `99a72103edeab745aa3440aa5c0535f7a098bda2`
 
@@ -392,3 +392,22 @@ The visual handoff records the premium SHADVERSE direction, guest-first navigati
 [Guide Center](deploy/shadverse/product/GUIDE_CENTER.md) · [Persian readiness](deploy/shadverse/product/PERSIAN_READINESS.md) · [Private staging](deploy/shadverse/product/PRIVATE_STAGING.md)
 
 Targeted verification passed 20 of 20 tests on Node 24 and local Chromium. The cases cover 320 px Guide discovery in Persian and English, onboarding persistence, contextual sign-in and focus return, no-spend Ask draft behavior, tenant plan visibility, skill endpoint access, Guardian, Persian voice via fixtures, meeting adapter contracts, workspace integration and SQLite release recovery. Live Gateway, model and physical device evidence remains pending.
+
+## Functional recovery
+
+The Creator reported opening the GC-01 baseline on real Windows. Functional and visual acceptance were rejected. The mobile acceptance path is blocked by the existing IP restrictions. The release update awaits a separate staging decision.
+
+| Capability | Status | Evidence or remaining dependency |
+| --- | --- | --- |
+| Secure Remember Me and account recovery | IMPLEMENTED | Browser opt-in, owner-verified operator recovery, digest-only code storage, expiry, replay rejection and all-session revocation. |
+| Creator administration | IMPLEMENTED | Bounded registration issuance/revocation and audit, product health, model usage counters and emergency pause of Guardian scopes. Separate account and tenant boundaries remain enforced. |
+| Vision preview | IMPLEMENTED | First-frame capture gating, permission/API feedback and upload fallback. Creator's exact Windows fault and live vision approval remain pending. |
+| Private research history | IMPLEMENTED | Owner-scoped recent queries and sanitized citation data in SQLite, with expiration and explicit clear. The restricted live research provider is still blocked. |
+| Workspace, subscriptions and meetings | LOCALLY VERIFIED | Existing isolated product and browser workflows cover persistence, tenant limits, manual meetings, recordings, audio validation, documents and Studio exports. The native-device pass is pending. |
+| Live text and voice | BLOCKED | Official account route, quota, data and cost authorization, Gateway scope and physical Persian browser support still require evidence. |
+| Customer provider login, automatic meeting ASR/diarization and external Studio generation | NOT IMPLEMENTED | No approved provider/adapter; retain existing local workflows. |
+| Universal internet access | BLOCKED FOR LIVE ACCEPTANCE | HTTPS app/session readiness is local. Keep the staging network perimeter until real security acceptance and Creator deployment approval. |
+
+[Functional recovery](deploy/shadverse/product/FUNCTIONAL_RECOVERY.md) · [Visual recovery backlog](VISUAL_RECOVERY_BACKLOG.md)
+
+The targeted Node and Chromium regression passed 26 of 26 tests. The suite exercised the existing Persian Gate and Guide, remembered sessions and verified recovery, registration and Guardian authorization, isolated customers, workspace reload after service restart, private research history, vision capture, voice fixtures, Studio and recording boundaries, and SQLite preparation/rollback. Vision and voice provider responses in local tests came from fixtures. No live inference, staging update or physical-device acceptance occurred in this checkpoint.

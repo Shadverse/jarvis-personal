@@ -147,6 +147,16 @@ test("Creator research invokes only approved read tools and keeps sources sessio
     sources.map(({ url }) => url),
     ["https://example.org/reference", "https://example.net/second"],
   );
+  const history = (headers) => fetch(origin + "/api/research/history", { headers });
+  assert.equal((await history()).status, 401);
+  assert.equal((await history(member)).status, 403);
+  const afterSignIn = await login("creator");
+  const historyResponse = await history(afterSignIn);
+  assert.equal(historyResponse.status, 200);
+  assert.deepEqual((await historyResponse.json()).history, [{
+    searched: checkedAt, query: search.query, citations: sources.map(({ title, url }) => ({ title, url })),
+  }]);
+  assert.equal((await post("research/history", { operation: "clear" }, { Cookie: creator.Cookie })).status, 403);
   const read = { operation: "read", id: sources[0].id };
   assert.equal((await post("research", read, await login("creator"))).status, 404);
   assert.equal(
@@ -180,5 +190,8 @@ test("Creator research invokes only approved read tools and keeps sources sessio
   assert.equal((await post("research", search, creator)).status, 502);
   await writeFile(config.configFile, snapshot + "\n");
   assert.equal((await post("research", search, creator)).status, 503);
+  assert.equal(requests.length, 3);
+  assert.equal((await post("research/history", { operation: "clear" }, creator)).status, 200);
+  assert.deepEqual((await (await history(creator)).json()).history, []);
   assert.equal(requests.length, 3);
 });

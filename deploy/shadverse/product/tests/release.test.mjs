@@ -7,7 +7,7 @@ import test from "node:test";
 import { openDocuments } from "../documents.mjs";
 import { openSkillApprovals } from "../skill-review.mjs";
 import { openStudio } from "../studio.mjs";
-import { addUser, getSession, invite, login, openStore } from "../auth.mjs";
+import { addUser, getSession, invite, issueRecovery, login, openStore } from "../auth.mjs";
 import { copyState, inspectState, prepareRelease, rollbackState, verifyRelease } from "../release.mjs";
 
 test("an offline release requires a trusted signature and matching compatible artifact", async (t) => {
@@ -100,6 +100,7 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
   const password = randomUUID();
   await addUser(source, "creator", password, "creator");
   const session = await login(source, "creator", password);
+  assert.ok(issueRecovery(source, "creator"));
   const owner = source.prepare("SELECT id FROM users WHERE name=?").get("creator").id;
   const documents = openDocuments(source, null);
   const uploaded = Buffer.from("حفظ بایت‌های آزمایشی");
@@ -142,6 +143,13 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
   await writeFile(options.artifact, payload);
   assert.equal((await prepareRelease(snapshot, prepared, options)).status, "prepared");
   assert.deepEqual(await inspectState(prepared), { status: "ready", schema: 1 });
+  const preparedGate = openStore(prepared);
+  try {
+    assert.equal(preparedGate.prepare("SELECT COUNT(*) AS n FROM account_recovery").get().n, 0);
+    assert.equal(source.prepare("SELECT COUNT(*) AS n FROM account_recovery").get().n, 1);
+  } finally {
+    preparedGate.close();
+  }
   assert.deepEqual(await inspectState(original), { status: "ready", schema: 0 });
   assert.ok(getSession(source, "__Host-jarvis=" + session.id));
   assert.equal(skill.view(owner).reviews[0].revoked, null);

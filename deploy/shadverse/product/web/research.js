@@ -2,6 +2,7 @@ export function createResearchUI({
   api,
   active,
   available,
+  historyAllowed,
   button,
   onAuth,
   render,
@@ -14,11 +15,13 @@ export function createResearchUI({
     details = new Map(),
     checkedAt = null,
     feedback = "",
-    controller = null;
+    controller = null,
+    history = null;
   function close() {
     controller?.abort();
     controller = null;
     query = "";
+    history = null;
     sources = [];
     details.clear();
     checkedAt = null;
@@ -50,6 +53,16 @@ export function createResearchUI({
         </section>`;
         })
         .join("")}
+      ${historyAllowed() ? `<section class="stack"><h2>${t("تاریخچهٔ خصوصی پژوهش", "Private research history")}</h2>
+        <p class="sub">${t("تا ۲۵ جست‌وجوی اخیر و پیوندهای منابع برای ۳۰ روز نگه‌داری می‌شوند.",
+          "Up to 25 recent searches and citation links are kept for 30 days.")}</p>
+        <div class="controls">${button("research-history-load", t("بارگیری تاریخچه", "Load history"), "outline", busy)}
+        ${history?.length ? button("research-history-clear", t("پاک کردن تاریخچه", "Clear history"), "outline", busy) : ""}</div>
+        ${history?.length === 0 ? `<p>${t("تاریخچه خالی است.", "History is empty.")}</p>` : ""}
+        ${history?.map(({ searched, query, citations }) => `<section><h3><bdi>${safe(query)}</bdi></h3>
+          <p><bdi>${safe(new Date(searched).toLocaleString())}</bdi></p><ul>${citations.map(({ url, title }) =>
+            `<li><a href="${safe(url)}" target="_blank" rel="noopener noreferrer"><bdi>${safe(title)}</bdi></a></li>`).join("")}</ul></section>`).join("") ?? ""}
+      </section>` : ""}
       <p role="status">${safe(feedback)}</p>
     </section>`;
   }
@@ -60,7 +73,31 @@ export function createResearchUI({
       render();
       return;
     }
-    if (controller || !available()) return;
+    if (controller) return;
+    if (["history-load", "history-clear"].includes(action) && historyAllowed()) {
+      if (action === "history-clear" &&
+          !confirm(t("تاریخچهٔ خصوصی پژوهش پاک شود؟", "Clear your private research history?"))) return;
+      const current = new AbortController();
+      controller = current;
+      feedback = "";
+      render();
+      try {
+        const result = await api("research/history", action === "history-clear" ? { operation: "clear" } : undefined,
+          current.signal);
+        if (controller === current && active()) history = result.history;
+      } catch (error) {
+        if (controller !== current || !active()) return;
+        if (error.message === "auth") return onAuth();
+        feedback = t("تاریخچه در دسترس نیست.", "History is unavailable.");
+      } finally {
+        if (controller === current) {
+          controller = null;
+          if (active()) render();
+        }
+      }
+      return;
+    }
+    if (!available()) return;
     const operation = action === "search" ? "search" : "read";
     const id = action.startsWith("read-") ? action.slice(5) : null;
     const message = query.trim();
@@ -86,6 +123,7 @@ export function createResearchUI({
       );
       if (controller !== current || !active()) return;
       if (operation === "search") {
+        history = null;
         sources = result.sources;
         checkedAt = result.checkedAt;
         details.clear();

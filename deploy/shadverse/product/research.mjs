@@ -113,6 +113,7 @@ export async function openResearch(
   }
 
   return {
+    available: () => Date.now() < expires,
     clear(sessionId) {
       contexts.delete(sessionId);
     },
@@ -173,7 +174,7 @@ export async function openResearch(
           if (!contexts.has(session.id) && contexts.size >= 32)
             contexts.delete(contexts.keys().next().value);
           contexts.set(session.id, { owner: session.userId, expires: now + lifetime, sources });
-          return { status: 200, sources, checkedAt: now };
+          return { status: 200, sources, checkedAt: now, capturedQuery: query };
         }
         const details = await invoke(
           "web_fetch",
@@ -209,5 +210,35 @@ export async function openResearch(
         active = false;
       }
     },
+  };
+}
+
+const historyRetention = 30 * 86400_000;
+
+export function openResearchHistory(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS research_history (
+      id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      searched INTEGER NOT NULL, query TEXT NOT NULL, citations TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS research_history_owner ON research_history(owner,id DESC);
+  `);
+  const recent = db.prepare("SELECT searched,query,citations FROM research_history WHERE owner=? AND searched>? ORDER BY id DESC LIMIT 25");
+  const insert = db.prepare("INSERT INTO research_history(owner,searched,query,citations) VALUES (?,?,?,?)");
+  const trim = db.prepare(`DELETE FROM research_history WHERE owner=? AND id IN (
+    SELECT id FROM research_history WHERE owner=? ORDER BY id DESC LIMIT -1 OFFSET 25
+  )`);
+  const remove = db.prepare("DELETE FROM research_history WHERE owner=?");
+  const expired = db.prepare("DELETE FROM research_history WHERE searched<=?");
+  return {
+    list: (owner) => recent.all(owner, Date.now() - historyRetention).map(
+      ({ searched, query, citations }) => ({ searched, query, citations: JSON.parse(citations) }),
+    ),
+    save(owner, searched, query, sources) {
+      insert.run(owner, searched, query, JSON.stringify(sources.map(({ title, url }) => ({ title, url }))));
+      trim.run(owner, owner);
+    },
+    clear: (owner) => remove.run(owner),
+    purge: () => expired.run(Date.now() - historyRetention),
   };
 }

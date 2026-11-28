@@ -3,6 +3,10 @@
 | Boundary | Evidence and current scope |
 | --- | --- |
 | SHADVERSE authentication | Isolated auth checks cover registration-code activation, session expiry and revocation, CSRF, rate limiting, and a single browser login. Phase A staging acceptance is pending. |
+| Functional recovery | Remember Me uses a revocable seven-day server session and HttpOnly cookie. Recovery requires a verified operator-issued 15-minute code, stored only as a digest, and revokes existing sessions atomically. Restore invalidates pending recovery codes. |
+| Creator Control Center | Designated account and server-side CSRF enforcement protect invitation mutations and emergency pause. Read APIs expose bounded health and audit data. Issued codes are returned once and excluded from audit. |
+| Secure access | Exact HTTPS origin remains required. Proxy-derived IP budgeting is opt-in and only from IPv4 loopback with a valid single-IP header. The staging allowlist remains subject to separate security and deployment approval. |
+| Private research history | The designated Creator can read and clear at most 25 recent searches with sanitized citation links. Records expire after 30 days. Search still uses the separate authorized read-only runtime. |
 | Guide Center | Same-origin, no-store GET projects only safe build and access statuses. Guest requests never fetch skill inventory or expose installed versions. Creator-only installed skill inventory uses the existing bounded read-only route. Try opens navigation or the existing Persian Gate; Ask prepares a draft and does not submit it. |
 | GC-01 staging readiness | The package uses committed source only, with owner-only isolated state, loopback Gateway, closed zero-spend policy and independent backup/rollback procedures. Domain routing and runtime configuration are pending separate approval and operator verification. [Runbook](deploy/shadverse/product/PRIVATE_STAGING.md) |
 | OpenClaw | SHADVERSE connects to its configured Creator Gateway on IPv4 loopback. The token file is owner-only. Browser requests cannot supply provider credentials, backend overrides, or OpenClaw headers. |

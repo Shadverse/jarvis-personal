@@ -1,6 +1,6 @@
 # Private staging operator runbook
 
-**Approval gate.** The existing intentional HTTPS 404 at `https://jarvis.shadverse.ir` remains in place. This phase authorizes source preparation and local verification only. The commands below are for a later, separately authorized staging operator. The existing DNS, certificate, Nginx configuration and production services remain under their current owners.
+**Approval gate.** The Creator reported that GC-01 is already running privately at `https://jarvis.shadverse.ir`. This document includes the original clean-install procedure. Use the functional recovery handoff for the existing service on port 3405. An update or removal of IP restrictions requires separate deployment approval. [Functional recovery](FUNCTIONAL_RECOVERY.md)
 
 ## Prerequisites and isolation
 
@@ -35,7 +35,7 @@ Trust the separately supplied remote commit and owner-controlled build, and use 
 
 ## Start from protected local access after staging approval
 
-1. Have the account owner inspect the already prepared virtual host and its intended target without printing credentials. Confirm exact external Host preservation, HTTPS, SSE without buffering, appropriate upload limits and no path to OpenClaw from the public proxy. Review upstream error and access logs for redaction. Leave the intentional 404 intact until the Creator separately authorizes opening a private browser route.
+1. Have the account owner inspect the already prepared virtual host and its intended target without printing credentials. Confirm exact external Host preservation, HTTPS, SSE without buffering, appropriate upload limits and no path to OpenClaw from the public proxy. Review upstream error and access logs for redaction. For a fresh installation, leave the pre-install HTTP response intact until the Creator separately authorizes opening the private route.
 2. Prepare a staging-only copy of `release-template/creator.service.example` and `creator.env.example` under a new service name such as `jarvis-gc01.service` and env path `/etc/shadverse/jarvis-gc01.env`. Set `User`, `Group`, `WorkingDirectory`, `ExecStart`, `EnvironmentFile` and `StateDirectory` to the new locations. Point `ExecStart` at the verified Node binary and built candidate's `server.mjs`. Use a new `JARVIS_STATE` matching that unit's state directory, `JARVIS_ORIGIN=https://jarvis.shadverse.ir`, a verified unused `PORT`, and the staging-only Creator account name. Never reuse a production state directory, startup unit, token, TLS key or provider grant. Separately authorize and provision customer isolation if it is to be tested. [Customer runtime](CUSTOMER_RUNTIME.md)
 3. In a private shell as the staging service account, set the same environment as the service and provision one Persian Gate login. Create member invitation codes only for authorized synthetic acceptance, deliver them privately and keep them out of shared logs.
 

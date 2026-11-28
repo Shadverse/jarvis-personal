@@ -73,7 +73,7 @@ test(
     const port = reserve.address().port;
     await new Promise((resolve) => reserve.close(resolve));
     const origin = "http://localhost:" + port;
-    const child = spawn(process.execPath, [new URL("../server.mjs", import.meta.url).pathname], {
+    const start = () => spawn(process.execPath, [new URL("../server.mjs", import.meta.url).pathname], {
       env: {
         PATH: process.env.PATH,
         PORT: String(port),
@@ -84,7 +84,8 @@ test(
         JARVIS_GATEWAY_PORT: String(gateway.address().port),
       },
     });
-    const exit = once(child, "exit");
+    let child = start();
+    let exit = once(child, "exit");
     t.after(async () => {
       child.kill();
       await exit;
@@ -188,6 +189,11 @@ test(
       request: "درخواست آزمایشی",
       selectedNote: "حافظهٔ پروژه",
     });
+    child.kill();
+    await exit;
+    child = start();
+    exit = once(child, "exit");
+    await Promise.race([once(child.stdout, "data"), exit.then(() => assert.fail("App failed to restart"))]);
     await page.reload();
     await page.locator(".turn.human").getByText("درخواست آزمایشی").waitFor();
     await action("tab-projects").click();

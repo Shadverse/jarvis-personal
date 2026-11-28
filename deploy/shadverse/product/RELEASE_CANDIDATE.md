@@ -18,7 +18,7 @@ Build with `node deploy/shadverse/product/build.mjs`. Use RELEASE_CENTER.md for 
 
 ## GC-01 private staging review
 
-The candidate contains the Guide Center, Persian admission matrix and private staging runbook. Keep the official domain at its intentional HTTPS 404 pending independent deployment approval. The staging flow starts with a closed zero-spend model policy. Signed release verification and final distribution remain independently gated. [Guide Center](GUIDE_CENTER.md) · [Persian readiness](PERSIAN_READINESS.md) · [Private staging](PRIVATE_STAGING.md)
+The candidate contains the Guide Center, Persian admission matrix and private staging runbook. The Creator reported the GC-01 instance is running privately. Leave that service and its IP restriction in place pending a separate deployment decision. The staging flow starts with a closed zero-spend model policy. Signed release verification and final distribution remain independently gated. [Guide Center](GUIDE_CENTER.md) · [Persian readiness](PERSIAN_READINESS.md) · [Private staging](PRIVATE_STAGING.md) · [Functional update and rollback](FUNCTIONAL_RECOVERY.md)
 
 ## Operating templates for review
 

@@ -197,11 +197,12 @@ export function createModelRegistry(db, policy) {
     FROM model_attempts WHERE started >= ?
   `)
       .get(Math.floor(now / dayMs) * dayMs);
+  const pausedRoute = db.prepare("SELECT 1 FROM model_pauses WHERE id=?");
+  const eligible = (language) => policy.routes.some((route) => route.eligible &&
+    (!language || route.languages.includes(language)) && !pausedRoute.get(route.id));
   return {
-    hasPersianRoute() {
-      return policy.routes.some((route) => route.eligible && route.languages.includes("fa") &&
-        !db.prepare("SELECT 1 FROM model_pauses WHERE id=?").get(route.id));
-    },
+    hasTextRoute: () => eligible(),
+    hasPersianRoute: () => eligible("fa"),
     inspect(now = Date.now()) {
       return {
         routes: policy.routes.map((route) => publicRoute(route, now)),

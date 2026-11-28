@@ -4,7 +4,8 @@ const maxFileBytes = 20_000_000;
 const defaults = { imageSide: 768, imageBytes: 2_500_000, sessionMs: 300_000, reuse: false };
 const supportedFiles = ["image/png", "image/jpeg", "image/webp"];
 const states = {
-  idle: ["آماده", "Idle"],
+  idle: ["منبع تصویری انتخاب نشده است", "No image source selected"],
+  opening: ["در انتظار دسترسی و نخستین قاب", "Waiting for access and the first frame"],
   camera: ["دوربین فعال", "Camera active"],
   screen: ["اشتراک صفحه فعال", "Screen sharing active"],
   capturing: ["در حال گرفتن تصویر", "Capturing"],
@@ -23,6 +24,8 @@ const errors = {
     "The camera or screen is unavailable or in use.",
   ],
   OverconstrainedError: ["دوربین انتخاب‌شده در دسترس نیست.", "The selected camera is unavailable."],
+  vision_frame: ["هنوز قابی از پیش‌نمایش دریافت نشده است.", "The preview has not received a video frame yet."],
+  vision_playback: ["پیش‌نمایش پخش نشد. دوباره تلاش کنید یا فایل تصویری انتخاب کنید.", "The preview could not play. Retry or choose an image file."],
   unsupported: [
     "از مرورگر امن و سازگار استفاده کنید یا تصویر بارگذاری کنید.",
     "Use a supported secure browser or upload an image.",
@@ -151,27 +154,52 @@ export function createVisionUI({ root, api, render, active, limits, t, safe, but
   }
   function sync() {
     const video = root.querySelector("#vision-video");
-    if (video && video.srcObject !== stream) video.srcObject = stream;
+    if (!video || !stream || video.srcObject === stream) return;
+    const current = stream;
+    video.srcObject = current;
+    const capture = root.querySelector('[data-action="vision-frame"]');
+    const status = root.querySelector("#vision-status");
+    const ready = () => {
+      if (capture?.isConnected && stream === current)
+        capture.disabled = !video.videoWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || Boolean(request);
+    };
+    video.addEventListener("loadeddata", ready, { once: true });
+    video.addEventListener("playing", ready, { once: true });
+    video.addEventListener("resize", ready);
+    ready();
+    void video.play().catch(() => {
+      if (status?.isConnected && stream === current) {
+        status.textContent = t(...errors.vision_playback);
+        if (capture) capture.disabled = true;
+      }
+    });
   }
   function view() {
     const allowed = Boolean(limits());
     const running = request !== null;
     const streaming = Boolean(stream);
     const blocked = running || opening;
+    const media = navigator.mediaDevices;
+    const hasCamera = isSecureContext && typeof media?.getUserMedia === "function";
+    const hasScreen = isSecureContext && typeof media?.getDisplayMedia === "function";
     return `<section class="surface stack" aria-labelledby="vision-title" data-vision-state="${state}">
       <h1 id="vision-title">${t("بینایی جارویس", "JARVIS Vision")}</h1>
       <p class="sub">${t("یک تصویر را پیش‌نمایش کنید و سپس برای تحلیل بفرستید.", "Preview a frame, then submit it explicitly for analysis.")}</p>
-      ${allowed ? "" : `<p>${t("پیش‌نمایش محلی فعال است. تحلیل زنده در انتظار پذیرش محیط خصوصی است.", "Local preview is available. Live analysis is awaiting private staging acceptance.")}</p>`}
+      ${allowed ? `<p>${t("مسیر تحلیل تنظیم شده است؛ پذیرش زنده در انتظار است.", "Analysis route configured; live acceptance is pending.")}</p>`
+        : `<p>${t("تحلیل زنده در دسترس نیست. می‌توانید پیش‌نمایش محلی یا بارگذاری فایل را امتحان کنید.", "Live analysis is unavailable. You can try local preview or an image upload.")}</p>`}
+      ${!hasCamera || !hasScreen ? `<p class="sub">${!hasCamera
+        ? t("دسترسی به دوربین در این مرورگر در دسترس نیست.", "Camera access is unavailable in this browser.") : ""}
+        ${!hasScreen ? t("اشتراک صفحه در دسترس نیست؛ می‌توانید نماگرفت بارگذاری کنید.", "Screen sharing is unavailable; you can upload a screenshot.") : ""}</p>` : ""}
       <div class="controls">
-        <label>${t("دوربین", "Camera")} <select id="vision-facing" ${running ? "disabled" : ""}>
+        <label>${t("دوربین", "Camera")} <select id="vision-facing" ${blocked || !hasCamera ? "disabled" : ""}>
           <option value="environment" ${camera === "environment" ? "selected" : ""}>${t("پشت", "Rear")}</option>
           <option value="user" ${camera === "user" ? "selected" : ""}>${t("جلو", "Front")}</option>
         </select></label>
-        ${button("vision-camera", t("بازکردن دوربین", "Open camera"), "outline", blocked)}
-        ${button("vision-screen", t("اشتراک صفحه", "Share screen"), "outline", blocked)}
+        ${button("vision-camera", t("بازکردن دوربین", "Open camera"), "outline", blocked || !hasCamera)}
+        ${button("vision-screen", t("اشتراک صفحه", "Share screen"), "outline", blocked || !hasScreen)}
         ${button("vision-upload", t("انتخاب تصویر یا نماگرفت", "Choose image or screenshot"), "outline", blocked)}
         <input id="vision-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-        ${streaming ? button("vision-frame", frame ? t("گرفتن دوباره", "Retake frame") : t("گرفتن تصویر", "Capture frame"), "outline", blocked) : ""}
+        ${streaming ? button("vision-frame", frame ? t("گرفتن دوباره", "Retake frame") : t("گرفتن تصویر", "Capture frame"), "outline", true) : ""}
         ${source === "camera" && !blocked ? button("vision-camera-off", t("بستن دوربین", "Close camera")) : ""}
         ${streaming || opening || running ? button("vision-stop", t("توقف", "Stop")) : ""}
       </div>
@@ -189,7 +217,7 @@ export function createVisionUI({ root, api, render, active, limits, t, safe, but
         ${button("vision-speak", t("پرسش فارسی صوتی", "Ask in Persian by voice"), "outline", !frame || !allowed || blocked)}
         ${button("vision-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline", !frame || !allowed || blocked)}
       </div>
-      <p role="status">${t(...states[state])}${feedback ? " · " + safe(feedback) : ""}</p>
+      <p id="vision-status" role="status">${t(...states[state])}${feedback ? " · " + safe(feedback) : ""}</p>
       ${
         turns.length
           ? `<ol class="thread">${turns
@@ -211,7 +239,7 @@ export function createVisionUI({ root, api, render, active, limits, t, safe, but
       return;
     }
     opening = true;
-    update();
+    status("opening");
     try {
       const next =
         kind === "screen"
@@ -352,6 +380,10 @@ export function createVisionUI({ root, api, render, active, limits, t, safe, but
     }
     if (action === "frame" && stream) {
       const video = root.querySelector("#vision-video");
+      if (!video?.videoWidth || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        status("error", "vision_frame");
+        return;
+      }
       // Snapshot before render replaces the video element.
       state = "capturing";
       root.querySelector("[data-vision-state]")?.setAttribute("data-vision-state", state);

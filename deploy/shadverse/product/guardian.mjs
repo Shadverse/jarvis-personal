@@ -38,8 +38,10 @@ export function openGuardian(db) {
     change(actor, body) {
       const operation = body?.operation;
       const feature = ["pause", "resume"].includes(operation);
+      const emergency = operation === "pause" && body?.target === "all";
+      const scopes = emergency ? features : [body?.target];
       if (!body || Object.keys(body).length !== 2 ||
-          (feature ? !features.includes(body.target)
+          (feature ? !emergency && !features.includes(body.target)
             : !["suspend", "restore"].includes(operation) || !validName(body.target)))
         return { status: 400, error: "guardian_invalid" };
       const target = feature ? null : member.get(body.target);
@@ -48,7 +50,8 @@ export function openGuardian(db) {
       let changed;
       db.exec("BEGIN IMMEDIATE");
       try {
-        changed = feature ? (operation === "pause" ? pause : resume).run(body.target).changes
+        changed = feature ? scopes.reduce((total, scope) => total +
+          (operation === "pause" ? pause : resume).run(scope).changes, 0)
           : operation === "suspend" ? suspend.run(target.id, now).changes : restore.run(target.id).changes;
         if (changed) {
           if (operation === "suspend") invalidate.run(target.id);
@@ -61,8 +64,9 @@ export function openGuardian(db) {
         throw error;
       }
       if (changed && feature) {
-        if (operation === "pause") controllers.get(body.target).abort();
-        else controllers.set(body.target, new AbortController());
+        if (operation === "pause") {
+          for (const scope of scopes) controllers.get(scope).abort();
+        } else controllers.set(body.target, new AbortController());
       }
       return { status: 200, ...view() };
     },

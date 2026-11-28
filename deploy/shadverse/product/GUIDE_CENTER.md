@@ -13,3 +13,5 @@ Quick Start has three optional steps and can be reopened. Each capability includ
 - The build records its source commit. The Update Center exposes a prepared release version to the Creator only when that metadata exists in SQLite. Build source and prepared release are shown separately. The current What's New entry describes GC-01.1. Update it together with the catalog version when Guide behavior changes. [Offline Update Center](RELEASE_CENTER.md)
 
 Before adding a capability, connect its catalog entry to the existing admission check and use the narrowest supported status. Place prerequisites, a short example and any required consent in both languages. Add live acceptance evidence to the queue when it is available. [Live acceptance queue](../../../LIVE_ACCEPTANCE_QUEUE.md)
+
+Research history is discoverable separately from live web search. An authorized Creator can access their saved citations while a research provider is paused. Vision separates local capture from configured analysis and reports unavailable capture support in the browser. [Functional recovery](FUNCTIONAL_RECOVERY.md)

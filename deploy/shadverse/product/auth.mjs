@@ -8,7 +8,9 @@ import { bindCustomerStore, customerRuntime } from "./customer-runtime.mjs";
 const derive = promisify(scrypt);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const token = () => randomBytes(32).toString("base64url");
+export const validCode = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{43}$/u.test(value);
 export const sessionAge = 4 * 3600;
+export const rememberedSessionAge = 7 * 86400;
 const dummySalt = token();
 const hash = (password, salt) =>
   derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
@@ -53,6 +55,13 @@ export function openStore(dir, customer = customerRuntime()) {
       user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, suspended INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS codes(id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS account_recovery (
+      user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, digest TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS registration_audit (
+      id INTEGER PRIMARY KEY, actor INTEGER NOT NULL REFERENCES users(id),
+      operation TEXT NOT NULL CHECK(operation IN ('issue','revoke')), recorded INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS account_session_audit(
       id INTEGER PRIMARY KEY, actor INTEGER NOT NULL REFERENCES users(id),
@@ -110,7 +119,7 @@ export function invite(db) {
   db.prepare("INSERT INTO codes VALUES (?,?)").run(digest(code), Date.now() + 86400000);
   return code;
 }
-export async function login(db, name, password) {
+export async function login(db, name, password, remember = false) {
   const user = db.prepare("SELECT * FROM users WHERE name=?").get(name);
   const secret = await hash(password, user?.salt ?? dummySalt);
   if (!user || !timingSafeEqual(secret, Buffer.from(user.hash, "hex")) ||
@@ -119,12 +128,13 @@ export async function login(db, name, password) {
   const id = token(),
     csrf = token();
   db.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
-  db.prepare("INSERT INTO sessions VALUES (?,?,?,?)").run(
-    digest(id),
-    user.id,
-    csrf,
-    Date.now() + sessionAge * 1000,
-  );
+  // The password or suspension may have changed while scrypt was running.
+  const { changes } = db.prepare(`
+    INSERT INTO sessions(id,user,csrf,expires)
+    SELECT ?,id,?,? FROM users WHERE id=? AND hash=?
+      AND NOT EXISTS (SELECT 1 FROM member_suspensions WHERE user=users.id)
+  `).run(digest(id), csrf, Date.now() + (remember ? rememberedSessionAge : sessionAge) * 1000, user.id, user.hash);
+  if (!changes) return null;
   return { id, csrf, name: user.name, role: user.role };
 }
 export function getSession(db, cookie = "") {
@@ -138,6 +148,76 @@ export function getSession(db, cookie = "") {
       .get(digest(match[1]), Date.now())
   );
 }
+export function issueRecovery(db, name) {
+  if (!validName(name)) return null;
+  const code = token();
+  const issued = db.prepare(`
+    INSERT INTO account_recovery(user,digest,expires) SELECT id,?,? FROM users WHERE name=?
+    ON CONFLICT(user) DO UPDATE SET digest=excluded.digest, expires=excluded.expires
+  `).run(digest(code), Date.now() + 15 * 60_000, name);
+  return issued.changes ? code : null;
+}
+
+export async function recoverAccount(db, name, code, password, mayRecover = () => true) {
+  if (!validName(name) || !validCode(code) || !validPassword(password)) return false;
+  const secret = digest(code);
+  const owner = db.prepare("SELECT id FROM users WHERE name=?").get(name);
+  const matches = db.prepare("SELECT 1 FROM account_recovery WHERE user=? AND digest=? AND expires>?");
+  if (!owner || !matches.get(owner.id, secret, Date.now())) return false;
+  const salt = token();
+  const newHash = await hash(password, salt);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!mayRecover() || !db.prepare("DELETE FROM account_recovery WHERE user=? AND digest=? AND expires>?")
+      .run(owner.id, secret, Date.now()).changes) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    db.prepare("UPDATE users SET salt=?,hash=? WHERE id=?").run(salt, newHash.toString("hex"), owner.id);
+    db.prepare("DELETE FROM sessions WHERE user=?").run(owner.id);
+    db.exec("COMMIT");
+    return true;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export function registrationView(db) {
+  return {
+    active: db.prepare("SELECT substr(id,1,24) AS ref, expires FROM codes WHERE expires>? ORDER BY expires DESC LIMIT 25")
+      .all(Date.now()),
+    activity: db.prepare(`SELECT a.operation,a.recorded,u.name AS actor FROM registration_audit a
+      JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 20`).all(),
+  };
+}
+
+export function changeRegistration(db, actor, operation, ref) {
+  const now = Date.now();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    let code;
+    if (operation === "issue" && db.prepare("SELECT COUNT(*) AS n FROM codes WHERE expires>?").get(now).n < 25) {
+      code = invite(db);
+    } else if (operation === "revoke" && /^[a-f0-9]{24}$/u.test(ref ?? "") &&
+      db.prepare("DELETE FROM codes WHERE substr(id,1,24)=? AND expires>?").run(ref, now).changes === 1) {
+      // The reference identifies a digest, and contains no bytes of the registration code.
+    } else {
+      db.exec("ROLLBACK");
+      return { status: operation === "issue" ? 409 : 404, error: "registration_change" };
+    }
+    db.prepare("INSERT INTO registration_audit(actor,operation,recorded) VALUES (?,?,?)").run(actor, operation, now);
+    db.exec(`DELETE FROM registration_audit WHERE id < (
+      SELECT id FROM registration_audit ORDER BY id DESC LIMIT 1 OFFSET 199
+    )`);
+    db.exec("COMMIT");
+    return { status: operation === "issue" ? 201 : 200, ...registrationView(db), ...(code ? { code } : {}) };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export function rateLimit(db, key, limit) {
   const now = Date.now();
   db.prepare("DELETE FROM attempts WHERE expires<=?").run(now);

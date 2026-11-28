@@ -1,4 +1,4 @@
-import { openStore, addUser, invite } from "./auth.mjs";
+import { openStore, addUser, invite, issueRecovery } from "./auth.mjs";
 import { checkGateway, loadGateway, probeResponses } from "./gateway.mjs";
 import { loadVisionAdmission } from "./vision.mjs";
 import { openEntitlements } from "./entitlements.mjs";
@@ -7,8 +7,8 @@ process.umask(0o077);
 
 const [action, name] = process.argv.slice(2);
 const customer = customerRuntime();
-if (customer && !["invite", "revoke", "entitlement"].includes(action))
-  throw Error("Customer mode permits member invitation, session revocation and entitlement management.");
+if (customer && !["invite", "revoke", "entitlement", "recovery"].includes(action))
+  throw Error("Customer mode permits member invitation, verified recovery, session revocation and entitlement management.");
 if (action === "check-vision-gateway") {
   const result = await checkVisionGateway();
   console.log(JSON.stringify(result));
@@ -52,6 +52,13 @@ async function manageAccounts() {
     } else if (action === "invite") {
       if (entitlements && !entitlements.active()) throw Error("Customer entitlement is inactive.");
       console.log(invite(db));
+    } else if (action === "recovery") {
+      if (!process.stdout.isTTY || !process.stdin.isTTY)
+        throw Error("Issue recovery only in a private interactive operator session after verifying the account holder.");
+      if (customer && name?.toLowerCase() !== customer.account) throw Error("Account unavailable.");
+      const code = issueRecovery(db, name);
+      if (!code) throw Error("Account unavailable.");
+      console.log(code);
     } else if (action === "revoke")
       db.prepare("DELETE FROM sessions WHERE user=(SELECT id FROM users WHERE name=?)").run(name);
     else if (action === "creator") {
@@ -72,7 +79,7 @@ async function manageAccounts() {
         throw Error("Invalid or existing account.");
     } else
       throw Error(
-        "Expected creator NAME, invite, revoke NAME, check-gateway, or check-vision-gateway.",
+        "Expected creator NAME, invite, recovery NAME, revoke NAME, check-gateway, or check-vision-gateway.",
       );
   } finally {
     db.close();

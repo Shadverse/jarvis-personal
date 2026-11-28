@@ -118,6 +118,7 @@ export async function openVision(db, creatorGateway, productPort, path) {
   const contexts = new Map();
   let active = null;
   return {
+    available: () => Date.now() < expires,
     limits: { imageBytes, imageSide, sessionMs, reuse },
     clear(sessionId) {
       contexts.delete(sessionId);
