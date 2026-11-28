@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,7 +91,7 @@ test("two customer processes and the Creator own separate data and execution bou
       req.end(body === undefined ? undefined : JSON.stringify(body));
     });
   }
-  async function customer(name) {
+  async function customer(name, gatewayFile) {
     const dir = join(root, name);
     const socketDir = join(root, name + "-sock");
     const socketPath = join(socketDir, "jarvis.sock");
@@ -104,6 +104,7 @@ test("two customer processes and the Creator own separate data and execution bou
       JARVIS_CUSTOMER_SOCKET: socketPath,
       JARVIS_ORIGIN: origin,
       JARVIS_MODEL_POLICY_FILE: "/unreadable-creator-policy",
+      ...(gatewayFile ? { JARVIS_CUSTOMER_GATEWAY_FILE: gatewayFile } : {}),
     };
     const code = execFileSync(process.execPath, ["manage.mjs", "invite"], { cwd, env }).toString().trim();
     await start(env);
@@ -260,5 +261,66 @@ test("two customer processes and the Creator own separate data and execution bou
   assert.equal(checked.prepare("SELECT COUNT(*) AS count FROM sessions").get().count, 0);
   assert.equal(checked.prepare("SELECT COUNT(*) AS count FROM private_documents").get().count, 1);
   assert.equal(checked.prepare("SELECT state FROM meeting_audio WHERE id=?").get(take.data.id).state, "interrupted");
+  const routeDir = join(root, "tenant-upstream");
+  await mkdir(routeDir, { mode: 0o700 });
+  const tenantSocket = join(routeDir, "gateway.sock");
+  const tenantToken = randomUUID();
+  let tenantCalls = [];
+  const tenantGateway = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    tenantCalls.push({ credential: req.headers.authorization, model: req.headers["x-openclaw-model"],
+      input: JSON.parse(Buffer.concat(chunks)) });
+    res.end(JSON.stringify({ status: "completed", usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
+      output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "پاسخ شبیه‌ساز محلی" }] }] }));
+  }).listen(tenantSocket);
+  await once(tenantGateway, "listening");
+  await chmod(tenantSocket, 0o600);
+  t.after(() => new Promise((resolve) => tenantGateway.close(resolve)));
+  const profilePath = join(routeDir, "profile.json");
+  const policyFile = join(routeDir, "policy.json");
+  const tenantTokenFile = join(routeDir, "token");
+  const gatewayProfile = { account: "tenant", origin: "https://tenant.example.invalid", socket: tenantSocket,
+    tokenFile: tenantTokenFile, policyFile };
+  const fixtureModel = "fixture/persian";
+  const writePrivate = (path, data) => writeFile(path, data, { mode: 0o600 });
+  await writePrivate(tenantTokenFile, tenantToken);
+  await writePrivate(profilePath, JSON.stringify(gatewayProfile));
+  await writePrivate(policyFile, JSON.stringify({
+    dailyTokens: 5000, dailySpendMicros: 0,
+    catalog: { models: [{ key: fixtureModel, available: true, input: "text", contextWindow: 1024 }] },
+    routes: [{ id: "approved", model: fixtureModel, authentication: "api-key", languages: ["fa", "en"],
+      cost: "free", priority: 1, maxOutputTokens: 64, tasks: ["chat"], allowedPlans: ["pro", "ultra"], dailyRequests: 1,
+      verification: { authentication: true, eligibility: true, noCharge: true, gatewayFallbacksDisabled: true },
+      review: { accountScope: true, dataRetention: true, quota: true, effectiveToolPolicy: true,
+        expires: Date.now() + 86400000 } }],
+  }));
+  const tenant = await customer("tenant", profilePath);
+  const otherTenant = await customer("other", profilePath);
+  const current = await login(tenant.api, "tenant");
+  const otherSession = await login(otherTenant.api, "other");
+  const ask = { message: "سلام", routing: { strategy: "manual", routeId: "approved" } };
+  assert.equal((await tenant.api("chat", ask, current)).data.error, "no_model");
+  assert.equal((await otherTenant.api("chat", ask, otherSession)).status, 403);
+  assert.equal(tenantCalls.length, 0);
+  override(tenant, "set", "pro", "monthly", future);
+  const active = await login(tenant.api, "tenant");
+  const entitlement = (await tenant.api("entitlement", undefined, active)).data;
+  assert.equal(entitlement.intelligence.models[0].id, "approved");
+  assert.ok(!JSON.stringify(entitlement).includes(tenantToken));
+  assert.equal((await tenant.api("models", undefined, active)).status, 403);
+  const { thread } = (await tenant.api("conversations", { operation: "create", title: "Tenant thread" }, active)).data;
+  assert.equal((await otherTenant.api("conversation?thread=" + thread.id, undefined, otherSession)).status, 404);
+  assert.equal((await tenant.api("chat", { ...ask, threadId: thread.id }, active)).status, 200);
+  assert.equal(tenantCalls.length, 1);
+  assert.equal(tenantCalls[0].credential, "Bearer " + tenantToken);
+  assert.equal(tenantCalls[0].model, fixtureModel);
+  assert.equal(tenantCalls[0].input.user, "shadverse-customer:tenant:thread:" + thread.id);
+  assert.equal((await tenant.api("chat", ask, active)).data.error, "route_quota");
+  assert.equal((await tenant.api("conversation?thread=" + thread.id, undefined, active)).data.turns.length, 1);
+  override(tenant, "set", "free", "monthly", future);
+  const downgraded = await login(tenant.api, "tenant");
+  assert.equal((await tenant.api("chat", ask, downgraded)).data.error, "no_model");
+  assert.equal(calls, 1);
   checked.close();
 });

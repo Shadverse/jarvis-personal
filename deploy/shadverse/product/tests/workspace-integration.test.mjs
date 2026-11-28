@@ -235,6 +235,22 @@ test(
       { viewport: 320, document: 320 },
       "file preview does not widen the mobile viewport",
     );
+    await nav("main");
+    await action("thread-load").click();
+    await page.locator('#thread-create input[name="title"]').fill("گفتگوی ماندگار");
+    const projectSelect = page.locator('#thread-create select[name="project"]');
+    await projectSelect.selectOption({ label: "پروژهٔ آزمایشی" });
+    await page.locator('#thread-create [type="submit"]').click();
+    await page.locator('#thread-rename input[name="title"]').waitFor();
+    await page.locator('#thread-rename input[name="title"]').fill("گفتگوی بازیابی");
+    await page.locator('#thread-rename [type="submit"]').click();
+    await page.locator('[data-action^="thread-open-"]').getByText(/گفتگوی بازیابی/u).waitFor();
+    await page.locator('#thread-search input[name="query"]').fill("گفتگوی بازیابی");
+    await page.locator('#thread-search [type="submit"]').click();
+    await action("thread-previous").click();
+    await page.locator(".turn.human").getByText("درخواست آزمایشی").waitFor();
+    await page.locator('[data-action^="thread-open-"]').click();
+    assert.equal(await page.locator(".turn.human").count(), 0);
     await page.locator(".mobilemenu").click();
     await action("logout").click();
     await signIn("member");

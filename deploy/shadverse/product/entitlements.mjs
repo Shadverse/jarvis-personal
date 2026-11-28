@@ -30,6 +30,7 @@ export function openEntitlements(db) {
       plan, term, expires,
       status: status === "active" && expires !== null && expires <= Date.now() ? "expired" : status,
       limits: plans[plan],
+      intelligence: { status: "provider_not_admitted", providers: [], models: [], dailyRequests: 0, dailySpendMicros: 0 },
       availability: { models: false, voice: false, vision: false, deviceLimit: 0, connectorLimit: 0, meetingRuntime: false, billing: false },
     };
   }

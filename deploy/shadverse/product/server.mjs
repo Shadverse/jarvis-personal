@@ -26,7 +26,8 @@ import {
 import { bootstrapBodyLimit, openBootstrap } from "./bootstrap.mjs";
 import { guideAvailability, guideVersion } from "./capabilities.mjs";
 import { readGatewayChatStream } from "./chat-stream.mjs";
-import { openConversations } from "./conversations.mjs";
+import { openConversations, validConversationId } from "./conversations.mjs";
+import { loadCustomerGateway } from "./customer-gateway.mjs";
 import { customerRuntime } from "./customer-runtime.mjs";
 import { loadDeviceActionBackend } from "./device-action-backend.mjs";
 import { openDeviceActions } from "./device-actions.mjs";
@@ -36,7 +37,7 @@ import { documentReport, reportTypes } from "./document-report.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
-import { loadGateway, postResponses, readGatewayJson } from "./gateway.mjs";
+import { loadGateway, postResponses, probeResponses, readGatewayJson } from "./gateway.mjs";
 import { openGuardian } from "./guardian.mjs";
 import { openIntegrations } from "./integrations.mjs";
 import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
@@ -45,7 +46,7 @@ import { meetingAudioBodyLimit, openMeetingAudio } from "./meeting-audio.mjs";
 import { loadMeetingAudioValidator, openMeetingAudioValidation } from "./meeting-audio-validation.mjs";
 import { openMeetingPipeline } from "./meeting-pipeline.mjs";
 import { openMeetings } from "./meetings.mjs";
-import { openMemory } from "./memory.mjs";
+import { memoryImportLimit, openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch, openResearchHistory } from "./research.mjs";
 import { openSkillApprovals } from "./skill-review.mjs";
@@ -151,13 +152,23 @@ const research = customer ? null : await openResearch(gateway, port).catch(() =>
   return null;
 });
 const researchHistory = customer ? null : openResearchHistory(db);
-const modelPolicy = customer ? null : await loadModelPolicy();
+const customerGateway = customer ? await loadCustomerGateway(customer).catch(() => {
+  console.error("Customer intelligence Gateway profile invalid; inference remains closed.");
+  return null;
+}) : null;
+const modelPolicy = customer
+  ? customerGateway && await loadModelPolicy(customerGateway.policyFile, { requireReview: true, requirePlans: true }).catch(() => null)
+  : await loadModelPolicy(undefined, { requireReview: true });
+const conversationGateway = customer ? customerGateway : gateway;
 const models = modelPolicy && createModelRegistry(db, modelPolicy);
 const customerRoutes = new Set([
-  "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation",
+  "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
   "/api/actions", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
   "/api/devices", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
 ]);
+if (customerGateway && models) {
+  for (const path of ["/api/chat", "/api/memory/context", "/api/conversation/routing"]) customerRoutes.add(path);
+}
 const skillInventory = customer ? null : await loadSkillInventory(process.env, gateway?.port).catch(() => {
   console.error("Invalid OpenClaw skills inventory profile.");
   return null;
@@ -168,12 +179,30 @@ const canInspectSkills = (user) =>
   user.role === "creator" && user.name.toLowerCase() === skillsAdmin;
 const canChat = (user) =>
   Boolean(gateway && user.role === "creator" && user.name.toLowerCase() === gateway.creator);
+const canUseCustomerIntelligence = (user) => Boolean(customerGateway && models && entitlements.active() &&
+  user.role === "member" && user.name.toLowerCase() === customer.account);
+function entitlementView() {
+  const current = entitlements.read();
+  const routes = current.status === "active" ? models?.forPlan(current.plan) ?? [] : [];
+  return routes.length ? {
+    ...current,
+    availability: { ...current.availability, models: true },
+    intelligence: {
+      status: "configured", providers: [...new Set(routes.map(({ provider }) => provider))],
+      models: routes, dailyRequests: null, dailySpendMicros: 0, dailyTokenLimit: modelPolicy.dailyTokens,
+    },
+  } : current;
+}
 const sessionInfo = (user) => ({
   name: user.name,
   role: user.role,
-  ...(customer ? { customer: true, entitlement: entitlements.read() } : {}),
+  ...(customer ? { customer: true, entitlement: entitlementView() } : {}),
   csrf: user.csrf,
-  chatAvailable: canChat(user) && !guardian?.signal("inference").aborted && (!models || models.hasTextRoute()),
+  chatAvailable: customer ? canUseCustomerIntelligence(user) && models.hasTextRoute(entitlements.read().plan)
+    : canChat(user) && !guardian?.signal("inference").aborted && (models ? models.hasTextRoute() : localReview),
+  ...(customer ? { chatConnection: entitlementView().intelligence.status === "configured" ? "configured" : "closed" } : {}),
+  ...(canChat(user) ? { chatConnection: guardian?.signal("inference").aborted ? "paused"
+    : models?.hasTextRoute() ? "configured" : localReview && !models ? "local_bridge" : "closed" } : {}),
   ...(canChat(user) ? { modelAdmin: true } : {}),
   vision: canChat(user) && vision?.available() && !guardian?.signal("inference").aborted ? vision.limits : null,
   research: canChat(user) && Boolean(research?.available()) && !guardian?.signal("inference").aborted,
@@ -206,9 +235,10 @@ function guideProfile(user) {
   const inference = (runtime) => customer ? "unavailable"
     : !creator || (gateway && !canChat(user)) ? "permission"
     : paused ? "paused" : gateway && runtime ? "configured" : "provider";
-  const chat = inference(gateway && canChat(user) && models?.hasPersianRoute());
+  const chat = customer && canUseCustomerIntelligence(user) && models.hasPersianRoute(tier.plan)
+    ? "configured" : inference(gateway && canChat(user) && models?.hasPersianRoute());
   return {
-    signedIn: true, chat, voice: chat, vision: inference(vision?.available()), research: inference(research?.available()),
+    signedIn: true, chat, voice: customer ? "unavailable" : chat, vision: inference(vision?.available()), research: inference(research?.available()),
     researchHistory: canChat(user) ? "local" : "permission",
     visionPreview: creator ? "local" : "permission",
     meeting, audio, validation: audio === "local" && !audioValidation.available ? "unavailable" : audio,
@@ -247,7 +277,13 @@ function actionStatus({ error }) {
     return 404;
   return 400;
 }
-function lookupContext(session, options, message) {
+function conversationScope(session, id) {
+  if (id === null || id === undefined) return null;
+  if (!validConversationId(id)) return undefined;
+  const thread = conversations.thread(session.userId, id);
+  return thread && memory.ownsScope(session.userId, thread.projectId) ? thread : undefined;
+}
+function lookupContext(session, options, message, threadId = null) {
   if (
     !options ||
     !Object.hasOwn(options, "projectId") ||
@@ -264,8 +300,8 @@ function lookupContext(session, options, message) {
       ...meetings.context(session.userId, options.projectId),
       ...(options.includeBootstrap ? bootstrap.context(session.userId, options.projectId) : []),
     ],
-    options.includeHistory ? conversations.recentQuestions(session.userId, options.projectId) : [],
-    gateway.token,
+    options.includeHistory ? conversations.recentQuestions(session.userId, options.projectId, threadId) : [],
+    conversationGateway.token,
   );
 }
 function runLocalWorkflows() {
@@ -335,15 +371,26 @@ const server = createServer(async (req, res) => {
       return json(session ? 403 : 401, { error: session ? "forbidden" : "auth" });
     if (req.method === "GET") {
       if (!session) return json(401, { error: "auth" });
-      if (path === "/api/entitlement" && entitlements) return json(200, entitlements.read());
+      if (path === "/api/entitlement" && entitlements) return json(200, entitlementView());
+      if (path === "/api/conversation/routing") {
+        if (!canUseCustomerIntelligence(session)) return json(403, { error: "forbidden" });
+        return json(200, { routes: models.forPlan(entitlements.read().plan), routingModes });
+      }
       if (path === "/api/session") return json(200, sessionInfo(session));
+      if (path === "/api/conversations") {
+        if (!customer && session.role !== "creator") return json(403, { error: "forbidden" });
+        if (url.search) return json(400, { error: "invalid" });
+        return json(200, { threads: conversations.list(session.userId, "") });
+      }
       if (path === "/api/conversation") {
         if (!customer && session.role !== "creator") return json(403, { error: "forbidden" });
         const key = url.searchParams.get("before");
         const before = key === null ? null : Number(key);
         if (key !== null && (!/^\d+$/u.test(key) || !Number.isSafeInteger(before) || before < 1))
           return json(400, { error: "invalid" });
-        return json(200, conversations.page(session.userId, before));
+        const thread = conversationScope(session, url.searchParams.get("thread"));
+        if (thread === undefined) return json(404, { error: "conversation_missing" });
+        return json(200, conversations.page(session.userId, before, thread?.id ?? null));
       }
       if (path === "/api/creator/bootstrap") {
         if (!canBootstrap(session)) return json(403, { error: "forbidden" });
@@ -516,7 +563,8 @@ const server = createServer(async (req, res) => {
               sourceCommit, uptimeSeconds: Math.floor(process.uptime()), rssBytes: process.memoryUsage.rss(),
               inference: guardian.signal("inference").aborted ? "paused"
                 : !gateway ? "closed"
-                  : !models ? "legacy"
+                  : !models && localReview ? "legacy"
+                    : !models ? "closed"
                     : models.hasPersianRoute() ? "configured" : "closed",
               documentWorker: Boolean(documentProcessor), audioValidator: audioValidation.available,
             },
@@ -529,6 +577,7 @@ const server = createServer(async (req, res) => {
     if (req.headers.origin !== origin.origin || req.headers["content-type"] !== "application/json")
       return json(403, { error: "origin" });
     const chat = path === "/api/chat";
+    const manageConversations = path === "/api/conversations";
     const visionRequest = path === "/api/vision";
     const researchRequest = path === "/api/research";
     const manageResearchHistory = path === "/api/research/history";
@@ -551,6 +600,7 @@ const server = createServer(async (req, res) => {
     const manageIntegrations = path === "/api/integrations";
     if (
       chat ||
+      manageConversations ||
       visionRequest ||
       researchRequest ||
       manageResearchHistory ||
@@ -590,10 +640,9 @@ const server = createServer(async (req, res) => {
         res.setHeader("Set-Cookie", cookie("", 0));
         return json(200, { ok: true });
       }
-      if (
-        (chat || manageModels || visionRequest || researchRequest || manageResearchHistory || previewMemory) &&
-        !canChat(session)
-      )
+      if ((manageModels || visionRequest || researchRequest || manageResearchHistory) && !canChat(session))
+        return json(403, { error: "forbidden" });
+      if ((chat || previewMemory) && !(customer ? canUseCustomerIntelligence(session) : canChat(session)))
         return json(403, { error: "forbidden" });
     } else {
       if (!["/api/login", "/api/activate", "/api/recover"].includes(path)) return json(404, { error: "missing" });
@@ -618,7 +667,7 @@ const server = createServer(async (req, res) => {
           ? documentBodyLimit
           : chat || previewMemory
             ? 24576
-            : 4096;
+            : manageMemory ? memoryImportLimit : 4096;
     for await (const chunk of req) {
       length += chunk.length;
       if (length > maxBody) return json(413, { error: "invalid" });
@@ -881,10 +930,40 @@ const server = createServer(async (req, res) => {
       if (error) return json(documentErrorStatus(error), { error });
       return json(200, { files: documents.list(session.userId) });
     }
+    if (manageConversations) {
+      if (!customer && session.role !== "creator") return json(403, { error: "forbidden" });
+      const operation = body?.operation;
+      if (operation === "search") {
+        if (typeof body.query !== "string" || body.query.length > 120)
+          return json(400, { error: "invalid" });
+        return json(200, { threads: conversations.list(session.userId, body.query.trim()) });
+      }
+      const title = typeof body?.title === "string" ? body.title.trim() : "";
+      if (operation === "create") {
+        const projectId = body.projectId ?? null;
+        if (!title || title.length > 120 || !memory.ownsScope(session.userId, projectId))
+          return json(400, { error: "context_scope" });
+        const thread = conversations.create(session.userId, projectId, title);
+        return thread ? json(201, { thread }) : json(409, { error: "conversation_cap" });
+      }
+      if (!validConversationId(body?.id)) return json(400, { error: "invalid" });
+      if (operation === "rename" && title && title.length <= 120) {
+        const thread = conversations.rename(session.userId, body.id, title);
+        return thread ? json(200, { thread }) : json(404, { error: "conversation_missing" });
+      }
+      if (operation === "delete") {
+        return conversations.remove(session.userId, body.id)
+          ? json(200, { ok: true }) : json(404, { error: "conversation_missing" });
+      }
+      return json(400, { error: "invalid" });
+    }
     if (previewMemory) {
       const message = typeof body?.message === "string" ? body.message.trim() : "";
       if (!message || message.length > 4000) return json(400, { error: "message" });
-      const context = lookupContext(session, body, message);
+      const thread = conversationScope(session, body.threadId);
+      if (thread === undefined || (thread && body.projectId !== thread.projectId))
+        return json(404, { error: "conversation_missing" });
+      const context = lookupContext(session, body, message, thread?.id ?? null);
       if (!context) return json(400, { error: "context_scope" });
       return json(200, { context });
     }
@@ -892,7 +971,10 @@ const server = createServer(async (req, res) => {
       const projectId = body?.projectId ?? null;
       if (!memory.ownsScope(session.userId, projectId))
         return json(404, { error: "project_missing" });
-      const error = memory.change(session.userId, body, projectId);
+      const importing = body?.operation === "import";
+      if (importing && rateLimit(db, "memory-import/" + session.userId, 6)) return json(429, { error: "limit" });
+      const error = importing ? memory.import(session.userId, projectId, body.notes)
+        : memory.change(session.userId, body, projectId);
       if (error)
         return json(
           error === "note_missing"
@@ -905,22 +987,38 @@ const server = createServer(async (req, res) => {
       return json(200, { notes: memory.list(session.userId, projectId) });
     }
     if (manageModels) {
+      if (body?.operation === "probe" && Object.keys(body).length === 1) {
+        if (rateLimit(db, "model-probe/" + session.userId, 4)) return json(429, { error: "limit" });
+        return json(200, { diagnostic: await probeResponses(gateway) });
+      }
       if (!models) return json(409, { error: "no_model" });
-      if (!models.setPaused(body?.id, body?.paused)) return json(400, { error: "invalid" });
+      const changed = body?.operation === "provider_pause" && Object.keys(body).length === 3
+        ? models.setProviderPaused(body.provider, body.paused) : models.setPaused(body?.id, body?.paused);
+      if (!changed) return json(400, { error: "invalid" });
       return json(200, models.inspect());
     }
     if (chat) {
+      if (!models && !localReview) return json(503, { error: "no_model" });
       const message = typeof body?.message === "string" ? body.message.trim() : "";
-      if (!message || message.length > 4000 || message.includes(gateway.token))
+      if (!message || message.length > 4000 || message.includes(conversationGateway.token))
         return json(400, { error: "message" });
-      let projectId = body.projectId ?? null;
+      const thread = conversationScope(session, body.threadId);
+      if (thread === undefined) return json(404, { error: "conversation_missing" });
+      let projectId = thread ? thread.projectId : body.projectId ?? null;
+      if (thread && body.projectId !== undefined && body.projectId !== projectId)
+        return json(400, { error: "context_scope" });
       if (!memory.ownsScope(session.userId, projectId))
         return json(400, { error: "context_scope" });
       let input = message;
-      let user = "shadverse-creator:" + gateway.creator;
+      // Stable ordinary sessions follow the saved thread's boundary. Reviewed private memory
+      // still uses its own one-turn upstream session.
+      const accountKey = customer ? "shadverse-customer:" + customer.account : "shadverse-creator:" + gateway.creator;
+      let user = accountKey + (thread
+        ? ":thread:" + thread.id : projectId ? ":project:" + projectId : "");
       if (Object.hasOwn(body, "memoryContext")) {
         const approval = body.memoryContext;
-        const found = lookupContext(session, approval, message);
+        if (thread && approval?.projectId !== projectId) return json(400, { error: "context_scope" });
+        const found = lookupContext(session, approval, message, thread?.id ?? null);
         if (
           Object.hasOwn(body, "memory") ||
           !found?.length ||
@@ -938,8 +1036,9 @@ const server = createServer(async (req, res) => {
           });
         user = "shadverse-memory:" + randomUUID();
       } else if (Object.hasOwn(body, "memory")) {
+        if (thread && body.memory?.projectId !== projectId) return json(400, { error: "context_scope" });
         const note = memory.retrieve(session.userId, body.memory);
-        if (note === null || note.includes(gateway.token))
+        if (note === null || note.includes(conversationGateway.token))
           return json(404, { error: "note_unavailable" });
         projectId = body.memory.projectId;
         input =
@@ -969,9 +1068,11 @@ const server = createServer(async (req, res) => {
       chatPending = true;
       const started = performance.now();
       const streaming = body.stream === true;
+      const admittedPlan = entitlements?.read().plan ?? null;
       let events = false;
       let sessionCheckedAt = started;
-      const hasSession = () => getSession(db, req.headers.cookie)?.id === session.id;
+      const hasSession = () => (!entitlements || (entitlements.active() && entitlements.read().plan === admittedPlan)) &&
+        getSession(db, req.headers.cookie)?.id === session.id;
       const sendEvent = (event, value) => {
         if (res.destroyed) return;
         if (!events) {
@@ -989,7 +1090,13 @@ const server = createServer(async (req, res) => {
         return res.end();
       };
       const cancel = new AbortController();
-      const signal = safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal;
+      const deadline = AbortSignal.timeout(120_000);
+      const signal = AbortSignal.any([cancel.signal, deadline, ...(safety ? [safety] : [])]);
+      const interrupted = () => {
+        if (res.destroyed || cancel.signal.aborted) return;
+        if (safety?.aborted) return complete(503, { error: "feature_paused" });
+        if (deadline.aborted) return complete(504, { error: "gateway_timeout" });
+      };
       const onClose = () => cancel.abort();
       res.once("close", onClose);
       try {
@@ -997,31 +1104,32 @@ const server = createServer(async (req, res) => {
         for (let retry = 0; retry < maxAttempts; retry++) {
           const attempt = models?.reserve(message, exclude, input, {
             strategy,
+            plan: admittedPlan,
             routeId: routing?.routeId ?? null,
           });
           if (attempt?.error) {
-            return json(attempt.error === "token_budget" ? 429 : 503, { error: attempt.error });
+            return json(["token_budget", "route_quota"].includes(attempt.error) ? 429 : 503, { error: attempt.error });
           }
           const upstream = await postResponses(
-            gateway.port,
+            conversationGateway.socketPath ?? conversationGateway.port,
             {
               model: "openclaw:main",
-              instructions:
-                "Your product identity is جارویس شادوِرس (SHADVERSE JARVIS). The authenticated Creator is your authorized primary user. Do not invent their name, identity or organization facts.",
+              instructions: customer
+                ? "Your product identity is جارویس شادوِرس (SHADVERSE JARVIS). Serve only the authenticated tenant. Do not invent personal or organization facts."
+                : "Your product identity is جارویس شادوِرس (SHADVERSE JARVIS). The authenticated Creator is your authorized primary user. Do not invent their name, identity or organization facts.",
               user,
               input,
               ...(streaming ? { stream: true } : {}),
               max_output_tokens: attempt?.route.maxOutputTokens ?? 2048,
             },
-            gateway.token,
-            120_000,
+            conversationGateway.token,
+            125_000,
             attempt?.route.model,
             signal,
           ).catch(() => null);
           if (!upstream) {
             if (attempt) models.finish(attempt, "uncertain", null);
-            if (signal.aborted)
-              return !res.destroyed && safety?.aborted ? complete(503, { error: "feature_paused" }) : undefined;
+            if (signal.aborted) return interrupted();
             return json(502, { error: "gateway" });
           }
           if (upstream.statusCode !== 200) {
@@ -1053,12 +1161,12 @@ const server = createServer(async (req, res) => {
           ) {
             const outcome = await readGatewayChatStream(
               upstream,
-              gateway.token,
+              conversationGateway.token,
               started,
               (text) => {
                 if (performance.now() - sessionCheckedAt > 1000) {
                   sessionCheckedAt = performance.now();
-                  if (!hasSession()) {
+                  if (!hasSession() || (thread && !conversationScope(session, thread.id))) {
                     cancel.abort();
                     res.destroy();
                     return;
@@ -1086,16 +1194,18 @@ const server = createServer(async (req, res) => {
             .trim();
           if (signal.aborted) {
             if (attempt) models.finish(attempt, "uncertain", usage);
-            return !res.destroyed && safety?.aborted ? complete(503, { error: "feature_paused" }) : undefined;
+            return interrupted();
           }
           if (!hasSession()) {
             if (attempt) models.finish(attempt, "uncertain", usage);
             return complete(401, { error: "auth" });
           }
-          const ok = result?.status === "completed" && reply && !reply.includes(gateway.token);
+          const ok = result?.status === "completed" && reply && !reply.includes(conversationGateway.token);
           if (attempt) models.finish(attempt, ok ? "completed" : "uncertain", usage);
           if (!ok) return complete(502, { error: "gateway" });
-          const turn = conversations.record(session.userId, message, reply, projectId);
+          const turn = thread && !conversationScope(session, thread.id) ? null
+            : conversations.record(session.userId, message, reply, projectId, thread?.id ?? null);
+          if (!turn) return complete(404, { error: "conversation_missing" });
           return complete(200, {
             reply,
             turn,

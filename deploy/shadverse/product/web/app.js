@@ -47,6 +47,7 @@ let tab = "history",
   skillInventory = null,
   skillReviews = null,
   modelRegistry = null,
+  providerDiagnostic = null,
   studioState = null,
   connectorState = null,
   connectorBusy = false,
@@ -61,6 +62,9 @@ const canPreview = standalone || ["localhost", "127.0.0.1"].includes(location.ho
 let modelChoices = null, routingChoice = null;
 let textRun = null, partialReply = "", textLatency = null;
 let voiceTiming = null, voiceStopAt = null;
+const threadDrafts = new Map();
+let conversationThreads = null, currentThread = null, conversationQuery = "",
+  catalogBusy = false, threadFeedback = "", retryMessage = null;
 let turns = [],
   historyBefore = null,
   historyLoading = false,
@@ -163,6 +167,11 @@ function clearWorkspace() {
   documentPreview = null;
   savedDrafts = [];
   resources = [];
+  threadDrafts.clear();
+  conversationThreads = currentThread = null;
+  conversationQuery = threadFeedback = "";
+  catalogBusy = false;
+  retryMessage = null;
   turns = [];
   historyBefore = null;
   historyLoading = historyLoaded = false;
@@ -238,8 +247,10 @@ const vision = createVisionUI({
 });
 const notice = () => `<p class="notice" role="status">${safe(feedback)}</p>`;
 const previewLabel = () => t("پیش‌نمایش", "Preview");
-const offline = () =>
-  t("گفت‌وگو برای این نشست در دسترس نیست.", "Chat is unavailable for this session.");
+const offline = () => ({
+  paused: t("نگهبان استنتاج را متوقف کرده است.", "Guardian paused inference."),
+  closed: t("مسیر مصوب مدل برای گفتگو در دسترس نیست.", "No approved model route is available for chat."),
+})[session?.chatConnection] ?? t("گفت‌وگو برای این نشست در دسترس نیست.", "Chat is unavailable for this session.");
 const attribution = () =>
   `<a href="./OpenClaw-LICENSE.txt" target="_blank" rel="noopener">OpenClaw · MIT</a>`;
 function gatePanel(contextual = false) {
@@ -334,10 +345,12 @@ const memoryKinds = () => ({
 });
 function memoryComposer() {
   const preview = rankedMemory?.message === draft.trim() &&
-    rankedMemory.scope.projectId === memoryScope() ? rankedMemory.context : null;
+    rankedMemory.scope.projectId === chatScope() && rankedMemory.scope.threadId === currentThread?.id ? rankedMemory.context : null;
   return `<div class="controls">
     ${button("memory-rank", t("یافتن حافظهٔ مرتبط", "Find relevant memory"), "outline", sending)}
-    <bdi>${t("دامنه", "Scope")} · ${safe(activeProject || t("شخصی", "Personal"))}</bdi>
+    <bdi>${t("دامنه", "Scope")} · ${safe(
+      (currentThread ? (currentThread.projectId ? projectName(currentThread.projectId) : "") : activeProject) || t("شخصی", "Personal"),
+    )}</bdi>
     <label><input id="memory-earlier" type="checkbox" ${includeEarlierQuestions ? "checked" : ""}>
       ${t("پرسش‌های قبلی هم جست‌وجو شوند", "Also search earlier questions")}</label>
     ${session?.bootstrap ? `<label><input id="memory-bootstrap" type="checkbox" ${includeBootstrap ? "checked" : ""}>
@@ -374,6 +387,39 @@ function modelControls() {
     </select></label>` : ""}
   </div>`;
 }
+function conversationCatalog() {
+  if (!(session?.customer || session?.role === "creator") || review) return "";
+  const list = conversationThreads;
+  const selected = currentThread;
+  return `<section class="surface stack" aria-labelledby="conversation-catalog-title">
+    <h2 id="conversation-catalog-title">${t("گفتگوها", "Conversations")}</h2>
+    <p aria-live="polite">${t("گفتگوی فعال", "Active conversation")} · <bdi>${safe(selected?.title ?? t("تاریخچهٔ پیشین", "Previous history"))}</bdi></p>
+    ${!list ? button("thread-load", t("نمایش گفتگوها", "Show conversations"), "outline", catalogBusy) : `
+      <form id="thread-search" class="controls">
+        <label>${t("جست‌وجوی گفتگو", "Search conversations")} <input name="query" type="search" dir="auto" maxlength="120" value="${safe(conversationQuery)}"></label>
+        <button type="submit" ${catalogBusy ? "disabled" : ""}>${t("جست‌وجو", "Search")}</button>
+      </form>
+      <form id="thread-create" class="controls">
+        <label>${t("عنوان گفتگوی تازه", "New conversation name")} <input name="title" dir="auto" maxlength="120" required></label>
+        <label>${t("پروژه", "Project")} <select name="project">
+          <option value="">${t("شخصی", "Personal")}</option>
+          ${[...projectIds].map(([name,id]) => `<option value="${safe(id)}">${safe(name)}</option>`).join("")}
+        </select></label>
+        <button type="submit" ${sending || catalogBusy ? "disabled" : ""}>${t("ایجاد گفتگو", "Create conversation")}</button>
+      </form>
+      ${button("thread-previous", t("تاریخچهٔ پیشین", "Previous history"), "outline", !selected || sending || catalogBusy)}
+      ${list.length ? `<ul>${list.map((thread) => `<li>${button("thread-open-" + thread.id,
+        `<bdi>${safe(thread.title)}${thread.projectId ? " · " + safe(projectName(thread.projectId)) : ""}</bdi>`,
+        thread.id === selected?.id ? "primary" : "outline", sending || catalogBusy)}</li>`).join("")}</ul>`
+        : `<p>${t("گفتگویی پیدا نشد.", "No conversations found.")}</p>`}
+      ${selected ? `<form id="thread-rename" class="controls">
+        <label>${t("عنوان گفتگو", "Conversation title")} <input name="title" dir="auto" maxlength="120" required value="${safe(selected.title)}"></label>
+        <button type="submit" ${sending || catalogBusy ? "disabled" : ""}>${t("تغییر نام", "Rename")}</button>
+        ${button("thread-delete", t("حذف تاریخچهٔ محلی", "Delete local history"), "outline", sending || catalogBusy)}</form>` : ""}
+    `}
+    <p role="status">${safe(threadFeedback)}</p>
+  </section>`;
+}
 function home() {
   const connected = !review && session?.chatAvailable;
   return `<div class="studio"><section class="greeting">${emblem()}<h1>${t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1><div class="starters">${Object.entries(
@@ -381,12 +427,12 @@ function home() {
   )
     .map(([key, [caption]]) => button("prompt-" + key, caption, "starter"))
     .join("")}</div></section>
- <section class="composearea" aria-label="${t("گفت‌وگو", "Conversation")}">
+ ${conversationCatalog()}<section class="composearea" aria-label="${t("گفت‌وگو", "Conversation")}">
  ${historyBefore !== null || historyError ? button("conversation-history", t("بارگیری پیام‌های پیشین", "Load earlier messages")) : ""}
  ${historyError ? `<p role="status">${safe(historyError)}</p>` : ""}
- ${turns.length ? `<ol class="thread" aria-label="${t("پیام‌های گفت‌وگو", "Conversation messages")}">${turns.map(({ message, reply }) => `<li class="turn human"><strong>${t("شما", "You")}</strong><p>${safe(message)}</p></li><li class="turn assistant"><strong>${productName()}</strong><p>${safe(reply)}</p></li>`).join("")}</ol>` : ""}
+ ${turns.length ? `<ol class="thread" aria-label="${t("پیام‌های گفت‌وگو", "Conversation messages")}">${turns.map(({ message, reply }) => `<li class="turn human"><strong>${t("شما", "You")}</strong><p dir="auto">${safe(message)}</p></li><li class="turn assistant"><strong>${productName()}</strong><p dir="auto">${safe(reply)}</p></li>`).join("")}</ol>` : ""}
  <div class="thread" ${partialReply ? "" : "hidden"} id="stream-reply"><div class="${partialReply ? "turn assistant" : "assistant"}"><p>${safe(partialReply)}</p></div></div>
- <form id="conversation" class="composer glass"><textarea id="draft" maxlength="4000" aria-label="${t("پیام", "Message")}" placeholder="${t("برای جارویس شادوِرس بنویسید…", "Write your message…")}">${safe(draft)}</textarea>
+ <form id="conversation" class="composer glass"><textarea id="draft" dir="auto" maxlength="4000" aria-label="${t("پیام", "Message")}" placeholder="${t("برای جارویس شادوِرس بنویسید…", "Write your message…")}">${safe(draft)}</textarea>
  ${connected && guideDraft ? `<div class="controls"><p><bdi>${safe(guideDraft)}</bdi></p>
  ${button("guide-use-draft", t("جایگزینی پیش‌نویس با این پرسش", "Replace draft with this question"))}</div>` : ""}
  ${connected && selectedMemory ? `<div class="controls selected-memory"><bdi>${t("یادداشت همراه این پیام به مدل تنظیم‌شده ارسال می‌شود", "Note sent to the configured model with this message")} · ${safe(selectedMemory.text)}</bdi>${button("memory-unselect", t("برداشتن یادداشت", "Remove selected note"))}</div>` : ""}
@@ -397,6 +443,8 @@ function home() {
  <div class="tools">${button("attach", icon("attach"), "iconbtn")}<input type="file" multiple id="file" hidden>${button("save-draft", icon("layers") + t("ذخیرهٔ پیش‌نویس", "Save draft"), "textbtn")}
  ${button("voice", icon("wave") + label("voice"), "voicebtn")}<button type="submit" class="primary send" ${connected && !sending ? "" : "disabled"} aria-label="${t("ارسال", "Send")}">${icon("send")}</button></div></form>
  ${textRun ? button("chat-stop", t("توقف پاسخ", "Stop response")) : ""}
+ ${connected && !sending && retryMessage === draft.trim()
+   ? button("chat-retry", t("تلاش دوباره برای همین پیام", "Retry this message")) : ""}
  ${textLatency?.firstTextMs != null ? `<p class="sub">${t("زمان تا نخستین متن", "Time to first text")} · ${textLatency.firstTextMs} ms</p>` : ""}
  <p class="status" role="status" aria-live="polite">${sending ? t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…") : safe(chatFeedback || (connected ? "" : offline()))}</p></section>
  <section class="library"><h2>${label("workspace")}</h2><div class="shortcuts glass">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, icon(glyph[k]) + "<span>" + label(k) + "</span>", "shortcut")).join("")}</div></section></div>`;
@@ -415,7 +463,7 @@ function voice() {
     <div class="voice-dock glass">
       <div class="audio-buttons">
         <div class="voice-mic">
-          ${button("mic", icon("mic") + `<span class="voice-mic-label">${(session?.chatAvailable ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control")}
+          ${button("mic", icon("mic") + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control")}
         </div>
         ${button("sample", icon("wave") + t("پخش نمونهٔ انگلیسی", "Play voice sample"), "mic-check")}
         ${button("main", icon("chat") + t("گفت‌وگوی متنی", "Text chat"), "voice-text-control")}
@@ -427,10 +475,10 @@ function voice() {
         </div>
       </div>
       <div class="voice-copy">
-        <p class="voice-note">${session?.chatAvailable
+        <p class="voice-note">${voiceConnected()
           ? t("بازشناسی و پخش گفتار به پشتیبانی فارسیِ محلی مرورگر نیاز دارند.", "Speech recognition and playback require local Persian support in your browser.")
           : t("گفت‌وگوی صوتی زنده در این نشست در دسترس نیست.", "Live voice conversation is unavailable in this session.")}</p>
-        ${session?.chatAvailable ? button("mic-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline") : ""}
+        ${voiceConnected() ? button("mic-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline") : ""}
         <p class="notice" id="audio-status" role="status">${safe(micState)}</p>
       </div>
     </div>
@@ -465,7 +513,7 @@ function syncVoice() {
     b.setAttribute("aria-pressed", String(b.dataset.action === "demo-" + demoState));
   stage.querySelector("#audio-status").textContent = micState;
   for (const [action, mode, ico, off] of [
-    ["mic", "mic", "mic", session?.chatAvailable ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")],
+    ["mic", "mic", "mic", voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")],
     ["sample", "sample", "wave", t("پخش نمونهٔ انگلیسی", "Play voice sample")],
   ]) {
     const b = stage.querySelector('[data-action="' + action + '"]');
@@ -480,6 +528,9 @@ function syncVoice() {
 const privateProjects = () => Boolean(session && !review && page === "workspace" && tab === "projects");
 const workspaceMemory = () => Boolean(session && !review && page === "workspace" && tab === "memory");
 const memoryScope = () => projectIds.get(activeProject) ?? null;
+const voiceConnected = () => Boolean(session?.chatAvailable && !session.customer);
+const chatScope = () => currentThread ? currentThread.projectId : memoryScope();
+const projectName = (id) => [...projectIds].find(([, value]) => value === id)?.[0] ?? t("پروژه", "Project");
 const memoryPath = (projectId, exportNotes = false) => {
   const params = new URLSearchParams();
   if (projectId !== null) params.set("project", projectId);
@@ -658,6 +709,8 @@ function space() {
    <label><input id="memory-eligible" type="checkbox" ${editing?.contextAllowed ? "checked" : ""}> ${t("مجاز برای جست‌وجوی حافظه", "Allow relevant retrieval")}</label>` : ""}
  ${editing ? button("memory-cancel", t("انصراف", "Cancel"), "outline") : ""}
  ${workspaceMemory() ? `<a href="/api/${safe(memoryPath(memoryScope(), true))}" class="outline">${t("خروجی حافظه", "Export memory")}</a>
+   <input type="file" id="memory-import-file" accept=".json,application/json" hidden>
+   ${button("memory-import", t("وارد کردن حافظهٔ خصوصی", "Import private memory"), "outline")}
    ${visibleNotes().length ? button("memory-csv", t("دریافت جدول CSV", "Download CSV"), "outline") : ""}` : ""}</div>` : ""}
  ${personalDocuments() ? `${privateDocuments === null ? "" : `<input type="file" id="private-document" accept=".txt,.md,.csv,${documentFormats.read.map((kind) => kind === "jpeg" ? ".jpg,.jpeg" : "." + kind).join(",").replace(/^$/u, ".txt")}" hidden>
    ${button("document-upload", icon("attach") + t("ذخیرهٔ فایل خصوصی", "Save private file"))}`}
@@ -745,6 +798,8 @@ function plans() {
       <p class="sub">${t("سقف پروژه‌ها", "Project limit")} <bdi>${current.limits.projects}</bdi> ·
       ${t("سقف یادداشت‌ها", "Note limit")} <bdi>${current.limits.notes}</bdi> ·
       ${t("سقف فضای فایل‌ها", "File storage limit")} <bdi>${current.limits.storageBytes / 1048576} MiB</bdi></p>
+      <p class="sub">${t("مدل‌های مجاز این پلن", "Models allowed by this plan")} · <bdi>${current.intelligence?.models.length ?? 0}</bdi>
+      · ${t("سقف مصرف روزانه", "Daily token limit")} <bdi>${current.intelligence?.dailyTokenLimit ?? 0}</bdi></p>
       <p class="sub">${t("خرید اشتراک در دسترس نیست.", "Subscription purchase is unavailable.")}</p>
       </div>` + guideUI.planComparison();
   }
@@ -882,14 +937,34 @@ function admin() {
     cooldown: t("وقفهٔ موقت", "Cooling down"),
     retryable: t("آمادهٔ بررسی دوباره", "Ready to retry"),
   };
+  const providers = modelRegistry?.routes ? [...new Set(modelRegistry.routes.map(({ provider }) => provider))].map((provider) => {
+    const routes = modelRegistry.routes.filter((route) => route.provider === provider && route.eligible);
+    const paused = routes.length > 0 && routes.every((route) => route.paused);
+    return `<div class="auditrow split"><bdi>${safe(provider)}</bdi>
+      <span>${routes.length ? t("مسیرهای بررسی‌شده", "Reviewed routes") : t("مسیر مصوب ندارد", "No approved routes")}</span>
+      ${routes.length ? button("provider-" + (paused ? "resume-" : "pause-") + provider,
+        paused ? t("ازسرگیری ارائه‌دهنده", "Resume provider") : t("توقف ارائه‌دهنده", "Pause provider")) : ""}</div>`;
+  }).join("") : "";
+  const diagnosticMessages = {
+    ready_for_live_review: t("درگاه احراز هویت و اعتبارسنجی شد؛ هیچ استنتاجی انجام نشد.", "Gateway authentication and validation passed. No inference ran."),
+    responses_unavailable: t("مسیر پاسخ درگاه در دسترس نیست.", "The Gateway responses route is unavailable."),
+    credential_rejected: t("درگاه اعتبار اتصال را نپذیرفت.", "Gateway authorization was rejected."),
+    gateway_unreachable_or_invalid_response: t("درگاه در دسترس نیست یا پاسخ معتبر ندارد.", "Gateway unreachable or invalid response."),
+  };
+  const diagnostics = session?.modelAdmin ? `<h2>${t("بررسی اتصال مدل", "Model connection diagnostics")}</h2>
+    ${button("model-probe", t("بررسی درگاه بدون استنتاج", "Check Gateway without inference"))}
+    ${providerDiagnostic ? `<p role="status">${diagnosticMessages[providerDiagnostic] ??
+      t("رفتار درگاه با سیاست اتصال خصوصی سازگار نبود.", "Gateway behavior failed the private connection check.")}</p>` : ""}` : "";
   const models = !modelRegistry?.routes ? "" : `<h2>${t("مدیریت مدل‌ها", "Model management")}</h2>
     <p class="sub">${t("سهمیهٔ مصرف امروز", "Token budget used today")} <bdi>${modelRegistry.usage.chargedTokens} / ${modelRegistry.dailyTokens}</bdi></p>
     <p class="sub">${t("توکن اندازه‌گیری‌شده", "Measured tokens")} <bdi>${modelRegistry.usage.measuredTokens}</bdi> ·
       ${t("تلاش بدون اندازه‌گیری", "Unmeasured attempts")} <bdi>${modelRegistry.usage.unmeasured}</bdi> ·
       ${t("سقف هزینهٔ خارجی", "External spend cap")} <bdi>${modelRegistry.dailySpendMicros}</bdi></p>
     ${modelRegistry.lastSelection ? `<p class="sub">${t("آخرین انتخاب", "Last selection")} · <bdi>${safe(modelRegistry.lastSelection.model)} · ${safe(modelRegistry.lastSelection.strategy)} · ${safe(modelRegistry.lastSelection.status)}</bdi></p>` : ""}
-    ${modelRegistry.routes.map((route) => `<div class="auditrow split"><bdi>${safe(route.model)}</bdi>
+    ${providers}${modelRegistry.routes.map((route) => `<div class="auditrow split"><bdi>${safe(route.model)}</bdi>
       <span>${route.eligible ? (route.paused ? t("متوقف", "Paused") : health[route.health]) : t("در انتظار تأیید", "Approval pending")}</span>
+      ${route.estimatedSpendMicros === 0 ? `<span>${t("هزینهٔ برآوردی مسیر: صفر", "Estimated route cost: zero")}</span>` : ""}
+      ${route.requestsRemaining !== null ? `<span>${t("سهمیهٔ محلی باقی‌مانده", "Remaining local request quota")} · <bdi>${route.requestsRemaining}</bdi></span>` : ""}
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
   return (
     title("admin") +
@@ -897,7 +972,7 @@ function admin() {
     ${guardianState && u.role === "member" ? (guardianState.suspended.includes(u.name)
       ? button("guardian-restore-" + safe(u.name), t("رفع تعلیق", "Restore"))
       : button("guardian-suspend-" + safe(u.name), t("تعلیق حساب", "Suspend account"))) : ""}</div>`).join("") : `<p class="sub">${t("فهرست حساب‌ها فقط در نشست سازنده در دسترس است.", "The account list requires a Creator session.")}</p>`}
- ${sessionAudit}${models}${adminSkills()}${guardianControls()}</div>` + adminOperations() + deviceUI.admin() + bootstrapUI.view()
+ ${sessionAudit}${diagnostics}${models}${adminSkills()}${guardianControls()}</div>` + adminOperations() + deviceUI.admin() + bootstrapUI.view()
   );
 }
 function shell() {
@@ -1008,6 +1083,11 @@ function errorText(code) {
       "فعال‌سازی انجام نشد. کد و نام کاربری را بررسی کنید.",
       "Activation failed. Check the code and username.",
     ),
+    memory_import: t("فایل حافظه معتبر نیست. خروجی JSON جارویس را انتخاب کنید.", "Invalid memory file. Use a JARVIS JSON export."),
+    route_quota: t("سقف درخواست‌های این مسیر برای امروز پر شده است.", "The route’s daily request limit has been reached."),
+    conversation_missing: t("گفتگو یا پروژهٔ آن در دسترس نیست.", "The conversation or its project is unavailable."),
+    conversation_cap: t("سقف گفتگوهای ذخیره‌شده پر است.", "The saved conversation limit has been reached."),
+    gateway_timeout: t("زمان انتظار پاسخ پایان یافت. می‌توانید دوباره تلاش کنید.", "The response timed out. You can retry."),
     gateway: t(
       "دریافت پاسخ از جارویس ممکن نشد. دوباره تلاش کنید.",
       "JARVIS could not respond. Try again.",
@@ -1082,11 +1162,15 @@ function mergeTurns(batch) {
 async function loadConversation(before = null, control) {
   if ((!session?.customer && session?.role !== "creator") || historyLoading) return;
   const requester = session;
+  const requested = currentThread;
   historyLoading = true;
   if (control) control.disabled = true;
   try {
-    const data = await api("conversation" + (before === null ? "" : "?before=" + before));
-    if (session !== requester) return;
+    const params = new URLSearchParams();
+    if (before !== null) params.set("before", before);
+    if (requested) params.set("thread", requested.id);
+    const data = await api("conversation" + (params.size ? "?" + params : ""));
+    if (session !== requester || currentThread?.id !== requested?.id) return;
     mergeTurns(data.turns);
     historyLoaded = true;
     historyBefore = data.before;
@@ -1096,8 +1180,65 @@ async function loadConversation(before = null, control) {
     if (error.message === "auth") returnToGate();
     else historyError = t("بارگیری تاریخچه ممکن نشد.", "Conversation history could not be loaded.");
   } finally {
-    if (session === requester) {
+    if (session === requester && currentThread?.id === requested?.id) {
       historyLoading = false;
+      if (page === "main") render();
+    }
+  }
+}
+function selectConversation(thread) {
+  const active = currentThread?.id ?? null;
+  const next = thread?.id ?? null;
+  if (active !== next) {
+    threadDrafts.set(active, draft);
+    draft = threadDrafts.get(next) ?? "";
+    files = [];
+  }
+  currentThread = thread;
+  turns = [];
+  historyBefore = null;
+  historyLoaded = historyLoading = false;
+  historyError = chatFeedback = "";
+  selectedMemory = rankedMemory = actionPlan = retryMessage = null;
+  includeEarlierQuestions = includeBootstrap = false;
+  textLatency = null;
+  void loadConversation();
+}
+async function updateConversationCatalog(operation, fields = {}) {
+  if (catalogBusy || !session || page !== "main") return;
+  const requester = session;
+  catalogBusy = true;
+  threadFeedback = "";
+  try {
+    if (operation === "search") conversationQuery = fields.query.trim();
+    if (["create", "rename", "delete"].includes(operation)) {
+      const result = await api("conversations", { operation, ...fields });
+      if (session !== requester || page !== "main") return;
+      if (operation === "create" || operation === "delete") {
+        conversationQuery = "";
+        selectConversation(result.thread ?? null);
+        if (operation === "delete") threadDrafts.delete(fields.id);
+      } else currentThread = result.thread;
+    }
+    const [result, workspace] = await Promise.all([
+      api("conversations", conversationQuery ? { operation: "search", query: conversationQuery } : undefined),
+      projectsLoaded ? null : api("actions"),
+    ]);
+    if (session !== requester || page !== "main") return;
+    if (workspace) {
+      projects = workspace.projects.map(({ name }) => name);
+      projectIds = new Map(workspace.projects.map(({ name, id }) => [name, id]));
+      dueReminders = workspace.dueReminders;
+      projectsLoaded = true;
+    }
+    conversationThreads = result.threads;
+  } catch (error) {
+    if (session !== requester || page !== "main") return;
+    if (error.message === "auth") returnToGate();
+    else threadFeedback = errorText(error.message);
+  } finally {
+    if (session === requester) {
+      catalogBusy = false;
       if (page === "main") render();
     }
   }
@@ -1150,7 +1291,7 @@ async function runPersianTurn(continuous = false) {
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
       const { reply, turn } = await api("chat", {
-        message, stream: true, projectId: memoryScope(), ...(routingChoice ? { routing: routingChoice } : {}),
+        message, stream: true, projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}), ...(routingChoice ? { routing: routingChoice } : {}),
       }, signal, (text) => {
         if (timing.firstTextMs === undefined && text.trim())
           timing.firstTextMs = Math.round(performance.now() - transcribed);
@@ -1193,6 +1334,15 @@ async function runPersianTurn(continuous = false) {
 app.addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
+  if (["thread-search", "thread-create", "thread-rename"].includes(form.id)) {
+    if (sending && form.id !== "thread-search") return;
+    const values = new FormData(form);
+    const op = form.id.slice("thread-".length);
+    await updateConversationCatalog(op, op === "search" ? { query: values.get("query") }
+      : op === "create" ? { title: values.get("title"), projectId: values.get("project") || null }
+        : { title: values.get("title"), id: currentThread?.id });
+    return;
+  }
   if (form.id === "conversation") {
     if (!session?.chatAvailable || sending) return;
     const message = draft.trim();
@@ -1213,11 +1363,13 @@ app.addEventListener("submit", async (event) => {
     textLatency = null;
     sending = true;
     chatFeedback = "";
+    retryMessage = null;
     render();
     try {
       const memory = selectedMemory;
-      const ranked = rankedMemory?.message === message && rankedMemory.scope.projectId === memoryScope() ? rankedMemory : null;
-      const payload = { message, projectId: memoryScope(), ...(routingChoice ? { routing: routingChoice } : {}) };
+      const ranked = rankedMemory?.message === message && rankedMemory.scope.projectId === chatScope() && rankedMemory.scope.threadId === currentThread?.id ? rankedMemory : null;
+      const payload = { message, projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}),
+        ...(routingChoice ? { routing: routingChoice } : {}) };
       if (memory) payload.memory = memory.ref;
       else if (ranked?.context.length) {
         payload.memoryContext = { ...ranked.scope,
@@ -1245,6 +1397,8 @@ app.addEventListener("submit", async (event) => {
         returnToGate();
         return;
       }
+      if (!run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota"].includes(err.message))
+        retryMessage = message;
       if (err.message === "note_unavailable") selectedMemory = null;
       if (err.message === "context_stale") rankedMemory = null;
       chatFeedback = run.signal.aborted ? t("پاسخ متوقف شد.", "Response stopped.") : errorText(err.message);
@@ -1559,7 +1713,7 @@ app.addEventListener("click", async (event) => {
     const requester = session;
     control.disabled = true;
     try {
-      const result = await api("models");
+      const result = await api(requester.customer ? "conversation/routing" : "models");
       if (session === requester) modelChoices = (result.routes ?? []).filter((route) => route.eligible && !route.paused);
     } catch (error) {
       if (session !== requester) return;
@@ -1600,7 +1754,7 @@ app.addEventListener("click", async (event) => {
       let result;
       if (operation === "preview") {
         actionPlan = null;
-        result = await api("actions", { action: "intent.preview", input: { message: prompt, projectId: memoryScope() } });
+        result = await api("actions", { action: "intent.preview", input: { message: prompt, projectId: chatScope() } });
       } else if (plan.id) {
         result = await api("actions", { action: "intent." + operation, input: { id: plan.id } });
       }
@@ -1629,11 +1783,32 @@ app.addEventListener("click", async (event) => {
     if (session === requester && page === "main") render();
     return;
   }
+  if (action === "chat-retry" && page === "main" && retryMessage === draft.trim())
+    return app.querySelector("#conversation")?.requestSubmit();
+  if (action.startsWith("thread-") && page === "main" && !sending && !catalogBusy) {
+    if (action === "thread-load") return updateConversationCatalog("load");
+    if (action === "thread-previous") {
+      selectConversation(null);
+      render();
+      return;
+    }
+    if (action === "thread-delete") {
+      if (currentThread && confirm(t("تاریخچهٔ محلی این گفتگو حذف شود؟", "Delete this conversation’s local history?")))
+        await updateConversationCatalog("delete", { id: currentThread.id });
+      return;
+    }
+    const thread = conversationThreads?.find(({ id }) => action === "thread-open-" + id);
+    if (thread) {
+      selectConversation(thread);
+      render();
+    }
+    return;
+  }
   if (action === "conversation-history") {
     await loadConversation(historyBefore, control);
     return;
   }
-  if (action === "mic-continuous" && page === "voice" && session?.chatAvailable) {
+  if (action === "mic-continuous" && page === "voice" && voiceConnected()) {
     await runPersianTurn(true);
     return;
   }
@@ -1746,12 +1921,21 @@ app.addEventListener("click", async (event) => {
     return;
   }
   const modelAction = /^model-(pause|resume)-([a-z0-9-]+)$/.exec(action);
-  if (modelAction && page === "admin" && session?.modelAdmin) {
+  const providerAction = /^provider-(pause|resume)-([a-z0-9_.-]+)$/iu.exec(action);
+  if ((modelAction || providerAction || action === "model-probe") && page === "admin" && session?.modelAdmin) {
     const requester = session;
     control.disabled = true;
     try {
-      const registry = await api("models", { id: modelAction[2], paused: modelAction[1] === "pause" });
+      const command = action === "model-probe" ? { operation: "probe" }
+        : providerAction ? { operation: "provider_pause", provider: providerAction[2], paused: providerAction[1] === "pause" }
+          : { id: modelAction[2], paused: modelAction[1] === "pause" };
+      const registry = await api("models", command);
       if (page !== "admin" || session !== requester) return;
+      if (action === "model-probe") {
+        providerDiagnostic = registry.diagnostic;
+        render();
+        return;
+      }
       modelRegistry = registry;
       const updated = await api("session");
       if (page === "admin" && session === requester) {
@@ -1859,13 +2043,15 @@ app.addEventListener("click", async (event) => {
       return;
     }
     const requester = session;
-    const scope = { projectId: memoryScope(), includeHistory: includeEarlierQuestions, includeBootstrap };
+    const scope = { projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}),
+      includeHistory: includeEarlierQuestions, includeBootstrap };
     rankedMemory = null;
     control.disabled = true;
     try {
       const { context } = await api("memory/context", { message, ...scope });
       if (session !== requester || page !== "main" || draft.trim() !== message ||
-          includeEarlierQuestions !== scope.includeHistory || includeBootstrap !== scope.includeBootstrap || memoryScope() !== scope.projectId) return;
+          includeEarlierQuestions !== scope.includeHistory || includeBootstrap !== scope.includeBootstrap ||
+          chatScope() !== scope.projectId || currentThread?.id !== scope.threadId) return;
       rankedMemory = { message, scope, context };
       chatFeedback = context.length ? "" : t("مورد مرتبطی پیدا نشد.", "No relevant memory found.");
     } catch (error) {
@@ -1889,6 +2075,7 @@ app.addEventListener("click", async (event) => {
     return;
   }
   if (workspaceMemory() && action.startsWith("memory-")) {
+    if (action === "memory-import") return app.querySelector("#memory-import-file")?.click();
     if (action === "memory-cancel") {
       editingNote = null;
       render();
@@ -1898,6 +2085,7 @@ app.addEventListener("click", async (event) => {
     const note = visibleNotes().find((item) => item.id === noteAction?.[2]);
     if (!note) return;
     if (noteAction[1] === "share" && session.chatAvailable) {
+      if (currentThread && currentThread.projectId !== memoryScope()) selectConversation(null);
       rankedMemory = null;
       selectedMemory = { text: note.text, ref: { id: note.id, updated: note.updated, projectId: memoryScope() } };
       page = "main";
@@ -2135,7 +2323,7 @@ app.addEventListener("click", async (event) => {
     micState = "";
     demoState = "idle";
     reveal = false;
-  } else if (action === "mic" && session?.chatAvailable && !review) {
+  } else if (action === "mic" && voiceConnected() && !review) {
     await runPersianTurn();
     return;
   } else if (action === "mic" || action === "sample") {
@@ -2197,7 +2385,7 @@ app.addEventListener("click", async (event) => {
     guardianState = null;
     skillInventory = null;
     skillReviews = null;
-    modelRegistry = null;
+    modelRegistry = providerDiagnostic = null;
     if (page === "plans" && session?.customer) {
       const requester = session;
       try {
@@ -2249,6 +2437,10 @@ app.addEventListener("input", (event) => {
   if (event.target.id === "guide-search") return guideUI.change(event.target.id, event.target.value);
   if (event.target.id === "draft") {
     draft = event.target.value;
+    if (draft.trim() !== retryMessage) {
+      retryMessage = null;
+      app.querySelector('[data-action="chat-retry"]')?.remove();
+    }
     if (actionPlan) {
       const old = actionPlan;
       actionPlan = null;
@@ -2272,6 +2464,33 @@ app.addEventListener("input", (event) => {
   }
 });
 app.addEventListener("change", async (event) => {
+  if (event.target.id === "memory-import-file" && workspaceMemory()) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const owner = session, project = memoryScope();
+    const control = app.querySelector('[data-action="memory-import"]');
+    if (!control || control.disabled) return;
+    control.disabled = true;
+    try {
+      if (file.size > 256 * 1024 || !file.size) throw Error("memory_import");
+      let data;
+      try { data = JSON.parse(await file.text()); } catch { throw Error("memory_import"); }
+      if (session !== owner || !workspaceMemory() || memoryScope() !== project) return;
+      if (!Array.isArray(data?.notes)) throw Error("memory_import");
+      if (!confirm(t(`تعداد ${data.notes.length} یادداشت در دامنهٔ انتخابی به‌صورت خصوصی وارد شود؟`,
+        `Import ${data.notes.length} notes into the selected scope as private notes?`))) return;
+      await changeWorkspaceMemory({ operation: "import", notes: data.notes.map(({ text, kind } = {}) => ({ text, kind })) }, control);
+    } catch {
+      if (session === owner && workspaceMemory() && memoryScope() === project) {
+        feedback = errorText("memory_import");
+        render();
+      }
+    } finally {
+      if (control.isConnected) control.disabled = false;
+      event.target.value = "";
+    }
+    return;
+  }
   if (event.target.id === "guide-filter") return guideUI.change(event.target.id, event.target.value);
   if (event.target.id === "routing-mode" && modelChoices?.length) {
     const strategy = event.target.value;

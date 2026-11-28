@@ -1,6 +1,6 @@
 # SHADVERSE JARVIS Creator model policy
 
-Managed orchestration is an opt-in for private staging. The existing Creator chat bridge runs as before when `JARVIS_MODEL_POLICY_FILE` is unset. Managed mode accepts a metadata-only JSON file by absolute path, owned by the service account with mode 0600. Provider authentication and credentials stay within the Creator’s OpenClaw runtime.
+Managed orchestration is an opt-in for private staging. The unmanaged Creator chat bridge remains available only for loopback review origins. External origins require managed admission. Managed mode accepts a metadata-only JSON file by absolute path, owned by the service account with mode 0600. Provider authentication and credentials stay within the Creator’s OpenClaw runtime.
 
 Export the catalog on the authorized OpenClaw host with `openclaw models list --agent main --json`. Put that JSON object under `catalog` in the policy. SHADVERSE reads only the discovered model key, modalities, context window and availability. Catalog discovery alone grants no route permission.
 
@@ -27,6 +27,9 @@ Add entries with the following fields after reviewing the selected model:
 | `tasks` | `chat`, `analysis`, `code` and/or `translation`. |
 | `priority` | Integer 0–1000, lower first within the same task match. |
 | `maxOutputTokens` | Integer 1–2048. Sent as the documented OpenResponses output limit. |
+| `review` | `accountScope`, `dataRetention`, `quota` and `effectiveToolPolicy` must be true on Creator and customer text routes. `expires` is the review expiry in UTC epoch milliseconds. |
+| `dailyRequests` | Optional per-route UTC-day ceiling. Ambiguous attempts consume a request. |
+| `allowedPlans` | Required for customer text. A nonempty list of `free`, `pro`, `ultra`. Creator text is independent of commercial tiers. |
 | `verification` | Boolean fields `authentication`, `eligibility`, `noCharge` and `gatewayFallbacksDisabled`. All must be true before admission. |
 
 Verify the exact provider grant and whether the account can incur usage charges before setting the verification fields. Current account eligibility cannot be inferred from a ChatGPT plan name or an installed credential. OpenClaw documents Codex authorization, eligible Sign in with ChatGPT and separately billed Platform API authentication. For Ollama, verify the approved local endpoint, model and operation on the isolated Creator host. Check agent tools, retries and model fallbacks on that same runtime before attesting to zero cost. Keep paid and unknown-cost entries held. The product rejects ongoing spend above zero. [OpenClaw authentication](../../../docs/providers/openai/authentication.md) · [OpenResponses model override](../../../docs/gateway/openresponses-http-api.md)
@@ -43,3 +46,5 @@ For live acceptance, use the [queue](../../../LIVE_ACCEPTANCE_QUEUE.md).
 Managed route metadata distinguishes text, image and multimodal input. The model inventory alone cannot verify standalone recognition or speech synthesis. Those capabilities stay unverified in the provider registry. The current product only uses its existing local Persian browser engines for speech. Vision dispatch uses a separately approved catalog and credential, as described in [Restricted vision staging](VISION_STAGING.md).
 
 The Creator composer offers FREE FIRST, BALANCED, QUALITY and manual selection. BALANCED uses measured latency for routes that passed eligibility and task checks. QUALITY uses the operator-reviewed optional `qualityRank` from 1–1000. Manual selection requests one eligible route with a single attempt. All modes enforce the zero-spend and daily reservation rules. The Creator administration view exposes the most recent audited strategy, task, model and result. Customer connection lifecycles remain pending behind the independent tenant-runtime boundary.
+
+F01 uses metadata only for route approval and local zero-cost estimates. Account terms, observed metering and live deployment admission stay with the operator. [Intelligence Core](INTELLIGENCE_CORE.md)

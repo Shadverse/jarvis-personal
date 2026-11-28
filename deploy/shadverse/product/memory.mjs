@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { normalizeMemoryText } from "./memory-context.mjs";
 
+export const memoryImportLimit = 256 * 1024;
+const kinds = ["note", "preference", "knowledge"];
 const validId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 export function openMemory(db, noteLimit = () => 100) {
@@ -74,6 +76,34 @@ export function openMemory(db, noteLimit = () => 100) {
         return null;
       return note.get(owner, ref.projectId, ref.id, ref.updated)?.text ?? null;
     },
+    import(owner, projectId, entries) {
+      if (!ownsScope(owner, projectId) || !Array.isArray(entries) || !entries.length || entries.length > 100)
+        return "memory_import";
+      const notes = entries.map((entry) => ({ text: typeof entry?.text === "string" ? entry.text.trim() : "", kind: entry?.kind ?? "note" }));
+      if (notes.some(({ text, kind }) => !text || text.length > 500 || Buffer.byteLength(text) > 2000 || !kinds.includes(kind)))
+        return "memory_import";
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const seen = new Set(list.all(owner, projectId).map(({ text }) => normalizeMemoryText(text)));
+        for (const { text, kind } of notes) {
+          const key = normalizeMemoryText(text);
+          if (seen.has(key)) {
+            db.exec("ROLLBACK");
+            return "note_duplicate";
+          }
+          if (!insert.run(randomUUID(), owner, text, Date.now(), projectId, kind, 0, owner, noteLimit()).changes) {
+            db.exec("ROLLBACK");
+            return "note_cap";
+          }
+          seen.add(key);
+        }
+        db.exec("COMMIT");
+        return null;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
     change(owner, body, projectId = null) {
       const operation = body?.operation;
       if (!["add", "edit", "delete"].includes(operation)) return "invalid";
@@ -83,7 +113,7 @@ export function openMemory(db, noteLimit = () => 100) {
         return remove.run(owner, projectId, body.id).changes ? null : "note_missing";
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text || text.length > 500 || Buffer.byteLength(text) > 2000) return "invalid";
-      if (body.kind !== undefined && !["note", "preference", "knowledge"].includes(body.kind))
+      if (body.kind !== undefined && !kinds.includes(body.kind))
         return "invalid";
       if (body.contextAllowed !== undefined && typeof body.contextAllowed !== "boolean")
         return "invalid";

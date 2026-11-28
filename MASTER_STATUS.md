@@ -2,7 +2,7 @@
 
 **Branch** `feature/shadverse-product-recovery`
 **Reference baseline** `c23824d5821ddb4a260c6e13c882cc25fe5bc628`
-**Active milestone** Functional recovery of the GC-01 private staging baseline
+**Active milestone** F01 Intelligence Core
 
 **Creator-approved GC-01 baseline** `99a72103edeab745aa3440aa5c0535f7a098bda2`
 
@@ -411,3 +411,19 @@ The Creator reported opening the GC-01 baseline on real Windows. Functional and 
 [Functional recovery](deploy/shadverse/product/FUNCTIONAL_RECOVERY.md) · [Visual recovery backlog](VISUAL_RECOVERY_BACKLOG.md)
 
 The targeted Node and Chromium regression passed 26 of 26 tests. The suite exercised the existing Persian Gate and Guide, remembered sessions and verified recovery, registration and Guardian authorization, isolated customers, workspace reload after service restart, private research history, vision capture, voice fixtures, Studio and recording boundaries, and SQLite preparation/rollback. Vision and voice provider responses in local tests came from fixtures. No live inference, staging update or physical-device acceptance occurred in this checkpoint.
+
+## F01 Intelligence Core
+
+Development baseline `0f22bdf5ca1ce6fda27652477e57ee8ef22f1de4`. The existing private staging deployment was left untouched.
+
+| Capability | State | Evidence or gate |
+| --- | --- | --- |
+| Provider admission and controls | LOCALLY VERIFIED | Expired, missing-review, paid and unknown-cost routes fail closed. Provider/model pause, safe fallback, measured and reserved local accounting and no-inference Gateway diagnostics are covered. |
+| Conversation and memory | LOCALLY VERIFIED | Owned personal/project threads, literal search, rename, delete, preserved earlier history and isolated continuity keys. Streaming, cancellation, explicit retry, scoped approved context and private JSON import use existing product paths. |
+| Customer-owned provider architecture and tier enforcement | LOCALLY VERIFIED | Tenant-only Unix socket with an owner-scoped credential and reviewed per-route plan allowlist. Local fixture coverage confirms binding, quota and downgrade behavior. The approved runtime and provider account remain pending. |
+| Official provider permissions and real bilingual inference | BLOCKED | Requires a verified authorized runtime and exact account/model, terms, region, quota, charge, tool and fallback review. No live inference or provider enablement in F01. |
+| Development sequence | IMPLEMENTED | Readiness tracker separates local development and accepted operational evidence. F02 is the next phase after a separate instruction. No deployment approval inferred. |
+
+[Readiness tracker](PRODUCT_READINESS.md) · [F01 activation procedure](deploy/shadverse/product/INTELLIGENCE_CORE.md)
+
+The F01 targeted Node/Chromium regression passed 20 of 20 tests. The assistant and narrow-browser cases were rerun successfully after the final privacy change to search. Provider responses and protected Unix-socket routing were tested with local fixtures. The managed runtime and customer account were not live verified.

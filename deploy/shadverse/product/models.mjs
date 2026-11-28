@@ -10,7 +10,7 @@ const dayMs = 86_400_000;
 const cooldown = 60_000;
 export const routingModes = ["free-first", "balanced", "quality", "manual"];
 
-export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FILE) {
+export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FILE, { requireReview = false, requirePlans = false } = {}) {
   if (path === undefined) return null;
   if (!isAbsolute(path)) throw Error("Use an absolute owner-only model policy file.");
   const file = await open(path);
@@ -51,6 +51,9 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         qualityRank,
         maxOutputTokens,
         verification,
+        review,
+        dailyRequests,
+        allowedPlans,
       } = route;
       if (
         typeof id !== "string" ||
@@ -68,6 +71,10 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         route.tasks.some((task) => !tasks.includes(task)) ||
         !validInt(priority, 0, 1000) ||
         (qualityRank !== undefined && !validInt(qualityRank, 1, 1000)) ||
+        (allowedPlans !== undefined && (!Array.isArray(allowedPlans) || !allowedPlans.length ||
+          allowedPlans.some((plan) => !["free", "pro", "ultra"].includes(plan)))) ||
+        (dailyRequests !== undefined && !validInt(dailyRequests, 1, 100_000_000)) ||
+        (review !== undefined && (!review || !validInt(review.expires, 1, Number.MAX_SAFE_INTEGER))) ||
         !validInt(maxOutputTokens, 1, 2048)
       )
         throw Error();
@@ -88,8 +95,12 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         verification?.eligibility === true &&
         verification?.noCharge === true &&
         verification?.gatewayFallbacksDisabled === true;
+      const reviewApproved = review?.accountScope === true && review?.dataRetention === true &&
+        review?.quota === true && review?.effectiveToolPolicy === true;
       const eligible =
         verified &&
+        (!requireReview || reviewApproved) &&
+        (!requirePlans || Array.isArray(allowedPlans)) &&
         available &&
         input.includes("text") &&
         contextWindow !== null &&
@@ -117,8 +128,12 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         },
         contextWindow,
         available,
-        verified,
+        verified: verified && (!requireReview || reviewApproved),
         eligible,
+        reviewExpires: review?.expires ?? null,
+        dailyRequests: dailyRequests ?? null,
+        allowedPlans: allowedPlans ?? [],
+        estimatedSpendMicros: eligible ? 0 : null,
       };
     });
     return { dailyTokens: policy.dailyTokens, dailySpendMicros: 0, routes };
@@ -168,6 +183,9 @@ export function createModelRegistry(db, policy) {
     db.exec("ROLLBACK");
     throw error;
   }
+  const reviewed = (route, now) => route.eligible && (route.reviewExpires === null || route.reviewExpires > now);
+  const routeUsage = db.prepare(`SELECT COUNT(*) AS n FROM model_attempts
+    WHERE route=? AND model=? AND started>=? AND status<>'rejected'`);
   const publicRoute = (route, now) => {
     const paused = Boolean(db.prepare("SELECT 1 FROM model_pauses WHERE id=?").get(route.id));
     const last = db
@@ -184,7 +202,13 @@ export function createModelRegistry(db, policy) {
           : now - last.started < cooldown
             ? "cooldown"
             : "retryable";
-    return { ...route, paused, health, latencyMs: last?.latency ?? null };
+    const eligible = reviewed(route, now);
+    return {
+      ...route, eligible, estimatedSpendMicros: eligible ? route.estimatedSpendMicros : null,
+      paused, health, latencyMs: last?.latency ?? null,
+      requestsRemaining: route.dailyRequests === null ? null
+        : Math.max(0, route.dailyRequests - routeUsage.get(route.id, route.model, Math.floor(now / dayMs) * dayMs).n),
+    };
   };
   const use = (now) =>
     db
@@ -198,11 +222,19 @@ export function createModelRegistry(db, policy) {
   `)
       .get(Math.floor(now / dayMs) * dayMs);
   const pausedRoute = db.prepare("SELECT 1 FROM model_pauses WHERE id=?");
-  const eligible = (language) => policy.routes.some((route) => route.eligible &&
-    (!language || route.languages.includes(language)) && !pausedRoute.get(route.id));
+  const matchesPlan = (route, plan) => !plan || route.allowedPlans.includes(plan);
+  const eligible = (language, plan) => policy.routes.some((route) => reviewed(route, Date.now()) &&
+    matchesPlan(route, plan) && (!language || route.languages.includes(language)) && !pausedRoute.get(route.id));
   return {
-    hasTextRoute: () => eligible(),
-    hasPersianRoute: () => eligible("fa"),
+    hasTextRoute: (plan) => eligible(null, plan),
+    hasPersianRoute: (plan) => eligible("fa", plan),
+    forPlan(plan) {
+      const now = Date.now();
+      return policy.routes.filter((route) => matchesPlan(route, plan))
+        .map((route) => publicRoute(route, now))
+        .filter((route) => route.eligible && !route.paused)
+        .map(({ id, model, provider, languages, requestsRemaining }) => ({ id, model, provider, languages, requestsRemaining, eligible: true, paused: false }));
+    },
     inspect(now = Date.now()) {
       return {
         routes: policy.routes.map((route) => publicRoute(route, now)),
@@ -221,20 +253,36 @@ export function createModelRegistry(db, policy) {
     },
     setPaused(id, paused) {
       const route = policy.routes.find((item) => item.id === id);
-      if (!route || typeof paused !== "boolean" || (!paused && !route.eligible)) return false;
+      if (!route || typeof paused !== "boolean" || (!paused && !reviewed(route, Date.now()))) return false;
       if (paused) db.prepare("INSERT OR IGNORE INTO model_pauses VALUES (?)").run(id);
       else db.prepare("DELETE FROM model_pauses WHERE id=?").run(id);
       return true;
+    },
+    setProviderPaused(provider, paused) {
+      const routes = policy.routes.filter((route) => route.provider === provider);
+      if (!routes.length || typeof paused !== "boolean") return false;
+      const selected = paused ? routes : routes.filter((route) => reviewed(route, Date.now()));
+      if (!selected.length) return false;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const update = db.prepare(paused ? "INSERT OR IGNORE INTO model_pauses VALUES (?)" : "DELETE FROM model_pauses WHERE id=?");
+        for (const route of selected) update.run(route.id);
+        db.exec("COMMIT");
+        return true;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
     },
     reserve(
       message,
       exclude,
       input = message,
-      { image = false, routeId = null, strategy = "free-first" } = {},
+      { image = false, routeId = null, strategy = "free-first", plan = null } = {},
     ) {
       const now = Date.now();
       const task = taskFor(message);
-      const persian = /[\u0600-\u06ff]/u.test(input);
+      const language = /[\u0600-\u06ff]/u.test(input) ? "fa" : "en";
       db.exec("BEGIN IMMEDIATE");
       try {
         const remaining = policy.dailyTokens - use(now).chargedTokens;
@@ -243,6 +291,7 @@ export function createModelRegistry(db, policy) {
           .filter(
             (route) =>
               route.eligible &&
+              matchesPlan(route, plan) &&
               (strategy !== "quality" || route.qualityRank !== null) &&
               (!image || route.capabilities.vision) &&
               (routeId === null || route.id === routeId) &&
@@ -250,7 +299,7 @@ export function createModelRegistry(db, policy) {
               !exclude.has(route.model) &&
               route.health !== "cooldown" &&
               route.health !== "busy" &&
-              (!persian || route.languages.includes("fa")) &&
+              route.languages.includes(language) &&
               (route.tasks.includes(task) || route.tasks.includes("chat")) &&
               Buffer.byteLength(input) + route.maxOutputTokens <= route.contextWindow,
           )
@@ -267,11 +316,12 @@ export function createModelRegistry(db, policy) {
               a.id.localeCompare(b.id),
           );
         const route = candidates.find(
-          (item) => item.contextWindow + item.maxOutputTokens <= remaining,
+          (item) => item.requestsRemaining !== 0 && item.contextWindow + item.maxOutputTokens <= remaining,
         );
         if (!route) {
           db.exec("COMMIT");
-          return { error: candidates.length ? "token_budget" : "no_model" };
+          return { error: candidates.length === 0 ? "no_model"
+            : candidates.every(({ requestsRemaining }) => requestsRemaining === 0) ? "route_quota" : "token_budget" };
         }
         const id = randomUUID();
         db.prepare(`INSERT INTO model_attempts(id,route,model,started,reserved,status,strategy,task)

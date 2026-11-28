@@ -22,3 +22,9 @@ Routine engineering work continues independently.
 - The existing staging host stays under operator control. Approve deployment of the new candidate and any network perimeter change separately after secure-access acceptance. No heavy local model on the shared host.
 - Approve the exact official Creator account grant, model, quota, data handling, no-cost confirmation, effective tool permissions and no paid fallback before live inference. Vision, Research, Studio and Meeting media each require their own restricted eligibility decision.
 - Use the approved identity verification procedure for operator-assisted recovery. Automated recovery through an external channel remains unapproved.
+
+## F01 and the consolidated release
+
+- Keep the existing staging deployment unchanged. Prepare one consolidated release after evidence-based development readiness reaches 80 points and critical gates pass.
+- Choose and authorize each specific OpenClaw account/model only after the official account, terms, quota, zero marginal cost and runtime policy review. A tenant provider requires a dedicated owned runtime and a separate allowance. No paid credentials or fallbacks are approved.
+- F01 implementation does not authorize deployment or the start of F02. [Product readiness](PRODUCT_READINESS.md)

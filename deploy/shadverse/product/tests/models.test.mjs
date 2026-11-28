@@ -32,6 +32,9 @@ test("private managed routing admits only eligible routes and reserves ambiguous
     ["backup", "local/backup", ["chat"], ["fa"], "free", verification],
     ["paid", "platform/paid", ["chat"], ["fa"], "paid", verification],
     ["unverified", "local/pending", ["chat"], ["fa"], "free", {}],
+    ["unknown", "platform/unknown", ["chat"], ["fa"], "unknown", verification],
+    ["expired", "platform/expired", ["chat"], ["fa"], "free", verification],
+    ["missing-review", "platform/missing-review", ["chat"], ["fa"], "free", verification],
   ];
   await writeFile(
     policyFile,
@@ -57,6 +60,10 @@ test("private managed routing admits only eligible routes and reserves ambiguous
         qualityRank: id === "backup" ? 10 : 1,
         maxOutputTokens: 128,
         authentication: "local",
+        ...(id !== "missing-review" ? { review: {
+          accountScope: true, dataRetention: true, quota: true, effectiveToolPolicy: true,
+          expires: Date.now() + (id === "expired" ? -10000 : 86400000),
+        } } : {}),
       })),
     }),
     { mode: 0o600 },
@@ -216,6 +223,17 @@ test("private managed routing admits only eligible routes and reserves ambiguous
   const via = (routing) => post("/api/chat", { message: "سلام", routing }, creator);
   assert.equal((await via({ strategy: "manual", routeId: "paid" })).status, 503);
   assert.equal((await via({ strategy: "manual", routeId: "unverified" })).status, 503);
+  for (const routeId of ["unknown", "expired", "missing-review"])
+    assert.equal((await via({ strategy: "manual", routeId })).status, 503);
+  assert.equal((await via({ strategy: "manual", routeId: "paid" })).status, 503);
+  assert.equal(requests.length, 2);
+  const pauseProvider = { operation: "provider_pause", provider: "local", paused: true };
+  assert.equal((await post("/api/models", pauseProvider, member)).status, 403);
+  assert.equal((await post("/api/models", pauseProvider, creator)).status, 200);
+  assert.equal((await via({ strategy: "free-first" })).status, 503);
+  assert.equal((await post("/api/models", { ...pauseProvider, paused: false }, creator)).status, 200);
+  const en = await post("/api/chat", { message: "Hello", routing: { strategy: "manual", routeId: "backup" } }, creator);
+  assert.equal(en.status, 503);
   assert.equal((await via({ strategy: "quality" })).status, 200);
   assert.equal(requests.at(-1).model, "local/backup");
   const latencyDb = openStore(dir);

@@ -34,8 +34,8 @@ export async function readGatewayToken(tokenFile) {
   }
 }
 
-export function postResponses(port, payload, token, timeout, modelOverride, cancel) {
-  return postGatewayJson("/v1/responses", port, payload, token, timeout, cancel, modelOverride);
+export function postResponses(address, payload, token, timeout, modelOverride, cancel) {
+  return postGatewayJson("/v1/responses", address, payload, token, timeout, cancel, modelOverride);
 }
 
 export function postResearchTool(port, tool, args, token, signal) {
@@ -50,14 +50,13 @@ export function postResearchTool(port, tool, args, token, signal) {
   );
 }
 
-function postGatewayJson(path, port, payload, token, timeout, cancel, modelOverride) {
+function postGatewayJson(path, address, payload, token, timeout, cancel, modelOverride) {
   const body = Buffer.from(JSON.stringify(payload));
   return new Promise((resolve, reject) => {
     // A fresh direct loopback connection keeps the owner credential off environment proxies.
     const call = request(
       {
-        host: "127.0.0.1",
-        port,
+        ...(typeof address === "number" ? { host: "127.0.0.1", port: address } : { socketPath: address }),
         path,
         method: "POST",
         agent: false,
