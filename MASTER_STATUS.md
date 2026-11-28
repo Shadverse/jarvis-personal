@@ -365,3 +365,9 @@ Studio jobs pin their local adapter and verify retained artifact digests on down
 ## Audio hardening milestone 4
 
 Recovery tests preserve accepted audio and earlier generated artifacts while clearing sessions, active capture permits, outstanding Studio jobs and executable skill reviews in restored copies. The live source remains unchanged. Deleted, expired and consent-withdrawn meeting inputs are rejected, including approvals created before withdrawal. Local fixtures also verify stale sessions, canceled validation and no tenant access to Creator credentials, Bootstrap or out-of-plan media.
+
+## Audio hardening milestone 5
+
+The focused cross-module run passed all 27 tests. It covered real Chromium WebM from synthetic input, independent document reading, Studio digest and pause, OpenClaw inventory and connector fixtures, tenant and Creator scopes, consent and emergency-stop behavior, and offline recovery. The unsigned engineering snapshot remains distinct from final release, provider and physical-device approval.
+
+**Next implementation checkpoint.** Accept the isolated worker on the approved physical desktop and mobile matrix. Then select an explicitly authorized zero-cost Persian provider and implement the first scoped transcription adapter using the validated-source contract. Executable skills, creative adapters and final signing remain separately gated.

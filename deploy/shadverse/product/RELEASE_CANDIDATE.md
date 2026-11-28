@@ -32,13 +32,22 @@ Local notes, documents, task workflows, gated manual meetings, private foregroun
 | Processing and integrations | Exact-source processing review is provider-disabled. The existing local MCP probe aborts on revoked, replaced or expired authorization. | Approve an exact zero-cost route and verify licenses, permissions, data handling and cancellation before enabling transcription, executable skills, outside connectors or creative providers. |
 | Backup and rollback | Workspace uploads, generated reports and ordered audio bytes survive SQLite restore. Active takes and sessions are invalidated on the restored copy. | Run an operator drill with approved storage custody and a trusted signing key. Revise backup retention separately from live deletion. |
 
-The captured file is a private attachment. The current upload boundary enforces type selection, an initial WebM header, size and ordering. It does not decode uploaded media as part of admission. A future processing adapter must independently validate the container and codec before use. An interrupted take can contain only the server-accepted prefix. A foreground client learns about remote pause or revocation during the next upload or heartbeat.
+The captured file is a private attachment. Upload enforces type selection, an initial WebM header, size and ordering. The opt-in isolated Linux validator then checks the WebM container and decodes Opus before an audio processing contract can pass. An unconfigured validator blocks audio processing. An interrupted take can contain only the server-accepted prefix. A foreground client learns about remote pause or revocation during the next upload or heartbeat.
 
 For targeted offline regression, build the product and run:
 
 ```sh
 node deploy/shadverse/product/build.mjs
-node --test --test-concurrency=1 deploy/shadverse/product/tests/{assistant,auth,customer-runtime,devices,documents,mcp-authorization,meeting-audio,persian-voice,release,studio,workspace-integration}.test.mjs
+node --test --test-concurrency=1 deploy/shadverse/product/tests/{assistant,auth,customer-runtime,device-actions,devices,documents,mcp-authorization,meeting-adapter-contract,meeting-audio-validation,meeting-audio,persian-voice,release,studio,vision,workspace-integration}.test.mjs
 ```
 
 Final signing and distribution require a separately accepted visual milestone, approved physical-device and provider results, and an operator recovery drill. No infrastructure or domain changes are part of this engineering snapshot.
+
+
+### Remaining capability inventory
+
+- **VERIFIED LOCAL:** isolated codec validation, Chromium fixture capture, source and audience contracts, Studio reports, pinned skill review, emergency cancellation, tenant boundaries, and offline recovery.
+- **LIVE PENDING:** supported physical microphones, WebM playback and teardown on real desktop and mobile, Windows paired-device notification, proxy and storage isolation on an approved host, and operator recovery custody.
+- **PROVIDER BLOCKED:** Persian recognition and diarization, visual interpretation, private and public meeting participation, moderation, executable skills and external creative providers. No provider-dependent work can dispatch.
+- **MISSING:** reviewed executable skill runtime and authorized external transcription, diarization, and creative adapters. Billing and customer AI remain disabled.
+- **CREATOR APPROVAL PENDING:** final visual design and release signing. See [visual handoff](VISUAL_HANDOFF.md).
