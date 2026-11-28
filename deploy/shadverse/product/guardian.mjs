@@ -1,6 +1,6 @@
 import { validName } from "./auth.mjs";
 
-const features = ["inference", "device_actions", "meeting_audio"];
+const features = ["inference", "device_actions", "meeting_audio", "studio", "skill_review"];
 
 export function openGuardian(db) {
   db.exec(`

@@ -58,3 +58,33 @@ test("studio bounds attempts and does not publish canceled or invalid output", a
     db.close();
   }
 });
+
+test("Studio pause cancels a running pinned report and queued work and blocks new admission", async () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY); INSERT INTO users VALUES (1)");
+  let registered;
+  const gate = new AbortController();
+  const started = new Promise((resolve) => { registered = resolve; });
+  const source = { name: "local.txt", payload: Buffer.from("fixture content") };
+  const studio = openStudio(db, { get: () => source, list: () => [] }, {
+    write: ["pdf"],
+    run: async (_body, signal) => new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve({ error: "canceled" }), { once: true });
+      registered();
+    }),
+  }, () => gate.signal);
+  const body = { operation: "create", capability: "document.report", source: "one", format: "pdf", lang: "en" };
+  try {
+    assert.equal(studio.change(1, body).status, 202);
+    await started;
+    assert.equal(studio.change(1, body).status, 202);
+    gate.abort();
+    studio.pause();
+    await setImmediate();
+    assert.deepEqual(studio.view(1).jobs.map(({ state }) => state), ["canceled", "canceled"]);
+    assert.ok(studio.view(1).jobs.every(({ adapter, sha256 }) => adapter === "document-report@1" && !sha256));
+    assert.equal(studio.change(1, body).error, "feature_paused");
+  } finally {
+    db.close();
+  }
+});

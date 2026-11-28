@@ -36,6 +36,7 @@ let tab = "history",
   revocations = [],
   guardianState = null,
   skillInventory = null,
+  skillReviews = null,
   modelRegistry = null,
   studioState = null,
   connectorState = null,
@@ -812,7 +813,11 @@ function adminSkills() {
       ? `<p class="sub">${t("پروفایل فهرست مهارت‌ها فعال نیست.", "The skill inventory profile is unavailable.")}</p>`
       : skillInventory.skills.map((skill) => `<div class="auditrow split">
         <bdi>${safe(skill.name)}${skill.version ? " · " + safe(skill.version) : ""}</bdi>
-        <span>${states[skill.status]}</span></div>`).join("")}`;
+        <span>${states[skill.status]}</span>
+        ${skill.digest && skill.status === "eligible" ? button("skill-review-" + safe(skill.id), t("بازبینی نسخهٔ پین‌شده", "Review pinned revision")) : ""}</div>`).join("")}
+    ${(skillReviews?.reviews ?? []).map((item) => `<div class="auditrow split"><bdi>${safe(item.skill)} · ${safe(item.version)}</bdi>
+      <span>${item.revoked ? t("بازبینی لغو شد", "Review revoked") : t("بازبینی ثبت شد؛ اجرا غیرفعال است", "Review recorded; execution disabled")}</span>
+      ${item.revoked ? "" : button("skill-revoke-" + safe(item.skill), t("لغو بازبینی", "Revoke review"))}</div>`).join("")}`;
 }
 function guardianControls() {
   if (!guardianState || !session?.sessionAdmin) return "";
@@ -820,6 +825,8 @@ function guardianControls() {
     inference: t("استنتاج و بینایی", "Inference and vision"),
     device_actions: t("اقدام دستگاه", "Device actions"),
     meeting_audio: t("ضبط جلسات", "Meeting recording"),
+    studio: t("استودیو", "Studio"),
+    skill_review: t("بازبینی مهارت اجرایی", "Executable skill review"),
   };
   const actions = {
     pause: t("توقف", "Pause"), resume: t("ازسرگیری", "Resume"),
@@ -1558,6 +1565,7 @@ app.addEventListener("click", async (event) => {
       if (page !== "admin" || session !== requester) return;
       guardianState = result;
       if (updated) Object.assign(requester, updated);
+      if (target === "skill_review") skillReviews = null;
     } catch (error) {
       if (page !== "admin" || session !== requester) return;
       if (error.message === "auth") returnToGate();
@@ -1586,13 +1594,33 @@ app.addEventListener("click", async (event) => {
     render();
     return;
   }
+  if ((action.startsWith("skill-review-") || action.startsWith("skill-revoke-")) && page === "admin" && session?.skillsAdmin) {
+    const revoke = action.startsWith("skill-revoke-");
+    const id = action.slice(revoke ? "skill-revoke-".length : "skill-review-".length);
+    const skill = skillInventory?.skills?.find((entry) => entry.id === id);
+    if (!revoke && (!skill?.digest || !confirm(t("این نسخه برای بازبینی با دسترسی خواندن فضای کار ثبت شود؟", "Record review of this exact revision with owned workspace read permission?")))) return;
+    const requester = session;
+    control.disabled = true;
+    try {
+      const result = await api("skills/review", revoke ? { operation: "revoke", skill: id } : {
+        operation: "review", skill: id, version: skill.version, digest: skill.digest, permissions: ["workspace.read_owned"],
+      });
+      if (page === "admin" && session === requester) skillReviews = result;
+    } catch (error) {
+      if (page === "admin" && session === requester)
+        feedback = t("بازبینی مهارت ثبت نشد.", "Skill review could not be recorded.");
+    }
+    if (page === "admin" && session === requester) render();
+    return;
+  }
   if (action === "skills-load" && page === "admin" && session?.skillsAdmin) {
     const requester = session;
     control.disabled = true;
     try {
-      const inventory = await api("skills");
+      const [inventory, reviews] = await Promise.all([api("skills"), api("skills/review")]);
       if (session !== requester || page !== "admin") return;
       skillInventory = inventory;
+      skillReviews = reviews;
     } catch (error) {
       if (session !== requester || page !== "admin") return;
       skillInventory = null;
@@ -2039,6 +2067,7 @@ app.addEventListener("click", async (event) => {
     revocations = [];
     guardianState = null;
     skillInventory = null;
+    skillReviews = null;
     modelRegistry = null;
     if (page === "plans" && session?.customer) {
       const requester = session;

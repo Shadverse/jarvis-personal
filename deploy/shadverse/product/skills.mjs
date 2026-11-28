@@ -15,8 +15,8 @@ export async function loadSkillInventory(env = process.env, creatorPort = 18789)
   if (!call) return null;
   const agentId = readField(env.JARVIS_SKILLS_AGENT);
   if (!agentId) throw Error("Expected an approved skill inventory agent.");
-  return async () => {
-    const result = await call("skills.status", { agentId });
+  return async (signal) => {
+    const result = await call("skills.status", { agentId }, signal);
     if (!Array.isArray(result?.skills)) throw Error("Invalid skills response.");
     return result.skills.slice(0, 100).flatMap((row) => {
       const id = readField(row?.skillKey);
@@ -27,6 +27,8 @@ export async function loadSkillInventory(env = process.env, creatorPort = 18789)
         status: state(row),
         bundled: row.bundled === true,
         version: row.clawhub?.valid === true ? readField(row.clawhub.installedVersion) : null,
+        ...(row.clawhub?.valid === true && typeof row.clawhub.fileTreeSha256 === "string" &&
+          /^[0-9a-f]{64}$/u.test(row.clawhub.fileTreeSha256) ? { digest: row.clawhub.fileTreeSha256 } : {}),
       }];
     });
   };

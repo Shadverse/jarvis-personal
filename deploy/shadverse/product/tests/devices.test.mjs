@@ -65,7 +65,7 @@ if (args[2] === "skills.status") {
   console.log(JSON.stringify({
     workspaceDir: "/private/runtime",
     skills: [
-      { skillKey: "calendar", name: "calendar", eligible: true, bundled: false, clawhub: { valid: true, installedVersion: "2.0.0" }, filePath: "/private/skill", description: "private metadata" },
+      { skillKey: "calendar", name: "calendar", eligible: true, bundled: false, clawhub: { valid: true, installedVersion: "2.0.0", fileTreeSha256: "a".repeat(64) }, filePath: "/private/skill", description: "private metadata" },
       { skillKey: "documents", name: "documents", platformIncompatible: true, eligible: false, bundled: true },
       { skillKey: "imports", name: "imports", disabled: true, eligible: false },
     ],
@@ -162,14 +162,30 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
   assert.deepEqual(await (await inspect(creator)).json(), {
     available: true,
     skills: [
-      { id: "calendar", name: "calendar", status: "eligible", bundled: false, version: "2.0.0" },
+      { id: "calendar", name: "calendar", status: "eligible", bundled: false, version: "2.0.0", digest: "a".repeat(64) },
       { id: "documents", name: "documents", status: "incompatible", bundled: true, version: null },
       { id: "imports", name: "imports", status: "disabled", bundled: false, version: null },
     ],
   });
+  const skillReview = (body, headers = creator) => post("skills/review", body, headers);
+  const pin = { operation: "review", skill: "calendar", version: "2.0.0", digest: "a".repeat(64), permissions: ["workspace.read_owned"] };
+  assert.equal((await skillReview(pin, member)).status, 403);
+  assert.equal((await skillReview({ ...pin, permissions: ["shell"] })).status, 400);
+  assert.equal((await skillReview({ ...pin, version: "2.1.0" })).status, 409);
+  const approvedSkill = await (await skillReview(pin)).json();
+  assert.equal(approvedSkill.execution, "disabled");
+  assert.equal(approvedSkill.reviews[0].digest, pin.digest);
+  assert.equal((await skillReview({ ...pin, operation: "execute" })).status, 400);
+  const revokedSkill = await (await skillReview({ operation: "revoke", skill: "calendar" })).json();
+  assert.ok(revokedSkill.reviews[0].revoked);
+  assert.equal((await skillReview(pin)).status, 200);
+  assert.equal((await post("guardian", { operation: "pause", target: "skill_review" }, creator)).status, 200);
+  const paused = await fetch(origin + "/api/skills/review", { headers: creator });
+  assert.ok((await paused.json()).reviews[0].revoked);
+  assert.equal((await skillReview(pin)).status, 503);
   await writeFile(skillConfig, JSON.stringify({ gateway: { ...skillProfile.gateway, bind: "lan" } }));
   assert.equal((await inspect(creator)).status, 503);
-  assert.equal((await readFile(join(skillState, "calls"), "utf8")).trim(), "skills.status");
+  assert.equal((await readFile(join(skillState, "calls"), "utf8")).trim(), "skills.status".repeat(4));
   const mcp = (operation, headers, scope = "catalog:probe") =>
     post("integrations", { operation, connector: "mcp", scope }, headers);
   const readMcp = (result) => result.connectors.find(({ id }) => id === "mcp");

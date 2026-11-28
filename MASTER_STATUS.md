@@ -357,3 +357,7 @@ The opt-in Linux worker uses a bounded WebM parser and maintained libopus decodi
 ## Audio hardening milestone 2
 
 Audio processing requires an exact stopped take that passes the sandbox and binds its original hash and duration. The provider-neutral meeting contract verifies source citations, audience, Persian timing and anonymous speaker uncertainty. Targeted tests covered valid and invalid Chromium media, blocked providers, output constraints and existing protected meeting flows. External processing remains disabled.
+
+## Audio hardening milestone 3
+
+Studio jobs pin their local adapter and verify retained artifact digests on download. Guardian can abort active work and cancel queued work. Executable skill review validates exact eligible OpenClaw inventory pins and narrow permissions, with revocation and a Guardian stop. Local tests verified exact pins, wrong version and permission denial, revoked review, Studio pause, SHA-256 and real DOCX output. Skill execution and external media generation remain disabled.

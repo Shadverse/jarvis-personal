@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -225,7 +226,9 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     const result = await studio(creator, id);
     assert.equal(result.status, 200);
     assert.match(result.headers.get("content-disposition"), /jarvis-studio\.docx/u);
-    artifacts.docx = Buffer.from(await result.arrayBuffer()).toString("base64");
+    const generated = Buffer.from(await result.arrayBuffer());
+    assert.equal(result.headers.get("etag"), '"' + createHash("sha256").update(generated).digest("hex") + '"');
+    artifacts.docx = generated.toString("base64");
     const project = (await (await post("/api/actions", {
       action: "project.create", input: { name: "پروژهٔ آزمایشی جلسه" },
     }, creator)).json()).project.id;

@@ -41,6 +41,7 @@ import { openMeetings } from "./meetings.mjs";
 import { openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch } from "./research.mjs";
+import { openSkillApprovals } from "./skill-review.mjs";
 import { loadSkillInventory } from "./skills.mjs";
 import { openStudio } from "./studio.mjs";
 import { visionBodyLimit } from "./vision-image.mjs";
@@ -55,7 +56,7 @@ const limits = entitlements ? () => entitlements.read().limits : undefined;
 const conversations = openConversations(db);
 const documentProcessor = customer ? null : await loadDocumentProcessor();
 const documents = openDocuments(db, documentProcessor, limits);
-const studio = customer ? null : openStudio(db, documents, documentProcessor);
+const studio = customer ? null : openStudio(db, documents, documentProcessor, () => guardian.signal("studio"));
 const actions = openActions(db, limits && (() => limits().projects));
 const meetings = openMeetings(db, actions, documentProcessor);
 const meetingAudio = openMeetingAudio(db, meetings);
@@ -156,6 +157,7 @@ const skillInventory = customer ? null : await loadSkillInventory(process.env, g
   console.error("Invalid OpenClaw skills inventory profile.");
   return null;
 });
+const skillApprovals = customer ? null : openSkillApprovals(db);
 const skillsAdmin = process.env.JARVIS_SKILLS_ADMIN?.toLowerCase() ?? gateway?.creator;
 const canInspectSkills = (user) =>
   user.role === "creator" && user.name.toLowerCase() === skillsAdmin;
@@ -302,6 +304,11 @@ const server = createServer(async (req, res) => {
         }
         return json(200, result);
       }
+      if (path === "/api/skills/review") {
+        if (!canInspectSkills(session) || !skillApprovals) return json(403, { error: "forbidden" });
+        const { status, ...result } = skillApprovals.view(session.userId);
+        return json(status, result);
+      }
       if (path === "/api/skills") {
         if (!canInspectSkills(session)) return json(403, { error: "forbidden" });
         if (!skillInventory) return json(200, { available: false, skills: [] });
@@ -381,6 +388,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(200, {
           "Content-Type": reportTypes[artifact.format],
           "Content-Disposition": `attachment; filename="jarvis-studio.${artifact.format}"`,
+          ETag: `"${artifact.sha256}"`,
         });
         return res.end(artifact.result);
       }
@@ -469,6 +477,7 @@ const server = createServer(async (req, res) => {
     const executeDevice = path === "/api/device-actions";
     const manageAccounts = path === "/api/admin";
     const manageGuardian = path === "/api/guardian";
+    const reviewSkills = path === "/api/skills/review";
     const manageBootstrap = path === "/api/creator/bootstrap";
     const manageIntegrations = path === "/api/integrations";
     if (
@@ -490,6 +499,7 @@ const server = createServer(async (req, res) => {
       manageBootstrap ||
       manageAccounts ||
       manageGuardian ||
+      reviewSkills ||
       manageIntegrations ||
       path === "/api/logout"
     ) {
@@ -546,10 +556,20 @@ const server = createServer(async (req, res) => {
     } catch {
       return json(400, { error: "invalid" });
     }
+    if (reviewSkills) {
+      if (!canInspectSkills(session) || !skillApprovals) return json(403, { error: "forbidden" });
+      if (rateLimit(db, "skill-review/" + session.userId, 20)) return json(429, { error: "limit" });
+      const { status, ...result } = await skillApprovals.change(session.userId, body, skillInventory,
+        () => getSession(db, req.headers.cookie)?.id === session.id, guardian.signal("skill_review"));
+      return json(status, result);
+    }
     if (manageGuardian) {
       const { status, ...result } = guardian.change(session.userId, body);
-      if (status === 200 && body.operation === "pause" && body.target === "meeting_audio")
-        meetingAudio.interruptAll();
+      if (status === 200 && body.operation === "pause") {
+        if (body.target === "meeting_audio") meetingAudio.interruptAll();
+        if (body.target === "studio") studio?.pause();
+        if (body.target === "skill_review") skillApprovals?.revokeAll();
+      }
       return json(status, result);
     }
     if (safety?.aborted) return json(503, { error: "feature_paused" });
