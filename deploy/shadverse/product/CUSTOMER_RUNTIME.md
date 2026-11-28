@@ -20,3 +20,30 @@ Run `node manage.mjs invite` privately under the tenant's service identity and s
 Back up and restore each tenant separately with the operator's [SQLite procedure](RELEASE_CENTER.md). Uploaded product documents are SQLite BLOBs and are included. Preserve the state binding on restore and use the same customer hostname and account. Restored sessions and invitation codes are invalidated. Keep backups under the tenant's custody and disposition policy. Before approved retirement, stop the service, remove the hostname routing and revoke its sessions. Dispose of only that tenant's state and backups according to the approved retention policy. Automated account deletion and migration from existing Creator-instance member accounts are separate work.
 
 The local test runs three actual JARVIS processes and a synthetic Creator Gateway. It exercises cross-process cookies, resource IDs, role changes, denied provider routes and restored binding. The local fixture runs under one OS user. Distinct service UID and container policies, HTTPS proxy mapping, actual providers and physical devices require private-staging acceptance.
+
+## Local commercial entitlements
+
+An activated tenant starts on Free. The effective plan is checked by the server, including on direct API calls. Local limits are initial product policy and carry no price.
+
+| Local allowance | Free | Pro | Ultra |
+| --- | ---: | ---: | ---: |
+| Projects | 5 | 25 | 50 |
+| Notes across scopes | 25 | 75 | 100 |
+| Stored documents | 10 | 25 | 50 |
+| Document bytes | 1 MiB | 5 MiB | 10 MiB |
+| Scheduled project workflows | No | Yes | Yes |
+| Meeting entitlement when a meeting runtime exists | No | Yes | Yes |
+
+Run the commands below only under the operator-controlled service identity for the intended tenant. The enrollment code and account setup remain unchanged.
+
+```sh
+node manage.mjs entitlement show
+node manage.mjs entitlement set pro monthly 2027-01-01
+node manage.mjs entitlement suspend
+node manage.mjs entitlement restore
+node manage.mjs entitlement revoke
+```
+
+Supply an explicit future UTC expiration date for each monthly or annual grant. Suspension, expiry and revocation stop both authenticated access and background workflow execution. Suspension and revocation remove sessions and activation codes. Renewal after expiry also removes stale sessions. A revoked plan stays disabled. Downgrades retain existing content and block new writes that would exceed the active caps. A downgrade to Free pauses scheduled execution and prevents new schedules. Customers can still cancel schedules.
+
+The latest 200 changes are recorded in the tenant's private SQLite audit. The server exposes the current entitlement to that authenticated customer. Models, external connectors, voice, vision, paired devices, the meeting runtime and payments remain disabled. Plan assignment is offline operator work. Central Creator administration and billing adapter integration remain separate work.

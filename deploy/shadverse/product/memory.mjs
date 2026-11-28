@@ -3,7 +3,7 @@ import { normalizeMemoryText } from "./memory-context.mjs";
 
 const validId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
-export function openMemory(db) {
+export function openMemory(db, noteLimit = () => 100) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS personal_notes (
       id TEXT PRIMARY KEY,
@@ -39,7 +39,7 @@ export function openMemory(db) {
   `);
   const insert = db.prepare(`
     INSERT INTO personal_notes (id, owner, text, updated, project_id, kind, context_allowed)
-    SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM personal_notes WHERE owner=?) < 100
+    SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM personal_notes WHERE owner=?) < ?
   `);
   const update = db.prepare(`
     UPDATE personal_notes SET text=?, updated=MAX(updated+1, ?), kind=?, context_allowed=?
@@ -112,7 +112,7 @@ export function openMemory(db) {
             ? update.run(text, now, kind, consent, owner, projectId, existing.id).changes
               ? null
               : "note_missing"
-            : insert.run(randomUUID(), owner, text, now, projectId, kind, consent, owner).changes
+            : insert.run(randomUUID(), owner, text, now, projectId, kind, consent, owner, noteLimit()).changes
               ? null
               : "note_cap";
         }

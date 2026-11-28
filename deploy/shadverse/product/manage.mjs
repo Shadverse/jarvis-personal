@@ -1,13 +1,14 @@
 import { openStore, addUser, invite } from "./auth.mjs";
 import { checkGateway, loadGateway, probeResponses } from "./gateway.mjs";
 import { loadVisionAdmission } from "./vision.mjs";
+import { openEntitlements } from "./entitlements.mjs";
 import { customerRuntime } from "./customer-runtime.mjs";
 process.umask(0o077);
 
 const [action, name] = process.argv.slice(2);
 const customer = customerRuntime();
-if (customer && !["invite", "revoke"].includes(action))
-  throw Error("Customer mode permits only member invitation and session revocation.");
+if (customer && !["invite", "revoke", "entitlement"].includes(action))
+  throw Error("Customer mode permits member invitation, session revocation and entitlement management.");
 if (action === "check-vision-gateway") {
   const result = await checkVisionGateway();
   console.log(JSON.stringify(result));
@@ -43,8 +44,15 @@ async function checkVisionGateway() {
 async function manageAccounts() {
   const db = openStore(process.env.JARVIS_STATE, customer);
   try {
-    if (action === "invite") console.log(invite(db));
-    else if (action === "revoke")
+    const entitlements = customer ? openEntitlements(db) : null;
+    if (action === "entitlement" && entitlements) {
+      const args = process.argv.slice(4);
+      if (name === "show" && args.length === 0) console.log(JSON.stringify(entitlements.read()));
+      else console.log(JSON.stringify(entitlements.override(name, args)));
+    } else if (action === "invite") {
+      if (entitlements && !entitlements.active()) throw Error("Customer entitlement is inactive.");
+      console.log(invite(db));
+    } else if (action === "revoke")
       db.prepare("DELETE FROM sessions WHERE user=(SELECT id FROM users WHERE name=?)").run(name);
     else if (action === "creator") {
       if (process.stdin.isTTY)

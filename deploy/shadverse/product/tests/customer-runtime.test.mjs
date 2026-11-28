@@ -124,6 +124,12 @@ test("two customer processes and the Creator own separate data and execution bou
   const alice = await customer("alice");
   const bob = await customer("bobby");
   const a = await login(alice.api, "alice");
+  const future = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+  function override(tenant, ...args) {
+    return JSON.parse(execFileSync(process.execPath, ["manage.mjs", "entitlement", ...args], {
+      cwd, env: tenant.env,
+    }));
+  }
   const b = await login(bob.api, "bobby");
   const c = await login(creator, "creator");
 
@@ -149,6 +155,10 @@ test("two customer processes and the Creator own separate data and execution bou
   assert.equal((await bob.api("documents?id=" + file.id, undefined, b)).status, 404);
   assert.equal((await alice.api("documents?id=" + file.id, undefined, a)).data.toString(), "abc");
   const schedule = { operation: "schedule", projectId: project.id, due: Date.now() + 60_000, cadence: "once" };
+  assert.equal((await alice.api("workflows", schedule, a)).data.error, "plan_required");
+  assert.equal((await bob.api("entitlement", undefined, b)).data.plan, "free");
+  assert.equal(override(alice, "set", "pro", "monthly", future).term, "monthly");
+  assert.equal(override(bob, "set", "ultra", "annual", future).term, "annual");
   const job = (await alice.api("workflows", schedule, a)).data.workflows[0];
   assert.equal((await bob.api("workflows", schedule, b)).status, 404);
   assert.equal((await bob.api("workflows", { operation: "cancel", id: job.id }, b)).status, 404);
@@ -161,6 +171,38 @@ test("two customer processes and the Creator own separate data and execution bou
   store.close();
   assert.equal((await alice.api("conversation", undefined, a)).data.turns[0].reply, "پاسخ جدا");
   assert.deepEqual((await bob.api("conversation", undefined, b)).data.turns, []);
+  assert.deepEqual((await creator("conversation", undefined, c)).data.turns.map(({ reply }) => reply), ["پاسخ آزمایشی"]);
+
+  assert.equal((await bob.api("entitlement", { plan: "free" }, b)).status, 404);
+  for (let index = 0; index < 5; index++) {
+    const result = await alice.api("actions", { ...create, input: { name: "Project " + index } }, a);
+    assert.equal(result.status, 200);
+  }
+  assert.equal(override(alice, "set", "free", "monthly", future).plan, "free");
+  assert.equal((await alice.api("actions", { ...create, input: { name: "Over quota" } }, a)).data.error, "project_cap");
+  assert.equal((await alice.api("actions", undefined, a)).data.projects.length, 6);
+  const fullFile = { operation: "add", name: "too-much.txt", content: Buffer.alloc(1048576, 97).toString("base64") };
+  assert.equal((await alice.api("documents", fullFile, a)).data.error, "file_cap");
+  assert.equal((await alice.api("workflows", schedule, a)).data.error, "plan_required");
+  for (let index = 0; index < 24; index++)
+    assert.equal((await alice.api("memory", { operation: "add", text: "Note " + index }, a)).status, 200);
+  assert.equal((await alice.api("memory", { operation: "add", text: "Over quota" }, a)).data.error, "note_cap");
+  assert.equal(override(bob, "suspend").status, "suspended");
+  assert.equal((await bob.api("session", undefined, b)).status, 401);
+  assert.equal((await bob.api("login", { name: "bobby", password })).status, 401);
+  assert.equal(override(bob, "restore").status, "active");
+  assert.equal((await bob.api("session", undefined, b)).status, 401);
+  const renewed = await login(bob.api, "bobby");
+  const bobStore = new DatabaseSync(join(bob.dir, "gate.sqlite"));
+  bobStore.exec("UPDATE customer_entitlement SET expires=1");
+  assert.equal((await bob.api("session", undefined, renewed)).status, 401);
+  assert.equal(override(bob, "set", "ultra", "annual", future).status, "active");
+  assert.equal((await bob.api("session", undefined, renewed)).status, 401);
+  const reissued = await login(bob.api, "bobby");
+  assert.equal(override(bob, "revoke").status, "revoked");
+  assert.equal((await bob.api("session", undefined, reissued)).status, 401);
+  assert.equal(bobStore.prepare("SELECT count(*) AS count FROM customer_entitlement_audit").get().count, 5);
+  bobStore.close();
 
   assert.throws(() => openStore(alice.dir, null), /different runtime/);
   assert.throws(() => openStore(alice.dir, { origin: bob.env.JARVIS_ORIGIN, account: "bobby" }), /different runtime/);

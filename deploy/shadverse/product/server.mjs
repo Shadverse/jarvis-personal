@@ -25,6 +25,7 @@ import { loadDeviceInventory, openDeviceGrants } from "./devices.mjs";
 import { analyzeDocument, documentKind, plainFormats, readDocument } from "./document-analysis.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
+import { openEntitlements } from "./entitlements.mjs";
 import { loadGateway, postResponses, readGatewayJson } from "./gateway.mjs";
 import { openIntegrations } from "./integrations.mjs";
 import { rankContext } from "./memory-context.mjs";
@@ -37,13 +38,15 @@ import { openWorkflows } from "./workflows.mjs";
 process.umask(0o077);
 const customer = customerRuntime();
 const db = openStore(process.env.JARVIS_STATE, customer);
+const entitlements = customer ? openEntitlements(db) : null;
+const limits = entitlements ? () => entitlements.read().limits : undefined;
 const conversations = openConversations(db);
 const documentProcessor = customer ? null : await loadDocumentProcessor();
-const documents = openDocuments(db, documentProcessor);
-const actions = openActions(db);
+const documents = openDocuments(db, documentProcessor, limits);
+const actions = openActions(db, limits && (() => limits().projects));
 const workflows = openWorkflows(db);
 const actionIntents = openActionIntents(actions);
-const memory = openMemory(db);
+const memory = openMemory(db, limits && (() => limits().notes));
 const integrations = openIntegrations(db);
 const port = Number(process.env.PORT || 3000);
 const origin = new URL(process.env.JARVIS_ORIGIN || `http://localhost:${port}`);
@@ -83,14 +86,14 @@ const models = modelPolicy && createModelRegistry(db, modelPolicy);
 const customerRoutes = new Set([
   "/api/activate", "/api/login", "/api/logout", "/api/session", "/api/conversation",
   "/api/actions", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
-  "/api/devices",
+  "/api/devices", "/api/entitlement",
 ]);
 const canChat = (user) =>
   Boolean(gateway && user.role === "creator" && user.name.toLowerCase() === gateway.creator);
 const sessionInfo = (user) => ({
   name: user.name,
   role: user.role,
-  ...(customer ? { customer: true } : {}),
+  ...(customer ? { customer: true, entitlement: entitlements.read() } : {}),
   csrf: user.csrf,
   chatAvailable: canChat(user),
   vision: canChat(user) ? (vision?.limits ?? null) : null,
@@ -153,7 +156,7 @@ function lookupContext(session, options, message) {
 }
 function runLocalWorkflows() {
   try {
-    workflows.tick();
+    if (!entitlements || entitlements.allowsWorkflows()) workflows.tick();
   } catch {
     console.error("Local workflow cycle failed; scheduled work will remain eligible for retry.");
   }
@@ -202,11 +205,12 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": types[extname(target)] });
       return res.end(content);
     }
-    const session = getSession(db, req.headers.cookie);
+    const session = !entitlements || entitlements.active() ? getSession(db, req.headers.cookie) : null;
     if (customer && (!customerRoutes.has(path) || (path === "/api/devices" && req.method !== "GET")))
       return json(session ? 403 : 401, { error: session ? "forbidden" : "auth" });
     if (req.method === "GET") {
       if (!session) return json(401, { error: "auth" });
+      if (path === "/api/entitlement" && entitlements) return json(200, entitlements.read());
       if (path === "/api/session") return json(200, sessionInfo(session));
       if (path === "/api/conversation") {
         if (!customer && session.role !== "creator") return json(403, { error: "forbidden" });
@@ -484,6 +488,8 @@ const server = createServer(async (req, res) => {
       return json(status, result);
     }
     if (manageWorkflows) {
+      if (entitlements && body?.operation === "schedule" && !entitlements.allowsWorkflows())
+        return json(403, { error: "plan_required" });
       const result = workflows.change(session.userId, body);
       if (!result.error) return json(200, result);
       if (["project_missing", "workflow_missing", "task_missing"].includes(result.error))
@@ -752,6 +758,8 @@ const server = createServer(async (req, res) => {
         chatPending = false;
       }
     }
+    if (entitlements && !entitlements.active())
+      return json(401, { error: "account_unavailable" });
     if (!validName(body?.name) || !validPassword(body.password))
       return json(400, { error: "invalid" });
     if (customer && body.name.toLowerCase() !== customer.account)
@@ -773,6 +781,11 @@ const server = createServer(async (req, res) => {
       }
       const user = await login(db, body.name, body.password);
       if (!user) return json(401, { error: "credentials" });
+      if (entitlements && !entitlements.active()) {
+        const created = getSession(db, "__Host-jarvis=" + user.id);
+        if (created) db.prepare("DELETE FROM sessions WHERE id=?").run(created.id);
+        return json(401, { error: "account_unavailable" });
+      }
       if (session) db.prepare("DELETE FROM sessions WHERE id=?").run(session.id);
       res.setHeader("Set-Cookie", cookie(user.id, sessionAge));
       return json(200, sessionInfo(user));

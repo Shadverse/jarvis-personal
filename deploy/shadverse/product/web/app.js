@@ -607,6 +607,20 @@ function monitor() {
   );
 }
 function plans() {
+  const current = session?.entitlement;
+  if (current) {
+    const labels = { free: "Free", pro: "Pro", ultra: "Ultra" };
+    const term = current.term === "monthly" ? t("ماهانه", "Monthly") : current.term === "annual" ? t("سالانه", "Annual") : t("بدون دوره", "No term");
+    const expiry = current.expires ? new Date(current.expires).toLocaleDateString(lang, { timeZone: "UTC" }) : "—";
+    return title("plans") + `<div class="surface stack">
+      <h2><bdi>${labels[current.plan]}</bdi></h2>
+      <p class="sub">${term} · ${t("پایان دوره", "Expiration")} <bdi>${safe(expiry)}</bdi></p>
+      <p class="sub">${t("سقف پروژه‌ها", "Project limit")} <bdi>${current.limits.projects}</bdi> ·
+      ${t("سقف یادداشت‌ها", "Note limit")} <bdi>${current.limits.notes}</bdi> ·
+      ${t("سقف فضای فایل‌ها", "File storage limit")} <bdi>${current.limits.storageBytes / 1048576} MiB</bdi></p>
+      <p class="sub">${t("خرید اشتراک در دسترس نیست.", "Subscription purchase is unavailable.")}</p>
+      </div>`;
+  }
   return (
     title("plans") +
     `<div class="stack"><div class="controls"><div class="seg">${button("month", t("ماهانه", "Monthly"), period === "month" ? "on" : "")}${button("year", t("سالانه", "Annual"), period === "year" ? "on" : "")}</div><span class="pill">${t("طرح پیشنهادی", "Planned offering")}</span></div><div class="plans">${["Free", "Pro", "Ultra"].map((x) => `<div class="surface"><h2 class="en">${x}</h2><p class="sub">${period === "month" ? t("دورهٔ ماهانه", "Monthly term") : t("دورهٔ سالانه", "Annual term")}</p></div>`).join("")}</div>
@@ -712,6 +726,8 @@ async function api(path, body, signal, onDelta) {
 }
 function errorText(code) {
   const errors = {
+    account_unavailable: t("حساب در حال حاضر فعال نیست.", "This account is currently inactive."),
+    plan_required: t("این قابلیت در طرح فعلی در دسترس نیست.", "Your current plan does not include this feature."),
     routing_invalid: t("مسیر مدل نامعتبر است.", "Invalid model route."),
     credentials: t("نام کاربری یا رمز عبور درست نیست.", "Incorrect username or password."),
     invalid: t(
@@ -1680,6 +1696,17 @@ app.addEventListener("click", async (event) => {
     users = null;
     revocations = [];
     modelRegistry = null;
+    if (page === "plans" && session?.customer) {
+      const requester = session;
+      try {
+        const current = await api("entitlement");
+        if (session === requester) requester.entitlement = current;
+      } catch (error) {
+        if (session !== requester) return;
+        if (error.message === "auth") returnToGate();
+        else feedback = errorText(error.message);
+      }
+    }
     if (page === "admin" && !review) {
       try {
         const requester = session;

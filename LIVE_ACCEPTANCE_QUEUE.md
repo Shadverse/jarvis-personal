@@ -34,7 +34,7 @@ Keep account identifiers, credentials, prompts containing private data, and raw 
 | L · Release and recovery drill | PENDING OPERATOR ACCEPTANCE | Independently managed release key, reviewed bundle and isolated authorized staging | Verify the signed candidate offline, restore SQLite plus separately protected upload data to a fresh location, check session invalidation and exercise migration and rollback. [Procedure](deploy/shadverse/product/RELEASE_CENTER.md) |
 | J · Member session administration | PENDING STAGING | Configured Creator plus two synthetic members on private HTTPS | Revoke one member’s active sessions and confirm subsequent requests fail, the other account stays signed in, and the private audit records the event. |
 | A–Z 01 · Customer runtime | LIVE PENDING | Approved private staging, distinct service UIDs, tenant hostnames and isolated proxy socket access | Verify cookie, filesystem, socket and outbound network separation with two synthetic tenants and a Creator; verify per-tenant snapshot custody and restore. |
-| A–Z 02 · Commercial entitlements and billing | PENDING IMPLEMENTATION | Live tenant acceptance and explicit authorization for any financial transaction | Verify entitlement and spending boundaries and sandbox billing before real billing. |
+| A–Z 02 · Commercial entitlements and billing | LIVE PENDING / BILLING MISSING | Two provisioned tenants, approved private staging and separately authorized billing sandbox | Verify local renewal, quota and isolation under the staging operating identities. Verify any future sandbox billing before real billing. |
 
 
 ### Phase C staging procedure

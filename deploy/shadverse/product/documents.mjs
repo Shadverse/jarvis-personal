@@ -9,7 +9,7 @@ const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0
 const base64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-export function openDocuments(db, processor) {
+export function openDocuments(db, processor, limits = () => ({ files: 50, storageBytes: 10485760 })) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS private_documents (
       id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -25,7 +25,7 @@ export function openDocuments(db, processor) {
   const insert = db.prepare(`
     INSERT INTO private_documents (id, owner, name, bytes, payload, created)
     SELECT ?, ?, ?, ?, ?, ? WHERE
-      (SELECT COUNT(*) < 50 AND COALESCE(SUM(bytes), 0) + ? <= 10485760
+      (SELECT COUNT(*) < ? AND COALESCE(SUM(bytes), 0) + ? <= ?
        FROM private_documents WHERE owner=?)
   `);
   return {
@@ -69,6 +69,7 @@ export function openDocuments(db, processor) {
         });
         if (validated.error) return validated.error;
       }
+      const { files, storageBytes } = limits();
       return insert.run(
         randomUUID(),
         owner,
@@ -76,7 +77,9 @@ export function openDocuments(db, processor) {
         bytes.length,
         bytes,
         Date.now(),
+        files,
         bytes.length,
+        storageBytes,
         owner,
       ).changes
         ? null

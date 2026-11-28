@@ -46,9 +46,9 @@ Statuses apply to the SHADVERSE product. Upstream OpenClaw capability alone does
 | I | Scheduled summaries, task follow-ups and in-app notifications | VERIFIED LOCAL | Persistent timer and startup recovery, account pause, cancellation, private inbox and idempotent acknowledgement. External delivery and workflows remain unavailable. |
 | J | Creator role, read-only directory and operator registration codes and revocation | PARTIALLY IMPLEMENTED | Creator and member roles are present. The configured Creator can also revoke active member sessions from the browser and see a bounded local audit. The HTTP and Chromium tests verified enforcement. |
 | J | Administrator role, suspension, provider and permission management, usage, spend, audit, security monitoring and emergency controls | PARTIALLY IMPLEMENTED | Member session revocation and its audit are implemented. Account suspension, expanded roles and emergency controls remain pending. |
-| K | Free, Pro and Ultra monthly and annual presentation | MOCKED | Displayed tier offers have no entitlements or checkout. |
+| K | Free, Pro and Ultra monthly and annual lifecycle | VERIFIED LOCAL | An isolated customer sees the effective tier, term and expiration in Plans. Checkout remains disabled. |
 | K | Registration-code activation and Creator credential separation | PARTIALLY IMPLEMENTED | Activation is enforced. The Creator bridge denies member accounts. Dedicated customer processes, databases and Unix listeners are verified with local fixtures. Operating-system and proxy isolation await live acceptance. |
-| K | Entitlements, model restrictions, limits, lifecycle, isolated tenants and payments | MISSING | No server-enforced commercial subscription or billing pipeline. |
+| K | Entitlements, model restrictions, limits, lifecycle, isolated tenants and payments | PARTIALLY IMPLEMENTED | Local quotas, workflow eligibility and subscription lifecycle are enforced on customer runtimes. Models, payments and provider-backed features remain disabled. |
 | L | Reliability and readiness | PARTIALLY IMPLEMENTED | Existing startup validation and local regression coverage. Offline artifact verification and database-only backup and restore are verified locally. Operational staging, shutdown and full recovery acceptance are pending. |
 | Cross-cutting | Persian-first, RTL, headings, branding and accessible mobile interaction | PARTIALLY IMPLEMENTED | Persian Gate and direction handling are implemented. Authenticated Chromium verified a single composer row and no horizontal overflow at 320, 360, 390 and 393 CSS pixels in Persian and English. The 320-pixel file preview and Workspace controls were exercised. |
 
@@ -227,3 +227,10 @@ The configured Creator can revoke all active sessions for an individual member f
 Verified locally with two synthetic customers and a separate Creator process. Customer mode binds a fresh database to one member and HTTPS hostname. It uses its own Unix listener and an explicit local API allowlist. Runtime startup does not load Creator credentials or initialize Gateway-backed features. The fixture exercised isolated cookies, project and memory scope, document payloads, workflow IDs, conversation history, provider denial and tenant-bound SQLite restore. Separate service identities, TLS routing, custody and live provider admission remain pending. [Operating procedure](deploy/shadverse/product/CUSTOMER_RUNTIME.md)
 
 **Continuation.** Add server-enforced commercial tiers and lifecycle to the customer runtime. Preserve Creator access and keep customer inference disabled.
+
+
+## A–Z package 02 · Local commercial entitlements
+
+Free, Pro and Ultra enforce project, personal note and document limits. Scheduled workflows require active Pro or Ultra. Offline operator overrides set monthly or annual terms and support suspension, restoration, terminal revocation and a bounded audit. Expiration blocks sessions, enrollment and scheduling. Two-customer HTTP fixtures verified quota exhaustion, downgrade, expiry, stale cookie denial, audit and tier isolation. Meeting eligibility is recorded while the runtime is unavailable. Creator-side centralized management, billing and provider-backed allowances remain pending. [Plan and operator policy](deploy/shadverse/product/CUSTOMER_RUNTIME.md)
+
+**Continuation.** Add a public module preview and contextual Persian Gate. Keep guest inference disabled.

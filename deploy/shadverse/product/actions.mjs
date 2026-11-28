@@ -13,7 +13,7 @@ const createProject = {
   audit: "persisted_creation",
 };
 
-export function openActions(db) {
+export function openActions(db, projectLimit = () => 50) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS workspace_projects (
       id TEXT PRIMARY KEY,
@@ -33,7 +33,7 @@ export function openActions(db) {
   const insert = db.prepare(`
     INSERT INTO workspace_projects (id, owner, name, created)
     SELECT ?, ?, ?, ?
-    WHERE (SELECT count(*) FROM workspace_projects WHERE owner=?) < 50
+    WHERE (SELECT count(*) FROM workspace_projects WHERE owner=?) < ?
     ON CONFLICT(owner, name) DO NOTHING
     RETURNING id, name, created
   `);
@@ -67,7 +67,7 @@ export function openActions(db) {
       )
         return { error: "project_invalid" };
       const project =
-        insert.get(randomUUID(), owner, name, Date.now(), owner) ?? find.get(owner, name);
+        insert.get(randomUUID(), owner, name, Date.now(), owner, projectLimit()) ?? find.get(owner, name);
       if (!project) return { error: "project_cap" };
       return {
         status: "completed",
