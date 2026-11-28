@@ -226,6 +226,53 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     assert.equal(result.status, 200);
     assert.match(result.headers.get("content-disposition"), /jarvis-studio\.docx/u);
     artifacts.docx = Buffer.from(await result.arrayBuffer()).toString("base64");
+    const project = (await (await post("/api/actions", {
+      action: "project.create", input: { name: "پروژهٔ آزمایشی جلسه" },
+    }, creator)).json()).project.id;
+    const meetingPost = (body, headers = creator) => post("/api/meetings", body, headers);
+    const otherGet = (suffix, headers = creator) => fetch(origin + "/api/meetings" + suffix, { headers });
+    const request = { operation: "create", title: "جلسهٔ آزمایشی", project, mode: "moderator", retention: 7, participants: 2 };
+    assert.equal((await meetingPost(request, member)).status, 403);
+    assert.equal((await meetingPost(request, otherCreator)).status, 404);
+    const created = (await (await meetingPost(request)).json()).meeting;
+    const idQuery = "?id=" + created.id;
+    const note = (kind, text, extra = {}) => meetingPost({ operation: "append", id: created.id, kind, text, ...extra });
+    const transition = (operation, extra = {}) => meetingPost({ operation, id: created.id, ...extra });
+    assert.equal((await note("summary", "خلاصهٔ دستی")).status, 409);
+    assert.equal((await otherGet(idQuery, otherCreator)).status, 404);
+    assert.equal((await transition("start", { consent: false })).status, 400);
+    assert.equal((await transition("start", { consent: true })).status, 200);
+    assert.equal((await note("transcript", "گفتهٔ آزمایشی", { elapsed: 300, speaker: 1, uncertain: true })).status, 200);
+    assert.equal((await transition("pause")).status, 200);
+    assert.equal((await note("summary", "خلاصهٔ دستی")).status, 409);
+    assert.equal((await transition("resume")).status, 200);
+    assert.equal((await note("transcript", "زمان نامعتبر", { elapsed: 100, speaker: 2, uncertain: true })).status, 400);
+    assert.equal((await note("decision", "مصوبهٔ آزمایشی")).status, 200);
+    const item = (await (await note("action", "ساخت فایل آزمایشی", { assigned: "عضو نمونه", due: "2027-01-05" })).json()).entries.at(-1);
+    assert.equal((await transition("approve_task", { entry: item.id })).status, 409);
+    assert.equal((await transition("stop")).status, 200);
+    const approval = await Promise.all([transition("approve_task", { entry: item.id }), transition("approve_task", { entry: item.id })]);
+    assert.deepEqual(approval.map(({ status }) => status).sort(), [200, 409]);
+    const tasks = await fetch(origin + "/api/actions?project=" + project, { headers: creator });
+    assert.deepEqual((await tasks.json()).tasks.map(({ title }) => title), ["ساخت فایل آزمایشی"]);
+    const exported = await otherGet(idQuery + "&export=json");
+    const notes = await exported.json();
+    assert.equal(notes.provenance, "manual");
+    assert.equal(notes.entries[0].uncertain, 1);
+    assert.equal(notes.entries[0].elapsed, 300);
+    assert.equal(notes.entries.at(-1).assigned, "عضو نمونه");
+    const minutes = await otherGet(idQuery + "&export=docx");
+    assert.equal(minutes.status, 200);
+    execFileSync(python, ["-I", "-B", "-c", `import io,sys
+from docx import Document
+doc=Document(io.BytesIO(sys.stdin.buffer.read()))
+assert "جلسهٔ آزمایشی" in doc.paragraphs[0].text
+assert "w:bidi" in doc.paragraphs[0]._p.xml
+assert any("مصوبهٔ آزمایشی" in p.text for p in doc.paragraphs)
+assert any("ساخت فایل آزمایشی" in p.text for p in doc.paragraphs)
+`], { input: Buffer.from(await minutes.arrayBuffer()) });
+    assert.equal((await transition("delete")).status, 200);
+    assert.equal((await otherGet(idQuery + "&export=json")).status, 404);
     execFileSync(python, ["-I", "-B", fixtureScript, "verify"], {
       input: JSON.stringify(artifacts),
     });

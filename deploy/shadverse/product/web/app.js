@@ -9,6 +9,7 @@ import { localPersianVoice, recognizePersian, speakPersian } from "./identity/pe
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
 import { createDevicesUI } from "./devices.js";
+import { createMeetingUI } from "./meetings.js";
 import { createResearchUI } from "./research.js";
 import { createVisionUI } from "./vision.js";
 const app = document.querySelector("#app");
@@ -103,6 +104,7 @@ function stopAudio() {
   }
 }
 function clearWorkspace() {
+  meetingUI.clear();
   studioState = null;
   modelChoices = null;
   routingChoice = null;
@@ -158,6 +160,7 @@ const names = () => ({
   workspace: t("فضای کار", "Workspace"),
   monitor: t("پایش و ابزارها", "Monitor & tools"),
   studio: t("استودیو", "Studio"),
+  meetings: t("جلسات", "Meetings"),
   plans: t("اشتراک", "Subscription"),
   admin: t("مدیریت سازنده", "Creator administration"),
   history: t("گفت‌وگوها", "Conversations"),
@@ -174,6 +177,7 @@ const glyph = {
   workspace: "folder",
   monitor: "wave",
   studio: "layers",
+  meetings: "chat",
   plans: "plan",
   admin: "shield",
   history: "chat",
@@ -259,8 +263,9 @@ function guestModules() {
       destination: "workspace",
     },
     meetings: {
-      name: t("جلسات", "Meetings"),
-      description: t("ثبت صورت‌جلسه با رضایت شرکت‌کنندگان در دست توسعه است.", "Consent-based meeting notes are in development."),
+      name: label("meetings"),
+      description: t("جلسهٔ خصوصی، ثبت دستی متن و صورت‌جلسه با رضایت شرکت‌کنندگان.", "Private meetings with manual transcripts and consent-based minutes."),
+      destination: "meetings",
     },
     studio: {
       name: label("studio"),
@@ -299,6 +304,11 @@ function dismissGuestAuth() {
   render();
   app.querySelector(`[data-action="${trigger}"]`)?.focus();
 }
+const meetingUI = createMeetingUI({
+  api, t, safe, button, title: (key) => title(key),
+  user: () => session, active: () => page === "meetings", render,
+  show: (message) => { feedback = message; }, onAuth: returnToGate,
+});
 function nav(k) {
   const selected = k === page;
   return `<button type="button" class="navbtn${selected ? " selected" : ""}" data-action="${k}"${selected ? ' aria-current="page"' : ""}>${icon(glyph[k])}${label(k)}</button>`;
@@ -811,11 +821,11 @@ function admin() {
 function shell() {
   const creator = session?.role === "creator" || review;
   return `<div class="shell${page === "voice" ? " voice-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
- <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", "monitor"].map(nav).join("")}</nav>
+ <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (session?.role === "creator" || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
  <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${creator ? nav("admin") : ""}</nav>
  <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span>${button("logout", icon("logout") + t("خروج", "Sign out"), "navbtn")}</div></aside>
  <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><strong class="topname">${productName()}</strong><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
- <div class="page">${{ main: home, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, plans, admin }[page]()}${notice()}</div>
+ <div class="page">${{ main: home, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, meetings: meetingUI.view, plans, admin }[page]()}${notice()}</div>
  <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main></div>`;
 }
 function render() {
@@ -1134,6 +1144,10 @@ app.addEventListener("submit", async (event) => {
     }
     return;
   }
+  if (page === "meetings" && ["meeting-create", "meeting-start", "meeting-entry"].includes(form.id)) {
+    await meetingUI.submit(form);
+    return;
+  }
   if (form.id === "studio-create" && page === "studio") {
     const fields = new FormData(form);
     form.querySelector("[type=submit]").disabled = true;
@@ -1350,6 +1364,10 @@ app.addEventListener("click", async (event) => {
   if (!control) return;
   const action = control.dataset.action;
   feedback = "";
+  if (page === "meetings" && action.startsWith("meeting-")) {
+    await meetingUI.click(action);
+    return;
+  }
   if (page === "studio" && action.startsWith("studio-")) {
     control.disabled = true;
     const jobAction = /^studio-(cancel|retry|delete)-([0-9a-f-]{36})$/u.exec(action);
@@ -1917,7 +1935,8 @@ app.addEventListener("click", async (event) => {
     drawer = false;
   } else if (action.startsWith("remove-")) files.splice(Number(action.slice(7)), 1);
   else if (["month", "year"].includes(action)) period = action;
-  else if (["main", "voice", "vision", "research", "workspace", "monitor", "studio", "plans", "admin"].includes(action)) {
+  else if (["main", "voice", "vision", "research", "workspace", "monitor", "studio", "meetings", "plans", "admin"].includes(action)) {
+    if (action === "meetings" && (review || (!session?.customer && session?.role !== "creator"))) return;
     if (action === "admin" && !review && session?.role !== "creator") return;
     if (["vision", "research", "studio"].includes(action) && (review || session?.role !== "creator")) return;
     stopAudio();
@@ -1960,6 +1979,8 @@ app.addEventListener("click", async (event) => {
   render();
   if (action === "monitor" && session && !review) void updateConnector();
   if (action === "studio" && session) void updateStudio();
+  if (action === "meetings" && (session?.role === "creator" || session?.entitlement?.limits.meetings))
+    void meetingUI.load();
   if (privateProjects() && (!projectsLoaded || ["workspace", "tab-projects"].includes(action))) void updateProjects();
   if (workspaceMemory() && loadedMemoryScope !== memoryScope()) void loadWorkspaceMemory();
   if (personalDocuments() && privateDocuments === null) void updateDocuments();
@@ -2101,12 +2122,17 @@ function showSession(user) {
   reveal = false;
   drawer = false;
   feedback = "";
-  page = ["vision", "studio"].includes(destination) && user.role !== "creator" ? "main" : destination;
+  const canOpen = destination === "meetings"
+    ? user.role === "creator" || user.customer
+    : !["vision", "studio"].includes(destination) || user.role === "creator";
+  page = canOpen ? destination : "main";
   if (page !== destination) feedback = t("این بخش به دسترسی Creator نیاز دارد.", "This section requires Creator access.");
   if (page === "workspace") tab = "projects";
   render();
   if (privateProjects()) void updateProjects();
   else if (page === "studio") void updateStudio();
+  else if (page === "meetings" && (user.role === "creator" || user.entitlement?.limits.meetings))
+    void meetingUI.load();
   else if (page === "main") void loadConversation();
 }
 if (standalone && location.hash === "#voice") {

@@ -154,11 +154,19 @@ test("two customer processes and the Creator own separate data and execution bou
   const file = (await alice.api("documents", { operation: "add", name: "fixture.txt", content: "YWJj" }, a)).data.files[0];
   assert.equal((await bob.api("documents?id=" + file.id, undefined, b)).status, 404);
   assert.equal((await alice.api("documents?id=" + file.id, undefined, a)).data.toString(), "abc");
+  assert.equal((await alice.api("meetings", undefined, a)).status, 403);
   const schedule = { operation: "schedule", projectId: project.id, due: Date.now() + 60_000, cadence: "once" };
   assert.equal((await alice.api("workflows", schedule, a)).data.error, "plan_required");
   assert.equal((await bob.api("entitlement", undefined, b)).data.plan, "free");
   assert.equal(override(alice, "set", "pro", "monthly", future).term, "monthly");
   assert.equal(override(bob, "set", "ultra", "annual", future).term, "annual");
+  assert.equal((await alice.api("meetings", undefined, a)).status, 200);
+  const privateMeeting = {
+    operation: "create", title: "جلسهٔ خصوصی", project: project.id,
+    mode: "observer", participants: 1, retention: 7,
+  };
+  const record = (await alice.api("meetings", privateMeeting, a)).data.meeting;
+  assert.equal((await bob.api("meetings?id=" + record.id, undefined, b)).status, 404);
   const job = (await alice.api("workflows", schedule, a)).data.workflows[0];
   assert.equal((await bob.api("workflows", schedule, b)).status, 404);
   assert.equal((await bob.api("workflows", { operation: "cancel", id: job.id }, b)).status, 404);
@@ -179,6 +187,7 @@ test("two customer processes and the Creator own separate data and execution bou
     assert.equal(result.status, 200);
   }
   assert.equal(override(alice, "set", "free", "monthly", future).plan, "free");
+  assert.equal((await alice.api("meetings?id=" + record.id, undefined, a)).status, 403);
   assert.equal((await alice.api("actions", { ...create, input: { name: "Over quota" } }, a)).data.error, "project_cap");
   assert.equal((await alice.api("actions", undefined, a)).data.projects.length, 6);
   const fullFile = { operation: "add", name: "too-much.txt", content: Buffer.alloc(1048576, 97).toString("base64") };

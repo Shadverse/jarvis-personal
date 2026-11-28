@@ -183,7 +183,7 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       assert.equal(await page.evaluate(async () => (await fetch("/api/actions")).status), 401);
       assert.equal((await post("chat", { message: "آزمون" })).status, 401);
       await preview("meetings").click();
-      assert.equal(await page.locator('[data-action="guest-continue"]').count(), 0);
+      assert.equal(await page.locator('[data-action="guest-continue"]').count(), 1);
       await preview("projects").click();
       const enter = page.locator('[data-action="guest-continue"]');
       await enter.click();

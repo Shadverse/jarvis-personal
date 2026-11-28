@@ -269,3 +269,10 @@ A distinct, opt-in action profile can dispatch one fixed passive Windows notific
 A versioned Studio catalog and bounded, owner-only queue generate real local document reports with verified artifact downloads. Local tests verified quotas, cancel, retry, rejection of invalid output, actual DOCX bytes and cross-account denial. Image, audio, video and music remain explicitly provider-disabled. [Operator and product guide](deploy/shadverse/product/STUDIO.md)
 
 **Continuation.** Implement the offline Meeting record and consent workflow with accurate manual transcript provenance, real minutes exports and explicit project task approval. Keep live transcription and audio participation disabled.
+
+
+## A–Z package 07 · Private manual meetings
+
+Four meeting mode labels share a working manual workflow with owned project association, explicit participant-consent attestation, pause/resume/stop, ordered transcript entries with uncertainty, private summaries and decisions, retention and one-time approved task creation. The tests opened real RTL DOCX minutes, rejected cross-account requests and verified a plan downgrade blocks further meeting access. JSON exports preserve manual provenance. Capture, transcription and live participation remain unavailable. [Meeting guide](deploy/shadverse/product/MEETINGS.md)
+
+**Continuation.** Start package 08 by extending the existing Bootstrap with a reviewed activation policy for exact pinned organizational skill revisions. Keep remote skills and executable actions disabled during offline work.

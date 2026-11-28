@@ -24,10 +24,13 @@ export async function documentReport(document, processor, format, rtl, signal) {
     for (const column of table.columns)
       lines.push(`${column.label} · ${rtl ? "مجموع" : "Total"}: ${column.total ?? "—"} · ${rtl ? "کمینه" : "Min"}: ${column.min ?? "—"} · ${rtl ? "بیشینه" : "Max"}: ${column.max ?? "—"}`);
   }
-  const output = await processor.run({
-    operation: "generate", kind: format, title: document.name,
-    lines: lines.slice(0, 24), tables: extracted.tables, rtl,
-  }, signal);
+  return renderReport(processor, format, document.name, lines.slice(0, 24), rtl, extracted.tables, signal);
+}
+
+export async function renderReport(processor, format, title, lines, rtl, tables = [], signal) {
+  if (!Object.hasOwn(reportTypes, format) || !processor?.write.includes(format))
+    return { error: "file_processor" };
+  const output = await processor.run({ operation: "generate", kind: format, title, lines, tables, rtl }, signal);
   if (output.error) return output;
   if (typeof output.content !== "string" || output.content.length > 2_800_000)
     return { error: "file_processor" };
