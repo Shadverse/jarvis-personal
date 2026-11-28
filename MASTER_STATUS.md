@@ -241,3 +241,10 @@ Free, Pro and Ultra enforce project, personal note and document limits. Schedule
 Guest-first Persian and English module navigation uses static descriptions. The same Gate supports contextual sign-in and registration, direct entry at `/login`, secure session restoration and explicit sign-out. Chromium verified opening the preview without a session, Escape and focus return, one-time code enrollment, return to Projects, role-based controls and continued Creator login. Direct anonymous API access to workspace and chat was denied. Guest trial and unimplemented Meetings and Studio operations remain unavailable.
 
 **Continuation.** Implement the Connect Hub's narrow adapter lifecycle and a reviewed read-only OpenClaw skill discovery path. Keep external provider authorization and skill execution deferred.
+
+
+## A–Z package 04 · Read-only skill inventory
+
+The configured Creator can inspect readiness, disabled/restricted state, platform compatibility and available installed versions through a dedicated OpenClaw inventory Gateway. The product projects a narrow vocabulary and sends no paths, descriptions or install commands to the browser. The fixed RPC, role checks, rejection of caller-selected agent parameters, separation from device inventory, and a closed response after profile misconfiguration were verified by a local CLI fixture. External connector adapters and controlled skill activation remain open. [Operating procedure](deploy/shadverse/product/SKILL_INVENTORY.md)
+
+**Continuation.** Implement the first narrow authorized connector adapter against a synthetic protocol server, with per-account consent expiry and revocation. Keep real authorization disabled. Review the skill activation boundary separately and require a pinned approved revision before any enable operation.

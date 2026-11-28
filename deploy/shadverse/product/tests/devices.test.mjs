@@ -9,9 +9,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { addUser, invite, openStore } from "../auth.mjs";
 
-test("device inventory uses fixed OpenClaw calls after exclusive, revocable consent", async (t) => {
+test("device and skill inventory use distinct fixed OpenClaw calls and account permissions", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-devices-"));
   const runtime = await mkdtemp(join(tmpdir(), "jarvis-inventory-"));
+  const skillState = await mkdtemp(join(tmpdir(), "jarvis-skills-"));
+  const skillConfig = join(skillState, "openclaw.json");
+  const skillPort = 20485;
+  const skillProfile = { gateway: { port: skillPort, bind: "loopback", mode: "local", auth: { mode: "token" } } };
+  await writeFile(skillConfig, JSON.stringify(skillProfile), { mode: 0o600 });
   const db = openStore(dir);
   const password = randomUUID();
   await addUser(db, "creator", password, "creator");
@@ -34,6 +39,19 @@ test("device inventory uses fixed OpenClaw calls after exclusive, revocable cons
       `
 const fs = require("node:fs"), path = require("node:path"), args = process.argv.slice(2);
 if (process.env.OPENCLAW_GATEWAY_TOKEN || args.slice(0,2).join(" ") !== "gateway call") process.exit(2);
+if (args[2] === "skills.status") {
+  if (args[4] !== "20485" || JSON.parse(args.at(-1)).agentId !== "inventory") process.exit(4);
+  fs.appendFileSync(path.join(process.env.OPENCLAW_STATE_DIR, "calls"), "skills.status");
+  console.log(JSON.stringify({
+    workspaceDir: "/private/runtime",
+    skills: [
+      { skillKey: "calendar", name: "calendar", eligible: true, bundled: false, clawhub: { valid: true, installedVersion: "2.0.0" }, filePath: "/private/skill", description: "private metadata" },
+      { skillKey: "documents", name: "documents", platformIncompatible: true, eligible: false, bundled: true },
+      { skillKey: "imports", name: "imports", disabled: true, eligible: false },
+    ],
+  }));
+  process.exit(0);
+}
 const id = args.includes("--params") ? JSON.parse(args.at(-1)).nodeId : null;
 fs.appendFileSync(path.join(process.env.OPENCLAW_STATE_DIR, "calls"), JSON.stringify([args[2], id])+"\\n");
 const first = { nodeId:"desk", platform:"Windows", version:"2026.11", paired:true, connected:true, privateIp:"sensitive", commands:["system.run"] };
@@ -59,6 +77,11 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
       JARVIS_DEVICES_STATE: runtime,
       JARVIS_DEVICES_PORT: String(nodePort),
       JARVIS_DEVICES_ADMIN: "creator",
+      JARVIS_SKILLS_OPENCLAW: cli,
+      JARVIS_SKILLS_STATE: skillState,
+      JARVIS_SKILLS_PORT: String(skillPort),
+      JARVIS_SKILLS_AGENT: "inventory",
+      JARVIS_SKILLS_ADMIN: "creator",
       OPENCLAW_GATEWAY_TOKEN: "must-not-reach-child",
     },
   });
@@ -69,6 +92,7 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
     db.close();
     await rm(dir, { recursive: true, force: true });
     await rm(runtime, { recursive: true, force: true });
+    await rm(skillState, { recursive: true, force: true });
   });
   await Promise.race([once(server.stdout, "data"), exit.then(() => assert.fail("App exited"))]);
   const post = (path, body, headers) =>
@@ -89,6 +113,23 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
   const creator = await login("creator"),
     member = await login("member"),
     other = await login("other");
+  const inspect = (headers, query = "") => fetch(origin + "/api/skills" + query, { headers });
+  assert.equal((await inspect()).status, 401);
+  assert.equal((await inspect(member)).status, 403);
+  assert.equal((await inspect(creator, "?agent=other")).status, 400);
+  assert.equal((await post("skills", { operation: "enable" }, creator)).status, 404);
+  await assert.rejects(readFile(join(skillState, "calls")), { code: "ENOENT" });
+  assert.deepEqual(await (await inspect(creator)).json(), {
+    available: true,
+    skills: [
+      { id: "calendar", name: "calendar", status: "eligible", bundled: false, version: "2.0.0" },
+      { id: "documents", name: "documents", status: "incompatible", bundled: true, version: null },
+      { id: "imports", name: "imports", status: "disabled", bundled: false, version: null },
+    ],
+  });
+  await writeFile(skillConfig, JSON.stringify({ gateway: { ...skillProfile.gateway, bind: "lan" } }));
+  assert.equal((await inspect(creator)).status, 503);
+  assert.equal((await readFile(join(skillState, "calls"), "utf8")).trim(), "skills.status");
   const command = (operation, headers, fields = {}) =>
     post("devices", { operation, id: "desk", ...fields }, headers);
   const info = { account: "member", label: "رایانهٔ کار", days: 2 };

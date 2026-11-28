@@ -1,105 +1,19 @@
-import { execFile } from "node:child_process";
-import { open, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
-import { promisify } from "node:util";
 import { validName } from "./auth.mjs";
+import { loadLocalInventory } from "./local-inventory.mjs";
 
-const execute = promisify(execFile);
 const nodeKey = /^[A-Za-z0-9_-]{1,128}$/u;
 const day = 86_400_000;
 const field = (value) =>
   typeof value === "string" && /^[A-Za-z0-9 ._+-]{1,48}$/u.test(value) ? value : null;
 
-async function privateConfig(path) {
-  const file = await open(path);
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.uid !== process.getuid() || info.mode & 0o077 || info.size > 256_000)
-      throw Error("Invalid device profile configuration.");
-    return JSON.parse(await file.readFile("utf8"));
-  } finally {
-    await file.close();
-  }
-}
-
-export async function loadDeviceInventory(env = process.env, creatorPort) {
-  const bin = env.JARVIS_DEVICES_OPENCLAW;
-  if (bin === undefined) return null;
-  const state = env.JARVIS_DEVICES_STATE;
-  const port = Number(env.JARVIS_DEVICES_PORT);
-  if (
-    !isAbsolute(bin) ||
-    !state ||
-    !isAbsolute(state) ||
-    !Number.isInteger(port) ||
-    port < 1024 ||
-    port > 65535 ||
-    port === (creatorPort ?? 18789) ||
-    port === Number(env.PORT || 3000)
-  )
-    throw Error("Invalid device inventory configuration.");
-  const root = await realpath(state);
-  const folder = await stat(root);
-  if (
-    !folder.isDirectory() ||
-    folder.uid !== process.getuid() ||
-    folder.mode & 0o077 ||
-    (env.JARVIS_STATE && root === (await realpath(env.JARVIS_STATE)))
-  )
-    throw Error("Invalid device profile directory.");
-  const path = join(root, "openclaw.json");
-  const verify = async () => {
-    const config = await privateConfig(path);
-    const gateway = config.gateway;
-    if (
-      gateway?.port !== port ||
-      gateway.bind !== "loopback" ||
-      gateway.mode !== "local" ||
-      gateway.auth?.mode !== "token" ||
-      gateway.http?.endpoints?.responses?.enabled === true
-    )
-      throw Error("Expected an isolated loopback device inventory Gateway.");
-  };
-  await verify();
-  let active = 0;
-  return async (method, nodeId) => {
-    if (method !== "node.list" && !(method === "node.describe" && nodeKey.test(nodeId)))
-      throw Error("Unapproved device RPC.");
-    if (active >= 2) throw Error("Device inventory busy.");
-    active++;
-    try {
-      await verify();
-      const { stdout } = await execute(
-        bin,
-        [
-          "gateway",
-          "call",
-          method,
-          "--port",
-          String(port),
-          "--timeout",
-          "5000",
-          "--json",
-          ...(method === "node.describe" ? ["--params", JSON.stringify({ nodeId })] : []),
-        ],
-        {
-          cwd: root,
-          env: {
-            PATH: dirname(bin) + ":/usr/local/bin:/usr/bin:/bin",
-            OPENCLAW_STATE_DIR: root,
-            OPENCLAW_CONFIG_PATH: path,
-            NO_COLOR: "1",
-            LANG: "C.UTF-8",
-          },
-          timeout: 7000,
-          maxBuffer: 128_000,
-          killSignal: "SIGKILL",
-        },
-      );
-      return JSON.parse(stdout);
-    } finally {
-      active--;
-    }
+export async function loadDeviceInventory(env = process.env, creatorPort = 18789) {
+  const call = await loadLocalInventory(env, "DEVICES", [creatorPort]);
+  if (!call) return null;
+  return (method, nodeId) => {
+    if (method === "node.list") return call("node.list");
+    if (method === "node.describe" && nodeKey.test(nodeId))
+      return call("node.describe", { nodeId });
+    throw Error("Unapproved device RPC.");
   };
 }
 

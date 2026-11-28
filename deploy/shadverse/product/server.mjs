@@ -32,6 +32,7 @@ import { rankContext } from "./memory-context.mjs";
 import { openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch } from "./research.mjs";
+import { loadSkillInventory } from "./skills.mjs";
 import { visionBodyLimit } from "./vision-image.mjs";
 import { openVision } from "./vision.mjs";
 import { openWorkflows } from "./workflows.mjs";
@@ -88,6 +89,13 @@ const customerRoutes = new Set([
   "/api/actions", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
   "/api/devices", "/api/entitlement",
 ]);
+const skillInventory = customer ? null : await loadSkillInventory(process.env, gateway?.port).catch(() => {
+  console.error("Invalid OpenClaw skills inventory profile.");
+  return null;
+});
+const skillsAdmin = process.env.JARVIS_SKILLS_ADMIN?.toLowerCase() ?? gateway?.creator;
+const canInspectSkills = (user) =>
+  user.role === "creator" && user.name.toLowerCase() === skillsAdmin;
 const canChat = (user) =>
   Boolean(gateway && user.role === "creator" && user.name.toLowerCase() === gateway.creator);
 const sessionInfo = (user) => ({
@@ -100,6 +108,7 @@ const sessionInfo = (user) => ({
   research: canChat(user) && Boolean(research),
   bootstrap: canBootstrap(user),
   sessionAdmin: canRevokeMembers(user),
+  skillsAdmin: canInspectSkills(user),
   deviceAdmin: user.role === "creator" && user.name.toLowerCase() === deviceAdmin,
 });
 const root = fileURLToPath(new URL("./dist/", import.meta.url));
@@ -231,6 +240,17 @@ const server = createServer(async (req, res) => {
           return json(200, result.package);
         }
         return json(200, result);
+      }
+      if (path === "/api/skills") {
+        if (!canInspectSkills(session)) return json(403, { error: "forbidden" });
+        if (!skillInventory) return json(200, { available: false, skills: [] });
+        if (url.search || rateLimit(db, "skills/" + session.userId, 20))
+          return json(url.search ? 400 : 429, { error: url.search ? "invalid" : "limit" });
+        try {
+          return json(200, { available: true, skills: await skillInventory() });
+        } catch {
+          return json(503, { error: "skills_unavailable" });
+        }
       }
       if (path === "/api/devices") {
         if (rateLimit(db, "devices/" + session.userId, 60)) return json(429, { error: "limit" });

@@ -33,6 +33,7 @@ let tab = "history",
   demoState = "idle",
   users = null,
   revocations = [],
+  skillInventory = null,
   modelRegistry = null,
   connectorState = null,
   connectorBusy = false,
@@ -700,6 +701,23 @@ function plans() {
  <div class="surface"><h2>${t("مصرف و سهمیه", "Usage and quotas")}</h2><p class="sub">${t("قیمت‌گذاری، سهمیه و خرید اشتراک در مرحلهٔ بعد تعیین می‌شود.", "Pricing, quotas and purchasing are planned.")}</p></div></div>`
   );
 }
+function adminSkills() {
+  if (!session?.skillsAdmin) return "";
+  const states = {
+    disabled: t("غیرفعال", "Disabled"),
+    restricted: t("محدود", "Restricted"),
+    incompatible: t("ناسازگار", "Incompatible"),
+    requirements_missing: t("نیازمندی‌ها فراهم نیست", "Requirements unmet"),
+    eligible: t("سازگار طبق گزارش OpenClaw", "Eligible in OpenClaw report"),
+  };
+  return `<h2>${t("مهارت‌های OpenClaw", "OpenClaw skills")}</h2>
+    ${button("skills-load", t("خواندن فهرست مهارت‌ها", "Read skill inventory"))}
+    ${skillInventory === null ? "" : !skillInventory.available
+      ? `<p class="sub">${t("پروفایل فهرست مهارت‌ها فعال نیست.", "The skill inventory profile is unavailable.")}</p>`
+      : skillInventory.skills.map((skill) => `<div class="auditrow split">
+        <bdi>${safe(skill.name)}${skill.version ? " · " + safe(skill.version) : ""}</bdi>
+        <span>${states[skill.status]}</span></div>`).join("")}`;
+}
 function admin() {
   const sessionAudit = session?.sessionAdmin && revocations.length
     ? `<h2>${t("ابطال‌های اخیر", "Recent session revocations")}</h2>
@@ -722,7 +740,7 @@ function admin() {
   return (
     title("admin") +
     `<div class="surface stack"><h2>${t("کاربران", "Users")}</h2>${users ? users.map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi><span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")}</span>${session?.sessionAdmin && u.role === "member" ? button("revoke-member-" + safe(u.name), t("ابطال نشست‌ها", "Revoke sessions")) : ""}</div>`).join("") : `<p class="sub">${t("فهرست حساب‌ها فقط در نشست سازنده در دسترس است.", "The account list requires a Creator session.")}</p>`}
- ${sessionAudit}${models}<h2>${t("کنترل‌های برنامه‌ریزی‌شده", "Planned controls")}</h2><p class="sub">${t("مدیریت اشتراک و مدل‌ها، گزارش هزینه، صدور کد، ثبت رویدادها و توقف اضطراری.", "Subscription and model management, cost reporting, code issuance, audit and emergency stop.")}</p></div>` + deviceUI.admin() + bootstrapUI.view()
+ ${sessionAudit}${models}${adminSkills()}<h2>${t("کنترل‌های برنامه‌ریزی‌شده", "Planned controls")}</h2><p class="sub">${t("مدیریت اشتراک و مدل‌ها، گزارش هزینه، صدور کد، ثبت رویدادها و توقف اضطراری.", "Subscription and model management, cost reporting, code issuance, audit and emergency stop.")}</p></div>` + deviceUI.admin() + bootstrapUI.view()
   );
 }
 function shell() {
@@ -808,6 +826,7 @@ async function api(path, body, signal, onDelta) {
 function errorText(code) {
   const errors = {
     account_unavailable: t("حساب در حال حاضر فعال نیست.", "This account is currently inactive."),
+    skills_unavailable: t("خواندن فهرست مهارت‌ها ممکن نشد.", "The skill inventory could not be read."),
     plan_required: t("این قابلیت در طرح فعلی در دسترس نیست.", "Your current plan does not include this feature."),
     routing_invalid: t("مسیر مدل نامعتبر است.", "Invalid model route."),
     credentials: t("نام کاربری یا رمز عبور درست نیست.", "Incorrect username or password."),
@@ -1375,6 +1394,22 @@ app.addEventListener("click", async (event) => {
     render();
     return;
   }
+  if (action === "skills-load" && page === "admin" && session?.skillsAdmin) {
+    const requester = session;
+    control.disabled = true;
+    try {
+      const inventory = await api("skills");
+      if (session !== requester || page !== "admin") return;
+      skillInventory = inventory;
+    } catch (error) {
+      if (session !== requester || page !== "admin") return;
+      skillInventory = null;
+      if (error.message === "auth") returnToGate();
+      else feedback = errorText(error.message);
+    }
+    render();
+    return;
+  }
   const modelAction = /^model-(pause|resume)-([a-z0-9-]+)$/.exec(action);
   if (modelAction && page === "admin" && session?.chatAvailable) {
     const requester = session;
@@ -1803,6 +1838,7 @@ app.addEventListener("click", async (event) => {
     drawer = false;
     users = null;
     revocations = [];
+    skillInventory = null;
     modelRegistry = null;
     if (page === "plans" && session?.customer) {
       const requester = session;
