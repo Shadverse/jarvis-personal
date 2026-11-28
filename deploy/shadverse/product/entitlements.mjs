@@ -1,8 +1,8 @@
 const MiB = 1024 * 1024;
 const plans = {
-  free: { projects: 5, notes: 25, files: 10, storageBytes: MiB, workflows: false, meetings: false },
-  pro: { projects: 25, notes: 75, files: 25, storageBytes: 5 * MiB, workflows: true, meetings: true },
-  ultra: { projects: 50, notes: 100, files: 50, storageBytes: 10 * MiB, workflows: true, meetings: true },
+  free: { projects: 5, notes: 25, files: 10, storageBytes: MiB, workflows: false, meetings: false, meetingAudioBytes: 0 },
+  pro: { projects: 25, notes: 75, files: 25, storageBytes: 5 * MiB, workflows: true, meetings: true, meetingAudioBytes: 16 * MiB },
+  ultra: { projects: 50, notes: 100, files: 50, storageBytes: 10 * MiB, workflows: true, meetings: true, meetingAudioBytes: 32 * MiB },
 };
 
 export function openEntitlements(db) {

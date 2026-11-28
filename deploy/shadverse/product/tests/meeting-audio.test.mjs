@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { addUser, openStore } from "../auth.mjs";
+import { copyState, inspectState, rollbackState } from "../release.mjs";
 
 const chrome = process.env.CHROMIUM || "/usr/bin/chromium";
 test("meeting audio has private sequenced storage and releases the foreground microphone", { timeout: 35000 }, async (t) => {
@@ -24,7 +25,7 @@ test("meeting audio has private sequenced storage and releases the foreground mi
   await new Promise((resolve) => reserve.close(resolve));
   const origin = "http://localhost:" + port;
   const server = spawn(process.execPath, [new URL("../server.mjs", import.meta.url).pathname], {
-    env: { PATH: process.env.PATH, PORT: String(port), JARVIS_ORIGIN: origin, JARVIS_STATE: dir },
+    env: { PATH: process.env.PATH, PORT: String(port), JARVIS_ORIGIN: origin, JARVIS_STATE: dir, JARVIS_SESSION_ADMIN: "creator" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exit = once(server, "exit");
@@ -84,8 +85,43 @@ test("meeting audio has private sequenced storage and releases the foreground mi
   assert.deepEqual(Buffer.from(await stopped.arrayBuffer()), Buffer.concat([Buffer.from(packet.data, "base64"), Buffer.from("xyz")]));
   const manifest = (await (await download(capture, owner, true)).json()).chunks;
   assert.deepEqual(manifest.map(({ seq, elapsed }) => [seq, elapsed]), [[0, 2000], [1, 4000]]);
+  const fresh = (await (await audio(begin)).json()).id;
+  assert.equal((await audio({ ...packet, id: fresh })).status, 200);
+  const backup = join(dir, "private-backup");
+  const restored = join(dir, "fresh-restore");
+  assert.equal((await copyState(dir, backup)).status, "backed_up");
+  assert.deepEqual(await rollbackState(backup, restored, 0), { status: "restored", schema: 0 });
+  assert.deepEqual(await inspectState(restored), { status: "ready", schema: 0 });
+  const copy = openStore(restored);
+  try {
+    const review = copy.prepare("SELECT state,session FROM meeting_audio WHERE id=?").get(fresh);
+    assert.equal(review.state, "interrupted");
+    assert.equal(review.session, null);
+    assert.equal(copy.prepare("SELECT count(*) AS n FROM sessions").get().n, 0);
+    const bytes = copy.prepare("SELECT data FROM meeting_audio_chunks WHERE take=? ORDER BY seq").all(capture);
+    assert.deepEqual(Buffer.concat(bytes.map(({ data }) => data)), Buffer.concat([
+      Buffer.from(packet.data, "base64"), Buffer.from("xyz"),
+    ]));
+    assert.deepEqual(
+      Buffer.from(copy.prepare("SELECT data FROM meeting_audio_chunks WHERE take=?").get(fresh).data),
+      Buffer.from(packet.data, "base64"),
+    );
+  } finally {
+    copy.close();
+  }
+  assert.equal((await audio({ operation: "pulse", id: fresh })).status, 200);
+  assert.equal((await audio({ operation: "cancel", id: fresh })).status, 200);
   assert.equal((await audio({ operation: "delete", id: capture })).status, 200);
   assert.equal((await download(capture)).status, 404);
+
+  const guardianTake = (await (await audio(begin)).json()).id;
+  const guard = (operation) => post("guardian", { operation, target: "meeting_audio" }, owner);
+  assert.equal((await post("guardian", { operation: "pause", target: "meeting_audio" }, other)).status, 403);
+  assert.equal((await guard("pause")).status, 200);
+  assert.equal((await audio({ ...packet, id: guardianTake })).status, 503);
+  assert.equal((await guard("resume")).status, 200);
+  assert.equal((await audio({ ...packet, id: guardianTake })).status, 409);
+  assert.equal((await audio({ operation: "delete", id: guardianTake })).status, 200);
 
   if (existsSync(chrome)) {
     const { chromium } = createRequire(import.meta.url)("playwright");
@@ -117,6 +153,7 @@ test("meeting audio has private sequenced storage and releases the foreground mi
     await action("meetings").click();
     await action("meeting-open-" + id).click();
     const start = page.locator("#meeting-audio-start");
+    await start.locator("[type=submit]").click();
     assert.equal(await page.evaluate(() => window.captureFixture.calls), 0);
     async function record() {
       await start.locator("[name=audioConsent]").check();
@@ -153,6 +190,15 @@ test("meeting audio has private sequenced storage and releases the foreground mi
     assert.equal(await page.evaluate(() => window.captureFixture.tracks.at(-1).readyState), "ended");
     await action("meetings").click();
     await action("meeting-open-" + id).click();
+    await record();
+    await state("recording");
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await state("stopped");
+    assert.equal(await page.evaluate(() => window.captureFixture.tracks.at(-1).readyState), "ended");
+    await page.evaluate(() => { delete document.hidden; });
     await record();
     await state("recording");
     await action("logout").click();

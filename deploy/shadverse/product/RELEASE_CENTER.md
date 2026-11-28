@@ -49,7 +49,7 @@ node deploy/shadverse/product/release.mjs backup /private/jarvis-state /private/
 node deploy/shadverse/product/release.mjs restore /private/backup-2026-11-28 /private/restore-check
 ```
 
-The backup uses SQLite's online snapshot API and checks integrity. Restore verifies a fresh copy and clears local sessions, activation codes and login attempts. Workspace uploads, Studio artifacts, meeting records and tenant binding are SQLite records included in the snapshot. Preserve optional worker or upstream state and operator configuration separately under the existing custody policy. Before pointing a service at a restored directory, verify the release and schema and exercise the restore with synthetic data in the isolated environment. Production rollback and upstream session revocation require their own procedures.
+The backup uses SQLite's online snapshot API and checks integrity. Restore verifies a fresh copy and clears local sessions, activation codes and login attempts. Workspace uploads, Studio artifacts, meeting records, retained audio chunks, and tenant binding are SQLite records included in the snapshot. Restored or prepared copies mark active captures interrupted and remove their session bindings. The bytes already accepted remain available to the restored owner. Preserve optional worker or upstream state and operator configuration separately under the existing custody policy. Before pointing a service at a restored directory, verify the release and schema and exercise the restore with synthetic data in the isolated environment. Production rollback and upstream session revocation require their own procedures.
 
 
 ## Prepare a signed additive schema update

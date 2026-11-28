@@ -36,6 +36,7 @@ export function openMeetingAudio(db, meetings) {
   `);
   const list = db.prepare(`SELECT id,state,consent,chunks,bytes,elapsed FROM meeting_audio
     WHERE meeting=? ORDER BY consent DESC,id`);
+  const interrupt = db.prepare("UPDATE meeting_audio SET state='interrupted',session=NULL WHERE session IS NOT NULL");
   const stale = db.prepare(`
     UPDATE meeting_audio SET state='interrupted',session=NULL
     WHERE session IS NOT NULL AND (lease<=? OR deadline<=? OR
@@ -64,6 +65,7 @@ export function openMeetingAudio(db, meetings) {
   }
   return {
     expire,
+    interruptAll() { interrupt.run(); },
     view,
     read(session, id, manifest) {
       expire();
@@ -73,13 +75,13 @@ export function openMeetingAudio(db, meetings) {
         ? { status: 200, meeting: row.meeting, mime, state: row.state, consent: row.consent, chunks: timeline.all(id) }
         : { status: 200, bytes: Buffer.concat(chunks.all(id).map(({ data }) => data)) };
     },
-    change(session, body) {
+    change(session, body, maxOwnerBytes = ownerBytes) {
       const operation = body?.operation;
       if (!body || typeof body.id !== "string") return invalid;
       const now = Date.now();
       db.exec("BEGIN IMMEDIATE");
       try {
-        const result = change(session, body, operation, now);
+        const result = change(session, body, operation, now, maxOwnerBytes);
         db.exec("COMMIT");
         return result;
       } catch (error) {
@@ -89,7 +91,7 @@ export function openMeetingAudio(db, meetings) {
     },
   };
 
-  function change(session, body, operation, now) {
+  function change(session, body, operation, now, maxOwnerBytes) {
     expire(now);
     if (operation === "start") {
       if (body.consent !== true || body.mime !== mime || Object.keys(body).length !== 4)
@@ -98,7 +100,7 @@ export function openMeetingAudio(db, meetings) {
       if (!meeting) return missing;
       if (meeting.state !== "open" || !meeting.consent) return conflict;
       const caps = counts.get(body.id, session.userId);
-      if (caps.active || caps.n >= 18 || caps.takes >= 4 || caps.bytes >= ownerBytes) return limit;
+      if (caps.active || caps.n >= 18 || caps.takes >= 4 || caps.bytes >= maxOwnerBytes) return limit;
       const id = randomUUID();
       create.run(id, body.id, session.id, now, now + maxDurationMs, now + leaseMs);
       return { status: 201, id, maxDurationMs, chunkBytes };
@@ -141,7 +143,7 @@ export function openMeetingAudio(db, meetings) {
     if (!data.length || data.length > chunkBytes || data.toString("base64") !== body.data ||
         (row.chunks === 0 && !data.subarray(0, 4).equals(ebml))) return invalid;
     if (row.chunks >= maxChunks || row.bytes + data.length > takeBytes ||
-        counts.get(row.meeting, session.userId).bytes + data.length > ownerBytes) return limit;
+        counts.get(row.meeting, session.userId).bytes + data.length > maxOwnerBytes) return limit;
     write.run(row.id, row.chunks, body.elapsed, now, data);
     increment.run(data.length, body.elapsed, now + leaseMs, row.id);
     return { status: 200, seq: body.seq };

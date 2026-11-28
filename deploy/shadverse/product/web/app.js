@@ -819,6 +819,7 @@ function guardianControls() {
   const featureLabels = {
     inference: t("استنتاج و بینایی", "Inference and vision"),
     device_actions: t("اقدام دستگاه", "Device actions"),
+    meeting_audio: t("ضبط جلسات", "Meeting recording"),
   };
   const actions = {
     pause: t("توقف", "Pause"), resume: t("ازسرگیری", "Resume"),

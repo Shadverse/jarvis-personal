@@ -157,6 +157,8 @@ async function copyPrivateState(source, destination, restore, { expectedSchema, 
       output.exec("BEGIN IMMEDIATE");
       try {
         output.exec("DELETE FROM sessions; DELETE FROM codes; DELETE FROM attempts;");
+        if (output.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='meeting_audio'").get())
+          output.exec("UPDATE meeting_audio SET state='interrupted',session=NULL WHERE session IS NOT NULL");
         if (release) {
           output.exec(`
             CREATE INDEX IF NOT EXISTS jarvis_session_user_expiry ON sessions(user,expires);

@@ -169,6 +169,10 @@ test("two customer processes and the Creator own separate data and execution bou
   assert.equal((await bob.api("meetings?id=" + record.id, undefined, b)).status, 404);
   assert.equal((await alice.api("meetings", { operation: "start", id: record.id, consent: true }, a)).status, 200);
   const audio = { operation: "start", id: record.id, consent: true, mime: "audio/webm;codecs=opus" };
+  const pro = (await alice.api("entitlement", undefined, a)).data;
+  const ultra = (await bob.api("entitlement", undefined, b)).data;
+  assert.equal(pro.limits.meetingAudioBytes, 16 * 1024 * 1024);
+  assert.equal(ultra.limits.meetingAudioBytes, 32 * 1024 * 1024);
   const take = await alice.api("meeting-audio", audio, a);
   assert.equal(take.status, 201);
   assert.equal((await bob.api("meeting-audio", audio, b)).status, 404);
@@ -178,6 +182,14 @@ test("two customer processes and the Creator own separate data and execution bou
   assert.deepEqual((await bob.api("documents", undefined, b)).data.files, []);
 
   const store = new DatabaseSync(join(alice.dir, "gate.sqlite"));
+  const seed = store.prepare(`INSERT INTO meeting_audio (id,meeting,state,consent,deadline,lease,bytes)
+    VALUES (?,?,'stopped',1,1,1,?)`);
+  seed.run("fixture-pro-1", record.id, 8 * 1024 * 1024);
+  seed.run("fixture-pro-2", record.id, 8 * 1024 * 1024 - 3);
+  const quotaPacket = { operation: "chunk", id: take.data.id, seq: 0, elapsed: 1, data: "GkXfowA=" };
+  assert.equal((await alice.api("meeting-audio", quotaPacket, a)).data.error, "meeting_audio_limit");
+  store.exec("DELETE FROM meeting_audio WHERE id LIKE 'fixture-pro-%'");
+  assert.equal((await alice.api("meeting-audio", quotaPacket, a)).status, 200);
   const aliceId = store.prepare("SELECT id FROM users WHERE name='alice'").get().id;
   openConversations(store).record(aliceId, "سؤال آزمایشی", "پاسخ جدا");
   assert.throws(() => store.exec("UPDATE users SET role='creator'"), /customer account mismatch/);
@@ -232,5 +244,6 @@ test("two customer processes and the Creator own separate data and execution bou
   const checked = openStore(restored, { origin: alice.env.JARVIS_ORIGIN, account: "alice" });
   assert.equal(checked.prepare("SELECT COUNT(*) AS count FROM sessions").get().count, 0);
   assert.equal(checked.prepare("SELECT COUNT(*) AS count FROM private_documents").get().count, 1);
+  assert.equal(checked.prepare("SELECT state FROM meeting_audio WHERE id=?").get(take.data.id).state, "interrupted");
   checked.close();
 });

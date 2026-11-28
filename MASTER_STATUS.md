@@ -336,3 +336,10 @@ Verified locally through the authenticated product. Meeting search is owner scop
 The existing OpenClaw MCP connection check now pins the local executable and private profile along with the endpoint. Grant expiry, replacement or revocation aborts an ongoing check and prevents publication. Two local fixtures covered access and exact CLI isolation plus abort and stale-result rejection. External OAuth and tool invocation remain blocked without an approved connector and reviewed credential owner. Executable skills and media generation likewise remain gated on approved artifacts/providers and an isolated runtime.
 
 **Continuation.** Verify custody and rollback of retained audio alongside existing Studio and Workspace artifacts. Keep external adapters and final release signing disabled.
+
+
+## Recording admission, custody and recovery
+
+Creator Guardian can pause recording and permanently interrupt already issued permits on that instance. Pro and Ultra enforce different account storage limits, in addition to per-take limits. Offline backup and restore preserve exact ordered audio bytes and invalidate active capture bindings and sessions in the restored copy. The source remains untouched. The local fixtures cover pause/resume admission, plan and scope boundaries, exact restored bytes, and unchanged document and Studio recovery.
+
+**Continuation.** Run targeted cross-module verification and record the outstanding visual, physical-device, provider, isolation and operator acceptance gates. Prepare the unsigned offline engineering snapshot only.

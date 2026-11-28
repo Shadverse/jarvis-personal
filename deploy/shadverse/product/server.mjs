@@ -544,6 +544,8 @@ const server = createServer(async (req, res) => {
     }
     if (manageGuardian) {
       const { status, ...result } = guardian.change(session.userId, body);
+      if (status === 200 && body.operation === "pause" && body.target === "meeting_audio")
+        meetingAudio.interruptAll();
       return json(status, result);
     }
     if (safety?.aborted) return json(503, { error: "feature_paused" });
@@ -685,9 +687,12 @@ const server = createServer(async (req, res) => {
     if (captureMeeting) {
       if (getSession(db, req.headers.cookie)?.id !== session.id ||
           (entitlements && !entitlements.active())) return json(401, { error: "auth" });
-      if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+      const plan = entitlements?.read();
+      if (plan ? !plan.limits.meetings : session.role !== "creator")
         return json(403, { error: "plan_required" });
-      const { status, ...result } = meetingAudio.change(session, body);
+      if (guardian?.signal("meeting_audio").aborted && !["delete", "cancel", "interrupt", "stop"].includes(body?.operation))
+        return json(503, { error: "feature_paused" });
+      const { status, ...result } = meetingAudio.change(session, body, plan?.limits.meetingAudioBytes);
       return json(status, result);
     }
     if (manageMeetings) {
