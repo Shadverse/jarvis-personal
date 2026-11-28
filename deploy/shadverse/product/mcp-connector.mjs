@@ -47,6 +47,7 @@ export async function loadMcpProbe(env = process.env, creatorPort = 18789) {
     busy = true;
     try {
       if (await endpoint() !== admitted) throw Error("MCP endpoint changed.");
+      signal.throwIfAborted();
       const result = await callLocalOpenClaw(bin, root, ["mcp", "probe", name, "--json"], signal);
       if (result.cleanupError || !Array.isArray(result.diagnostics) || result.diagnostics.length ||
           !Object.hasOwn(result.servers ?? {}, name) || Object.keys(result.servers).length !== 1)
@@ -55,7 +56,7 @@ export async function loadMcpProbe(env = process.env, creatorPort = 18789) {
       busy = false;
     }
   }
-  return { identity: createHash("sha256").update(admitted).digest("hex"), check };
+  return { identity: createHash("sha256").update(JSON.stringify([root, bin, admitted])).digest("hex"), check };
 }
 
 export function openMcpConnector(db, probe) {
@@ -78,6 +79,7 @@ export function openMcpConnector(db, probe) {
     UPDATE mcp_probe_grants SET last_checked=?,health=? WHERE owner=? AND revision=?
     AND revoked IS NULL AND expires>?
   `);
+  const active = new Map();
   return {
     inspect(owner) {
       const current = read.get(owner, probe.identity);
@@ -93,25 +95,36 @@ export function openMcpConnector(db, probe) {
       if (body.scope !== scope || Object.keys(body).length !== 3) return "integration_invalid";
       if (body.operation === "grant") {
         grant.run(owner, randomUUID(), probe.identity, Date.now() + lifetime);
+        active.get(owner)?.abort();
         return null;
       }
       if (body.operation === "revoke") {
         revoke.run(Date.now(), owner, probe.identity);
+        active.get(owner)?.abort();
         return null;
       }
       if (body.operation !== "probe") return "integration_invalid";
       const current = read.get(owner, probe.identity);
       if (!current || current.revoked || current.expires <= Date.now()) return "integration_scope";
-      let health = "reachable";
+      if (active.has(owner)) return "integration_busy";
+      const controller = new AbortController();
+      const remaining = Math.max(1, current.expires - Date.now());
+      const admitted = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(remaining)]);
+      active.set(owner, controller);
       try {
-        await probe.check(signal);
-      } catch {
-        health = "unavailable";
+        let health = "reachable";
+        try {
+          await probe.check(admitted);
+        } catch {
+          health = "unavailable";
+        }
+        const now = Date.now();
+        if (admitted.aborted || !checked.run(now, health, owner, current.revision, now).changes)
+          return "integration_scope";
+        return null;
+      } finally {
+        active.delete(owner);
       }
-      const now = Date.now();
-      if (signal.aborted || !checked.run(now, health, owner, current.revision, now).changes)
-        return "integration_scope";
-      return null;
     },
   };
 }

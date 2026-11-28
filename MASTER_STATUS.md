@@ -329,3 +329,10 @@ Locally verified foreground-only WebM/Opus capture uses a separately consented, 
 Verified locally through the authenticated product. Meeting search is owner scoped, decisions and summaries can cite exact transcript segments, DOCX includes source citations, and existing task reminders can be set after explicit approval. Approved linked summaries and decisions participate in project context review only while the meeting exists. A session-bound, expiring processing review validates exact source revisions, consent, mode and audience before returning an honest provider-disabled result. No automated output, media upload, or live participation is configured. [Meeting guide](deploy/shadverse/product/MEETINGS.md)
 
 **Continuation.** Extend connector authorization using OpenClaw's existing isolated authentication capabilities without enabling an external provider. Keep executable skills and creative media providers gated on independently approved artifacts and runtime custody.
+
+
+## Connector authorization hardening
+
+The existing OpenClaw MCP connection check now pins the local executable and private profile along with the endpoint. Grant expiry, replacement or revocation aborts an ongoing check and prevents publication. Two local fixtures covered access and exact CLI isolation plus abort and stale-result rejection. External OAuth and tool invocation remain blocked without an approved connector and reviewed credential owner. Executable skills and media generation likewise remain gated on approved artifacts/providers and an isolated runtime.
+
+**Continuation.** Verify custody and rollback of retained audio alongside existing Studio and Workspace artifacts. Keep external adapters and final release signing disabled.

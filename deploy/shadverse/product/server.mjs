@@ -615,7 +615,7 @@ const server = createServer(async (req, res) => {
         try {
           const error = await mcp.change(session.userId, body, cancel.signal);
           if (res.destroyed) return;
-          if (error) return json(error === "integration_scope" ? 403 : 400, { error });
+          if (error) return json(error === "integration_scope" ? 403 : error === "integration_busy" ? 409 : 400, { error });
           if (getSession(db, req.headers.cookie)?.id !== session.id)
             return json(401, { error: "auth" });
           return json(200, integrationView(session));
