@@ -242,19 +242,43 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     assert.equal((await otherGet(idQuery, otherCreator)).status, 404);
     assert.equal((await transition("start", { consent: false })).status, 400);
     assert.equal((await transition("start", { consent: true })).status, 200);
-    assert.equal((await note("transcript", "گفتهٔ آزمایشی", { elapsed: 300, speaker: 1, uncertain: true })).status, 200);
+    const firstSegment = (await (await note("transcript", "گفتهٔ آزمایشی", { elapsed: 300, speaker: 1, uncertain: true })).json()).entries[0];
+    assert.equal(firstSegment.seq, 1);
+    assert.equal((await note("decision", "منبع نامعتبر", { sources: [randomUUID()] })).status, 400);
     assert.equal((await transition("pause")).status, 200);
     assert.equal((await note("summary", "خلاصهٔ دستی")).status, 409);
     assert.equal((await transition("resume")).status, 200);
     assert.equal((await note("transcript", "زمان نامعتبر", { elapsed: 100, speaker: 2, uncertain: true })).status, 400);
-    assert.equal((await note("decision", "مصوبهٔ آزمایشی")).status, 200);
+    const decision = (await (await note("decision", "مصوبهٔ آزمایشی", { sources: [firstSegment.id] })).json()).entries.at(-1);
+    assert.deepEqual(decision.sources, [firstSegment.id]);
+    const query = "?q=" + encodeURIComponent("مصوبهٔ آزمایشی") + "&project=" + project;
+    assert.equal((await (await otherGet(query)).json()).meetings[0].id, created.id);
+    assert.equal((await otherGet(query, otherCreator)).status, 404);
     const item = (await (await note("action", "ساخت فایل آزمایشی", { assigned: "عضو نمونه", due: "2027-01-05" })).json()).entries.at(-1);
     assert.equal((await transition("approve_task", { entry: item.id })).status, 409);
     assert.equal((await transition("stop")).status, 200);
     const approval = await Promise.all([transition("approve_task", { entry: item.id }), transition("approve_task", { entry: item.id })]);
     assert.deepEqual(approval.map(({ status }) => status).sort(), [200, 409]);
+    const due = Date.now() + 86_400_000;
+    assert.equal((await transition("approve_reminder", { entry: item.id, due })).status, 200);
     const tasks = await fetch(origin + "/api/actions?project=" + project, { headers: creator });
-    assert.deepEqual((await tasks.json()).tasks.map(({ title }) => title), ["ساخت فایل آزمایشی"]);
+    assert.deepEqual((await tasks.json()).tasks.map(({ title, due }) => [title, due]), [["ساخت فایل آزمایشی", due]]);
+    assert.equal((await transition("knowledge_link", { entry: decision.id, linked: true })).status, 200);
+    const pipeline = (body, headers = creator) => post("/api/meeting-pipeline", body, headers);
+    const reviewInput = { operation: "review", id: created.id, stage: "summary", sources: [firstSegment.id] };
+    assert.equal((await pipeline(reviewInput, otherCreator)).status, 404);
+    assert.equal((await pipeline({ ...reviewInput, stage: "creator_advice" })).status, 404);
+    const reviewed = (await (await pipeline(reviewInput)).json());
+    assert.equal(reviewed.selected[0].text, "گفتهٔ آزمایشی");
+    const accepted = { operation: "request", approval: reviewed.approval };
+    assert.equal((await pipeline(accepted, otherCreator)).status, 404);
+    const outcome = await pipeline(accepted);
+    assert.equal(outcome.status, 503);
+    assert.equal((await outcome.json()).state, "blocked_provider");
+    assert.equal((await pipeline(accepted)).status, 404);
+    const cancel = (await (await pipeline(reviewInput)).json()).approval;
+    assert.equal((await (await pipeline({ operation: "cancel", approval: cancel })).json()).state, "canceled");
+    const stale = (await (await pipeline(reviewInput)).json()).approval;
     const exported = await otherGet(idQuery + "&export=json");
     const notes = await exported.json();
     assert.equal(notes.provenance, "manual");
@@ -268,11 +292,14 @@ from docx import Document
 doc=Document(io.BytesIO(sys.stdin.buffer.read()))
 assert "جلسهٔ آزمایشی" in doc.paragraphs[0].text
 assert "w:bidi" in doc.paragraphs[0]._p.xml
-assert any("مصوبهٔ آزمایشی" in p.text for p in doc.paragraphs)
+assert any("مصوبهٔ آزمایشی" in p.text and "#1 @ 0.3s" in p.text for p in doc.paragraphs)
 assert any("ساخت فایل آزمایشی" in p.text for p in doc.paragraphs)
 `], { input: Buffer.from(await minutes.arrayBuffer()) });
     assert.equal((await transition("delete")).status, 200);
     assert.equal((await otherGet(idQuery + "&export=json")).status, 404);
+    assert.equal((await pipeline({ operation: "request", approval: stale })).status, 409);
+    const surviving = await fetch(origin + "/api/actions?project=" + project, { headers: creator });
+    assert.equal((await surviving.json()).tasks.length, 1);
     execFileSync(python, ["-I", "-B", fixtureScript, "verify"], {
       input: JSON.stringify(artifacts),
     });

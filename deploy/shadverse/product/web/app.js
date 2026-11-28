@@ -1212,7 +1212,7 @@ app.addEventListener("submit", async (event) => {
     }
     return;
   }
-  if (page === "meetings" && ["meeting-create", "meeting-start", "meeting-entry", "meeting-audio-start"].includes(form.id)) {
+  if (page === "meetings" && form.id.startsWith("meeting-")) {
     await meetingUI.submit(form);
     return;
   }

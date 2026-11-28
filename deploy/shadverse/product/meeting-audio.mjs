@@ -70,7 +70,7 @@ export function openMeetingAudio(db, meetings) {
       const row = owned.get(id, session.userId, Date.now());
       if (!row || row.session || !row.chunks) return missing;
       return manifest
-        ? { status: 200, mime, state: row.state, consent: row.consent, chunks: timeline.all(id) }
+        ? { status: 200, meeting: row.meeting, mime, state: row.state, consent: row.consent, chunks: timeline.all(id) }
         : { status: 200, bytes: Buffer.concat(chunks.all(id).map(({ data }) => data)) };
     },
     change(session, body) {

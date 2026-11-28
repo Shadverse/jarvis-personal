@@ -139,6 +139,7 @@ export function openTasks(db) {
       if (typeof projectId !== "string" || !validId.test(projectId))
         return { error: "task_invalid" };
       if (!project.get(projectId, owner)) return { error: "project_missing" };
+      let createdTaskId;
       if (action === "task.create") {
         const name = typeof title === "string" ? title.trim() : "";
         if (
@@ -147,7 +148,8 @@ export function openTasks(db) {
           /[\x00-\x1f\x7f]/u.test(name)
         )
           return { error: "task_invalid" };
-        if (!insert.run(randomUUID(), name, Date.now(), projectId, owner).changes)
+        createdTaskId = randomUUID();
+        if (!insert.run(createdTaskId, name, Date.now(), projectId, owner).changes)
           return { error: "task_cap" };
       } else if (action === "task.acknowledgeReminder") {
         const now = Date.now();
@@ -175,7 +177,7 @@ export function openTasks(db) {
         if (!update.run(Number(completed), Date.now(), taskId, projectId, owner).changes)
           return { error: "task_missing" };
       }
-      return { status: "completed", ...list(owner, projectId) };
+      return { status: "completed", ...list(owner, projectId), ...(createdTaskId ? { createdTaskId } : {}) };
     },
   };
 }

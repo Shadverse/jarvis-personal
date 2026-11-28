@@ -20,3 +20,17 @@ Pause flushes pending audio and disables the input track. Resume reuses the same
 An active capture has a 30-second server lease, a 15-minute maximum wall-clock window, at most 512 ordered chunks of 256 KiB, and at most 8 MiB per take. Each owner can retain at most 32 MiB across 18 takes and four per meeting. Every chunk is reauthorized and stored with its sequence, relative time and arrival time. A stopped or interrupted take supports private download and a JSON chunk manifest through the same endpoint. Records and audio are removed on meeting deletion or retention expiry. Previously made backups have their own retention.
 
 Chromium with a synthetic microphone exercised genuine WebM/Opus recording, permission denial, pause, resume, stop, cancel, navigation and sign-out. Physical microphone and supported mobile behavior remain live acceptance tasks.
+
+## Search, sources and outputs
+
+Search matches titles and exact recorded text within the signed-in owner's meetings. The API also supports an owned project filter. Manual summaries, decisions, and action items can reference up to eight transcript segments in the same meeting. Exact text, relative time, anonymous speaker index, uncertainty flag, and these references are kept in the JSON export. PDF and DOCX minutes include sequence and elapsed-time citations when supplied.
+
+After creating a reviewed task from a closed meeting, explicitly choose a follow-up time to set its existing private task reminder. Closed summaries and decisions can be linked as project knowledge. This adds an expiring reference to the meeting itself. The Creator's existing project context preview can retrieve it, but Send still requires reviewed source selection. Deleting or expiring the meeting removes this reference and raw audio. Previously approved tasks and their reminders are independent project records.
+
+## Permissioned processing review
+
+A private review selects exact source references for transcription, diarization, vision, summarization, action extraction, participation, advice, or moderation. Select a stopped take for audio stages, transcript segments for text stages, or a validated owned Workspace image up to 512 KiB for the vision stage. Images are reviewed by reference. This workflow never starts a camera. Speaker labels in the review retain their manual uncertainty.
+
+Audience and mode are checked server-side. Public participation and moderation require an open meeting and an appropriate mode. Private advice requires the configured Bootstrap Creator in advisor mode. That Creator can explicitly preview approved project knowledge from Bootstrap, subject to its existing scope and revision rules. Tenant instances cannot access that realm.
+
+Reviews expire after two minutes, can be canceled, and are single-use and session-bound. The product rechecks the exact sources, consent, audience, and eligible context when processing is requested. Changed, missing, or unapproved scopes fail. A valid request reports that no approved provider is configured. There is no queued inference, automated transcript, external call, or participant message. Live AI and actual Persian diarization continue to require their own implementation and provider acceptance.

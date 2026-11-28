@@ -322,3 +322,10 @@ The final visual package remains frozen while provider-backed creative generatio
 Locally verified foreground-only WebM/Opus capture uses a separately consented, session-bound take and current meeting/entitlement checks on each chunk. It includes a bounded queue, lease, ordered storage, private WebM and manifest export, and cascade deletion. Chromium with a synthetic microphone verified real browser capture and acquisition/teardown behavior. Physical device acceptance and transcription remain pending. [Meeting guide](deploy/shadverse/product/MEETINGS.md)
 
 **Continuation.** Add provider-neutral source-bound meeting processing requests and complete manual transcript provenance and output links. Keep automated processing disabled without an authorized provider.
+
+
+## Meeting output and processing review
+
+Verified locally through the authenticated product. Meeting search is owner scoped, decisions and summaries can cite exact transcript segments, DOCX includes source citations, and existing task reminders can be set after explicit approval. Approved linked summaries and decisions participate in project context review only while the meeting exists. A session-bound, expiring processing review validates exact source revisions, consent, mode and audience before returning an honest provider-disabled result. No automated output, media upload, or live participation is configured. [Meeting guide](deploy/shadverse/product/MEETINGS.md)
+
+**Continuation.** Extend connector authorization using OpenClaw's existing isolated authentication capabilities without enabling an external provider. Keep executable skills and creative media providers gated on independently approved artifacts and runtime custody.

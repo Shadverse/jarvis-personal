@@ -35,6 +35,7 @@ import { openIntegrations } from "./integrations.mjs";
 import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
 import { rankContext } from "./memory-context.mjs";
 import { meetingAudioBodyLimit, openMeetingAudio } from "./meeting-audio.mjs";
+import { openMeetingPipeline } from "./meeting-pipeline.mjs";
 import { openMeetings } from "./meetings.mjs";
 import { openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
@@ -124,6 +125,14 @@ const bootstrap = customer ? null : openBootstrap(db, memory.ownsScope, gateway?
 const bootstrapCreator = process.env.JARVIS_BOOTSTRAP_CREATOR?.toLowerCase() ?? gateway?.creator;
 const canBootstrap = (user) =>
   Boolean(bootstrap && user.role === "creator" && user.name.toLowerCase() === bootstrapCreator);
+const meetingPipeline = openMeetingPipeline({
+  meetings, meetingAudio, documents,
+  creator: canBootstrap,
+  context(session, project, query) {
+    if (!canBootstrap(session) || !memory.ownsScope(session.userId, project)) return null;
+    return rankContext(query, bootstrap.context(session.userId, project), [], gateway?.token ?? "\0");
+  },
+});
 const sessionAdmin = process.env.JARVIS_SESSION_ADMIN?.toLowerCase() ?? gateway?.creator;
 const canRevokeMembers = (user) =>
   user.role === "creator" && user.name.toLowerCase() === sessionAdmin;
@@ -137,7 +146,7 @@ const models = modelPolicy && createModelRegistry(db, modelPolicy);
 const customerRoutes = new Set([
   "/api/activate", "/api/login", "/api/logout", "/api/session", "/api/conversation",
   "/api/actions", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
-  "/api/devices", "/api/entitlement", "/api/meetings", "/api/meeting-audio",
+  "/api/devices", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
 ]);
 const skillInventory = customer ? null : await loadSkillInventory(process.env, gateway?.port).catch(() => {
   console.error("Invalid OpenClaw skills inventory profile.");
@@ -202,6 +211,7 @@ function lookupContext(session, options, message) {
     message,
     [
       ...memory.list(session.userId, options.projectId),
+      ...meetings.context(session.userId, options.projectId),
       ...(options.includeBootstrap ? bootstrap.context(session.userId, options.projectId) : []),
     ],
     options.includeHistory ? conversations.recentQuestions(session.userId, options.projectId) : [],
@@ -317,6 +327,12 @@ const server = createServer(async (req, res) => {
         const result = actions.listTasks(session.userId, projectId);
         return json(actionStatus(result), result);
       }
+      if (path === "/api/meeting-pipeline") {
+        if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+          return json(403, { error: "plan_required" });
+        const { status, ...result } = meetingPipeline.catalog(session.userId, url.searchParams.get("meeting"));
+        return json(status, result);
+      }
       if (path === "/api/meeting-audio") {
         if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
           return json(403, { error: "plan_required" });
@@ -339,7 +355,7 @@ const server = createServer(async (req, res) => {
         const format = url.searchParams.get("export");
         const { status, bytes, ...result } = format
           ? await meetings.export(session.userId, id, format, url.searchParams.get("lang") !== "en")
-          : meetings.view(session.userId, id);
+          : meetings.view(session.userId, id, url.searchParams.get("q") ?? "", url.searchParams.get("project"));
         if (bytes) {
           if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
           res.writeHead(200, {
@@ -442,6 +458,7 @@ const server = createServer(async (req, res) => {
     const manageStudio = path === "/api/studio";
     const manageMeetings = path === "/api/meetings";
     const captureMeeting = path === "/api/meeting-audio";
+    const processMeeting = path === "/api/meeting-pipeline";
     const executeAction = path === "/api/actions";
     const manageWorkflows = path === "/api/workflows";
     const manageDevices = path === "/api/devices";
@@ -461,6 +478,7 @@ const server = createServer(async (req, res) => {
       manageStudio ||
       manageMeetings ||
       captureMeeting ||
+      processMeeting ||
       executeAction ||
       manageWorkflows ||
       manageDevices ||
@@ -655,6 +673,14 @@ const server = createServer(async (req, res) => {
           ? actionIntents.execute(session, body)
           : actions.execute(session.userId, body);
       return json(actionStatus(result), result);
+    }
+    if (processMeeting) {
+      if (getSession(db, req.headers.cookie)?.id !== session.id ||
+          (entitlements && !entitlements.active())) return json(401, { error: "auth" });
+      if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+        return json(403, { error: "plan_required" });
+      const { status, ...result } = meetingPipeline.change(session, body);
+      return json(status, result);
     }
     if (captureMeeting) {
       if (getSession(db, req.headers.cookie)?.id !== session.id ||

@@ -1,7 +1,7 @@
 import { createMeetingRecorder } from "./meeting-recorder.js";
 
 export function createMeetingUI({ api, t, safe, button, title, user, active, render, show, onAuth }) {
-  let data = null, projects = [], busy = false, audio = null;
+  let data = null, projects = [], busy = false, audio = null, pipeline = null, review = null;
   const recorder = createMeetingRecorder({
     api,
     visible: () => active() && !document.hidden && Boolean(user()),
@@ -52,6 +52,54 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
   function options(labels) {
     return Object.entries(labels).map(([id, label]) => `<option value="${id}">${label}</option>`).join("");
   }
+  function pipelineView(item) {
+    const labels = {
+      transcription: t("تبدیل صدا به متن", "Transcription"),
+      diarization: t("تفکیک گویندگان فارسی", "Persian speaker segmentation"),
+      vision: t("بررسی تصویر", "Image understanding"),
+      summary: t("خلاصه", "Summarization"), action_items: t("استخراج اقدام", "Action item extraction"),
+      public_participation: t("مشارکت عمومی", "Public participation"),
+      creator_advice: t("مشاورهٔ خصوصی سازنده", "Private Creator advice"),
+      moderation: t("گردانندگی جلسه", "Moderation"),
+    };
+    const candidates = [
+      ...(audio?.recordings ?? []).filter((row) => row.state === "stopped" && row.bytes)
+        .map(({ id, elapsed }) => ({ id, title: t("صدا", "Audio") + " · " + Math.round(elapsed / 1000) + "s" })),
+      ...pipeline.images.map(({ id, name }) => ({ id, title: name })),
+      ...data.entries.filter(({ kind }) => kind === "transcript")
+        .map(({ id, seq, text }) => ({ id, title: "#" + seq + " · " + text })),
+    ];
+    return `<section class="stack"><h3>${t("بازبینی پردازش جلسه", "Review meeting processing")}</h3>
+      <p class="sub">${t("ارائه‌دهندهٔ مجاز فعال نیست. بازبینی هیچ پردازش خارجی را اجرا نمی‌کند.", "No approved provider is enabled. Review does not start external processing.")}</p>
+      ${review ? `<div class="stack"><p>${t("منابع بازبینی‌شده", "Reviewed sources")} · <bdi>${review.selected.length}</bdi></p>
+        ${review.selected.map((source) => `<p><bdi>${source.sequence ? "#" + source.sequence + " · " : ""}${safe(source.text ?? source.title ?? source.id)}</bdi></p>`).join("")}
+        ${review.approvedContext.map(({ text }) => `<p><bdi>${safe(text)}</bdi></p>`).join("")}
+        ${button("meeting-pipeline-request", t("بررسی امکان پردازش", "Check processing availability"))}
+        ${button("meeting-pipeline-cancel", t("لغو بازبینی", "Cancel review"))}</div>`
+        : !item.withdrawn && item.consent && candidates.length ? `<form id="meeting-pipeline-review" class="stack">
+          <label>${t("مرحله", "Stage")} <select name="stage">${pipeline.stages.map(({ id }) =>
+            `<option value="${id}">${labels[id]}</option>`).join("")}</select></label>
+          <label>${t("منبع متناسب با مرحله", "Source matching the stage")} <select name="sources" multiple required>${candidates.map(({ id, title }) =>
+            `<option value="${safe(id)}">${safe(title)}</option>`).join("")}</select></label>
+          ${user()?.bootstrap ? `<label>${t("درخواست زمینهٔ سازمانی اختیاری", "Optional organizational context query")} <input name="contextQuery" maxlength="200"></label>` : ""}
+          <button type="submit" class="primary">${t("بازبینی منابع", "Review sources")}</button></form>` : ""}
+    </section>`;
+  }
+  async function process(body) {
+    const requester = user(), meeting = data?.meeting?.id;
+    try {
+      const result = await api("meeting-pipeline", body);
+      if (requester === user() && active() && data?.meeting?.id === meeting)
+        review = result.state === "review" ? result : null;
+    } catch (error) {
+      if (requester !== user() || !active() || data?.meeting?.id !== meeting) return;
+      review = null;
+      show(error.message === "meeting_provider_unavailable"
+        ? t("ارائه‌دهندهٔ مجاز فعال نیست.", "No approved provider is enabled.")
+        : t("منابع یا مجوز پردازش معتبر نیستند.", "Sources or processing permissions are invalid."));
+    }
+    if (requester === user() && active()) render();
+  }
   function view() {
     const item = data?.meeting;
     const allowed = user()?.role === "creator" || user()?.entitlement?.limits.meetings;
@@ -61,6 +109,7 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
       <p class="sub">${t("ثبت دستی و ضبط صوتی خصوصی. دوربین و مشارکت زنده غیرفعال‌اند.", "Private manual notes and optional audio. Camera and live participation are unavailable.")}</p>
       ${button("meeting-list", t("فهرست جلسات", "Meeting list"))}
       ${!data ? "" : !item ? `
+      <form id="meeting-search" class="controls"><label>${t("جست‌وجوی جلسه", "Search meetings")} <input name="query" maxlength="120"></label><button type="submit" class="outline">${t("جست‌وجو", "Search")}</button></form>
       ${data.meetings.map((row) => `<div class="work-row"><bdi>${safe(row.title)}</bdi>
         ${button("meeting-open-" + row.id, t("باز کردن", "Open"))}</div>`).join("")}
       ${projects.length ? `<form id="meeting-create" class="stack">
@@ -76,6 +125,7 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
       <p>${{ ready: t("در انتظار رضایت", "Consent pending"), open: t("ثبت دستی فعال", "Manual entry active"),
         paused: t("مکث", "Paused"), closed: t("پایان‌یافته", "Closed") }[item.state]}</p>
       ${audioView(item)}
+      ${pipeline ? pipelineView(item) : ""}
       ${item.state === "ready" ? `<form id="meeting-start" class="stack">
         <label><input type="checkbox" name="consent" required> ${t("همهٔ شرکت‌کنندگان با ثبت و نگهداری متن دستی موافقت کرده‌اند.", "All participants agreed to manual notes and retention.")}</label>
         <button type="submit" class="primary">${t("شروع ثبت دستی", "Start manual notes")}</button></form>` : ""}
@@ -93,31 +143,47 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
         <fieldset><legend>${t("برای اقدام", "For action items")}</legend>
         <label>${t("مسئول", "Assignee")} <input name="assigned" maxlength="80"></label>
         <label>${t("مهلت", "Due date")} <input type="date" name="due"></label></fieldset>
+        ${data.entries.some(({ kind }) => kind === "transcript") ? `<label>${t("منابع برای خلاصه، مصوبه یا اقدام", "Transcript sources for summaries, decisions or actions")}
+          <select name="sources" multiple>${data.entries.filter(({ kind }) => kind === "transcript").map(({ id, seq, text }) =>
+            `<option value="${safe(id)}">#${seq} · ${safe(text)}</option>`).join("")}</select></label>` : ""}
         <button type="submit" class="primary">${t("افزودن یادداشت", "Add entry")}</button></form>` : ""}
       ${data.entries.map((entry) => `<div class="work-row"><bdi>${kindLabels[entry.kind]} · ${safe(entry.text)}
         ${entry.kind === "transcript" ? ` · ${entry.elapsed / 1000}s · ${entry.speaker}${entry.uncertain ? "?" : ""}` : ""}
-        ${entry.assigned ? " · " + safe(entry.assigned) : ""}${entry.due ? " · " + safe(entry.due) : ""}</bdi>
+        ${entry.assigned ? " · " + safe(entry.assigned) : ""}${entry.due ? " · " + safe(entry.due) : ""}
+        ${entry.sources.map((id) => " · #" + data.entries.find((row) => row.id === id)?.seq).join("")}</bdi>
+        ${item.state === "closed" && !item.withdrawn && ["summary", "decision"].includes(entry.kind)
+          ? button("meeting-knowledge-" + (entry.linked ? "unlink-" : "link-") + entry.id, entry.linked
+            ? t("حذف پیوند دانش پروژه", "Unlink project knowledge") : t("پیوند به دانش پروژه", "Link as project knowledge")) : ""}
+        ${item.state === "closed" && entry.task ? `<form id="meeting-reminder-${entry.id}"><label>${t("زمان یادآوری وظیفه", "Task reminder time")}
+          <input type="datetime-local" name="due" required></label><button type="submit" class="outline">${t("تأیید یادآوری", "Approve reminder")}</button></form>` : ""}
         ${item.state === "closed" && entry.kind === "action" && !entry.promoted ? button("meeting-task-" + entry.id, t("تأیید ساخت وظیفه", "Approve task creation")) : ""}</div>`).join("")}
       ${item.state === "closed" ? ["json", ...data.formats].map((format) =>
         `<a class="outline" href="/api/meetings?id=${encodeURIComponent(item.id)}&export=${format}&lang=${document.documentElement.lang}">${t("دریافت", "Download")} ${format.toUpperCase()}</a>`).join("") : ""}
       ${button("meeting-delete", t("حذف جلسه", "Delete meeting"))}`}
     </section>`;
   }
-  async function load({ id, body } = {}) {
+  async function load({ id, body, query } = {}) {
     if (busy) return;
     const requester = user();
     busy = true;
     try {
-      const result = await api("meetings" + (id ? "?id=" + encodeURIComponent(id) : ""), body);
+      const result = await api("meetings" + (id ? "?id=" + encodeURIComponent(id) : query ? "?q=" + encodeURIComponent(query) : ""), body);
       if (!result.meeting) {
         const workspace = await api("actions");
         if (user() !== requester || !active()) return;
         projects = workspace.projects;
       }
       if (user() === requester && active()) {
-        if (data?.meeting?.id !== result.meeting?.id) audio = null;
+        if (data?.meeting?.id !== result.meeting?.id) audio = pipeline = review = null;
         data = result;
-        if (result.meeting) await recordings(result.meeting.id, requester);
+        if (result.meeting) {
+          const target = result.meeting.id;
+          const [catalog] = await Promise.all([
+            api("meeting-pipeline?meeting=" + encodeURIComponent(target)),
+            recordings(target, requester),
+          ]);
+          if (user() === requester && active() && data?.meeting?.id === target) pipeline = catalog;
+        }
       }
     } catch (error) {
       if (user() !== requester || !active()) return;
@@ -133,20 +199,33 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
     }
   }
   function submit(form) {
-    const fields = Object.fromEntries(new FormData(form));
+    const submitted = new FormData(form);
+    const fields = Object.fromEntries(submitted);
     form.querySelector("[type=submit]").disabled = true;
+    if (form.id === "meeting-search") return load({ query: fields.query });
     if (form.id === "meeting-create") {
       const { participants, retention, ...values } = fields;
       return load({ body: { operation: "create", ...values, participants: Number(participants), retention: Number(retention) } });
     }
     const id = data.meeting.id;
+    if (form.id === "meeting-pipeline-review") return process({
+      operation: "review", id, stage: fields.stage, sources: submitted.getAll("sources"),
+      ...(fields.contextQuery?.trim() ? { contextQuery: fields.contextQuery.trim() } : {}),
+    });
+    if (form.id.startsWith("meeting-reminder-")) return load({ body: {
+      operation: "approve_reminder", id, entry: form.id.slice("meeting-reminder-".length),
+      due: new Date(fields.due).valueOf(),
+    } });
     if (form.id === "meeting-audio-start") return recorder.start(id, fields.audioConsent === "on");
     if (form.id === "meeting-start") return load({ body: { operation: "start", id, consent: fields.consent === "on" } });
     const { kind, text } = fields;
     return load({ body: {
       operation: "append", id, kind, text,
       ...(kind === "transcript" ? { elapsed: Number(fields.elapsed) * 1000, speaker: Number(fields.speaker), uncertain: fields.uncertain === "on" } :
-        kind === "action" ? { assigned: fields.assigned, due: fields.due } : {}),
+        {
+          ...(kind === "action" ? { assigned: fields.assigned, due: fields.due } : {}),
+          sources: submitted.getAll("sources"),
+        }),
     } });
   }
   async function click(action) {
@@ -174,6 +253,10 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
       if (requester === user() && active()) render();
       return;
     }
+    if (action.startsWith("meeting-pipeline-") && review)
+      return process({ operation: action.slice("meeting-pipeline-".length), approval: review.approval });
+    const knowledge = /^meeting-knowledge-(link|unlink)-([a-z0-9-]+)$/u.exec(action);
+    if (knowledge) return load({ body: { operation: "knowledge_link", id, entry: knowledge[2], linked: knowledge[1] === "link" } });
     if (action.startsWith("meeting-task-"))
       return load({ body: { operation: "approve_task", id, entry: action.slice("meeting-task-".length) } });
     const operation = action.slice("meeting-".length);
@@ -183,5 +266,5 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
       return load({ body: { operation, id } });
     }
   }
-  return { view, load, submit, click, leave: recorder.leave, clear() { recorder.leave(); data = audio = null; projects = []; busy = false; } };
+  return { view, load, submit, click, leave: recorder.leave, clear() { recorder.leave(); data = audio = pipeline = review = null; projects = []; busy = false; } };
 }

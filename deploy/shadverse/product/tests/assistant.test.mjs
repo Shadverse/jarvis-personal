@@ -618,6 +618,49 @@ test(
     assert.notEqual(skillState.skills[0].digest, pin.digest);
     skillState = await (await post(realm, { revision: skillState.revision, package: pack }, owner)).json();
     assert.equal(skillState.skills[0].active, false);
+    const meeting = (await (await post("/api/meetings", {
+      operation: "create", title: "جلسهٔ آزمایشی", project: ownProject, mode: "advisor",
+      retention: 7, participants: 2,
+    }, owner)).json()).meeting;
+    const meetingWrite = (operation, fields = {}) =>
+      post("/api/meetings", { operation, id: meeting.id, ...fields }, owner);
+    await meetingWrite("start", { consent: true });
+    const transcript = (await (await meetingWrite("append", {
+      kind: "transcript", text: "اصل آزمایشی گفت‌وگو", elapsed: 500, speaker: 1, uncertain: true,
+    })).json()).entries[0];
+    const decision = (await (await meetingWrite("append", {
+      kind: "decision", text: "پژواک اختصاصی", sources: [transcript.id],
+    })).json()).entries.at(-1);
+    const advisor = await post("/api/meeting-pipeline", {
+      operation: "review", id: meeting.id, stage: "creator_advice", sources: [transcript.id],
+      contextQuery: "بودجه آزمایشی",
+    }, owner);
+    assert.equal(advisor.status, 200);
+    const privateReview = await advisor.json();
+    assert.equal(privateReview.audience, "creator");
+    assert.ok(privateReview.approvedContext[0].text.includes("بودجه آزمایشی"));
+    assert.equal(privateReview.selected[0].uncertain, true);
+    await meetingWrite("stop");
+    assert.equal((await post("/api/meeting-pipeline", {
+      operation: "request", approval: privateReview.approval,
+    }, owner)).status, 409);
+    const contextPreview = (projectId) => findOrg("پژواک اختصاصی", projectId, false);
+    assert.deepEqual((await (await contextPreview(ownProject)).json()).context, []);
+    assert.equal((await meetingWrite("knowledge_link", { entry: decision.id, linked: true })).status, 200);
+    assert.deepEqual((await (await contextPreview(null)).json()).context, []);
+    const linked = (await (await contextPreview(ownProject)).json()).context;
+    assert.equal(linked[0].id, "meeting:" + decision.id);
+    const meetingTurn = {
+      message: "پژواک اختصاصی", projectId: ownProject,
+      memoryContext: {
+        projectId: ownProject, includeBootstrap: false, includeHistory: false,
+        refs: linked.map(({ id, updated, kind }) => [id, updated, kind]),
+      },
+    };
+    assert.equal((await post("/api/chat", meetingTurn, owner)).status, 200);
+    assert.match(requests.at(-1).body.input, /پژواک اختصاصی/u);
+    assert.equal((await meetingWrite("delete")).status, 200);
+    assert.equal((await post("/api/chat", meetingTurn, owner)).status, 409);
     const streamed = await post("/api/chat", { message: "جریان پاسخ", stream: true }, owner);
     assert.match(streamed.headers.get("content-type"), /^text\/event-stream/u);
     assert.equal(streamed.headers.get("x-accel-buffering"), "no");
