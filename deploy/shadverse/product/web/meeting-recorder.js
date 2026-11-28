@@ -19,8 +19,13 @@ export function createMeetingRecorder({ api, visible, render }) {
   function abandon(take, next, operation) {
     if (current !== take) return;
     current = null;
-    if (take.recorder && take.recorder.state !== "inactive") take.recorder.stop();
-    release(take);
+    try {
+      if (take.recorder && take.recorder.state !== "inactive") take.recorder.stop();
+    } catch {
+      // The browser can report an invalid recorder state just before teardown.
+    } finally {
+      release(take);
+    }
     publish(next);
     if (take.id) void request({ operation, id: take.id }).catch(() => {});
   }

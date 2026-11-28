@@ -265,6 +265,14 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     assert.deepEqual((await tasks.json()).tasks.map(({ title, due }) => [title, due]), [["ساخت فایل آزمایشی", due]]);
     assert.equal((await transition("knowledge_link", { entry: decision.id, linked: true })).status, 200);
     const pipeline = (body, headers = creator) => post("/api/meeting-pipeline", body, headers);
+    const image = await post("/api/documents", { operation: "add", name: "visual.png", content: fixtures.png }, creator);
+    assert.equal(image.status, 200);
+    const ownImage = (await image.json()).files.find(({ name }) => name === "visual.png").id;
+    const vision = { operation: "review", id: created.id, stage: "vision", sources: [ownImage] };
+    assert.equal((await pipeline({ ...vision, sources: [ids.png] })).status, 404);
+    const visual = await (await pipeline(vision)).json();
+    assert.deepEqual(Object.keys(visual.selected[0]).sort(), ["id", "kind", "revision", "title"]);
+    assert.equal((await pipeline({ operation: "request", approval: visual.approval })).status, 503);
     const reviewInput = { operation: "review", id: created.id, stage: "summary", sources: [firstSegment.id] };
     assert.equal((await pipeline(reviewInput, otherCreator)).status, 404);
     assert.equal((await pipeline({ ...reviewInput, stage: "creator_advice" })).status, 404);

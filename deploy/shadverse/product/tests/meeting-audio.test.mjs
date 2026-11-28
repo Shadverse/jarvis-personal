@@ -80,6 +80,11 @@ test("meeting audio has private sequenced storage and releases the foreground mi
   assert.equal((await audio({ ...packet, seq: 1, elapsed: 4000, data: "eHl6" })).status, 200);
   assert.equal((await audio({ operation: "stop", id: capture })).status, 200);
   assert.equal((await download(capture, other)).status, 404);
+  const transcription = { operation: "review", id, stage: "transcription", sources: [capture] };
+  const reviewed = await post("meeting-pipeline", transcription, owner);
+  assert.equal(reviewed.status, 200);
+  assert.equal((await reviewed.json()).selected[0].chunks, 2);
+  assert.equal((await post("meeting-pipeline", transcription, other)).status, 404);
   const stopped = await download(capture);
   assert.equal(stopped.headers.get("content-type"), "audio/webm");
   assert.deepEqual(Buffer.from(await stopped.arrayBuffer()), Buffer.concat([Buffer.from(packet.data, "base64"), Buffer.from("xyz")]));

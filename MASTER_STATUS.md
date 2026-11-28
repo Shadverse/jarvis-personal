@@ -343,3 +343,9 @@ The existing OpenClaw MCP connection check now pins the local executable and pri
 Creator Guardian can pause recording and permanently interrupt already issued permits on that instance. Pro and Ultra enforce different account storage limits, in addition to per-take limits. Offline backup and restore preserve exact ordered audio bytes and invalidate active capture bindings and sessions in the restored copy. The source remains untouched. The local fixtures cover pause/resume admission, plan and scope boundaries, exact restored bytes, and unchanged document and Studio recovery.
 
 **Continuation.** Run targeted cross-module verification and record the outstanding visual, physical-device, provider, isolation and operator acceptance gates. Prepare the unsigned offline engineering snapshot only.
+
+## Meeting and recovery engineering snapshot
+
+The targeted cross-module pass completed 21 tests, with no failures or skips. It covers authenticated product paths, synthetic microphone capture in Chromium, ordered WebM storage, reviewed meeting sources and task reminders, connector cancellation and offline recovery. The teardown path was rechecked after ensuring an unexpected recorder-stop error still releases its tracks. The unsigned source snapshot remains engineering-only.
+
+**Next implementation checkpoint.** Add an isolated media decoder and segment validation at the meeting processing boundary. Prove its resource limits and interval integrity using synthetic audio. Add a transcription or diarization adapter only after an exact provider/runtime and its data policy are approved. Actual desktop/mobile device and output acceptance, executable skill custody, external OAuth, creative media, visual approval and final release stay open.
