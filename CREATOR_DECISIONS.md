@@ -28,3 +28,10 @@ Routine engineering work continues independently.
 - Keep the existing staging deployment unchanged. Prepare one consolidated release after evidence-based development readiness reaches 80 points and critical gates pass.
 - Choose and authorize each specific OpenClaw account/model only after the official account, terms, quota, zero marginal cost and runtime policy review. A tenant provider requires a dedicated owned runtime and a separate allowance. No paid credentials or fallbacks are approved.
 - F01 implementation does not authorize deployment or the start of F02. [Product readiness](PRODUCT_READINESS.md)
+
+
+## F02 development boundary
+
+- F02 was approved for development only. Keep existing staging, proxy, credentials and visual identity unchanged. Authorize physical browser and paired-device acceptance separately.
+- A native or provider speech path is accepted only with proven locale support and reviewed data handling. A live vision route requires the exact approved zero-cost provider and effective deny-all tool policy. No cloud speech or paid route was authorized.
+- Keep the Windows camera issue open until reproduced on real Windows. F03 requires a separate instruction. [F02 acceptance procedure](deploy/shadverse/product/VOICE_VISION_DEVICES.md)

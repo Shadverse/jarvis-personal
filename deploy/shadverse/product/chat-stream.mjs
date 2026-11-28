@@ -1,6 +1,7 @@
 import { readEvents } from "./stream-events.mjs";
 
-export async function readGatewayChatStream(upstream, secret, started, emit) {
+export async function readGatewayChatStream(upstream, secret, started, emit, { rejectTools = false } = {}) {
+  const secrets = Array.isArray(secret) ? secret : [secret];
   let held = "",
     firstTextMs = null;
   function visible(value) {
@@ -9,11 +10,17 @@ export async function readGatewayChatStream(upstream, secret, started, emit) {
     emit(value);
   }
   for await (const { event, payload } of readEvents(upstream)) {
+    if (rejectTools && (event.includes("function_call") || payload?.item?.type?.endsWith?.("_call")))
+      return { result: null, firstTextMs };
     if (event === "response.output_text.delta" && typeof payload?.delta === "string") {
       const incoming = held + payload.delta;
-      if (incoming.includes(secret)) return { result: null, firstTextMs };
-      let suffix = Math.min(secret.length - 1, incoming.length);
-      while (suffix > 0 && !secret.startsWith(incoming.slice(-suffix))) suffix--;
+      if (secrets.some((value) => incoming.includes(value))) return { result: null, firstTextMs };
+      let suffix = 0;
+      for (const value of secrets) {
+        let matched = Math.min(value.length - 1, incoming.length);
+        while (matched > suffix && !value.startsWith(incoming.slice(-matched))) matched--;
+        suffix = Math.max(suffix, matched);
+      }
       const end = incoming.length - suffix;
       visible(incoming.slice(0, end));
       held = incoming.slice(end);

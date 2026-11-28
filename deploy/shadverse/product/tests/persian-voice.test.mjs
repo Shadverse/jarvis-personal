@@ -25,12 +25,18 @@ test(
     await addUser(db, "creator", password, "creator");
     db.close();
     const requests = [];
-    let canceled = false;
+    let canceled = false, finishInitial;
+    let failNext = false;
     const gateway = createServer(async (req, res) => {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
       requests.push({ input: body.input, auth: req.headers.authorization, stream: body.stream });
+      if (failNext) {
+        failNext = false;
+        res.writeHead(502).end();
+        return;
+      }
       if (body.input === "لغو") {
         res.once("close", () => {
           canceled = true;
@@ -40,6 +46,7 @@ test(
       res.setHeader("Content-Type", "text/event-stream");
       const emit = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       emit("response.output_text.delta", { delta: "درود " });
+      if (requests.length === 1) await new Promise((resolve) => { finishInitial = resolve; });
       emit("response.completed", { response: { status: "completed", output: [
         { type: "message", role: "assistant", content: [{ type: "output_text", text: "درود از جارویس" }] },
       ] } });
@@ -95,6 +102,10 @@ test(
           if (!this.processLocally || this.lang !== "fa-IR")
             throw Error("Remote recognition attempted");
           window.speechFixture.starts++;
+          if (window.speechFixture.error) {
+            this.onerror({ error: window.speechFixture.error });
+            return;
+          }
           const transcript = window.speechFixture.next
             ? window.speechFixture.next.shift()
             : window.speechFixture.transcript;
@@ -112,7 +123,7 @@ test(
         value: {
           getVoices: () => [
             { lang: "fa-IR", localService: false },
-            { lang: "fa-IR", localService: true },
+            ...(window.speechFixture.remoteOnly ? [] : [{ lang: "fa-IR", localService: true }]),
           ],
           speak(utterance) {
             window.speechFixture.spoken.push([utterance.text, utterance.voice.localService]);
@@ -135,6 +146,10 @@ test(
     await page.locator('nav [data-action="voice"]').click();
     const mic = page.locator('[data-action="mic"]');
     await mic.click();
+    await page.getByText("درود", { exact: true }).waitFor();
+    assert.equal(await page.locator("#voice-transcript").textContent(), "سلام");
+    assert.equal(await page.evaluate(() => window.speechFixture.spoken.length), 0);
+    finishInitial();
     await page.waitForFunction(() => window.speechFixture.spoken.length === 1);
     assert.deepEqual(await page.evaluate(() => window.speechFixture.spoken), [
       ["درود از جارویس", true],
@@ -165,7 +180,7 @@ test(
       }, 2000);
     });
     await mic.click();
-    await page.locator('.voice-stage[data-state="idle"]').waitFor();
+    await page.locator('.voice-stage[data-state="paused"]').waitFor();
 
     await page.evaluate(() => {
       window.speechFixture.status = "unavailable";
@@ -194,7 +209,7 @@ test(
       ["نوبت اول", "نوبت دوم"],
     );
     await page.locator('[data-action="mic-continuous"]').click();
-    await page.locator('.voice-stage[data-state="idle"]').waitFor();
+    await page.locator('.voice-stage[data-state="paused"]').waitFor();
     await page.evaluate(() => {
       window.speechFixture.next = null;
       window.speechFixture.transcript = "توقف پخش";
@@ -203,9 +218,43 @@ test(
     await mic.click();
     await page.locator('.voice-stage[data-state="speaking"]').waitFor();
     await mic.click();
-    await page.locator('.voice-stage[data-state="idle"]').waitFor();
+    await page.locator('.voice-stage[data-state="paused"]').waitFor();
     assert.equal(await page.evaluate(() => window.speechFixture.canceled), 1);
     await page.locator('nav [data-action="monitor"]').click();
     assert.match(await page.locator('[data-voice-metric="interruptMs"]').textContent(), /^\d+$/u);
+    await page.locator('nav [data-action="voice"]').click();
+    const dispatches = requests.length;
+    await page.evaluate(() => { window.speechFixture.error = "not-allowed"; });
+    await mic.click();
+    await page.getByText(/دسترسی میکروفون رد شد/u).waitFor();
+    await page.evaluate(() => { window.speechFixture.error = "audio-capture"; });
+    await mic.click();
+    await page.getByText(/میکروفون در دسترس نیست/u).waitFor();
+    assert.equal(requests.length, dispatches);
+    const previousSpoken = await page.evaluate(() => window.speechFixture.spoken.length);
+    await page.evaluate(() => {
+      Object.assign(window.speechFixture, { error: null, hold: false, remoteOnly: true, transcript: "تلاش دوباره" });
+    });
+    failNext = true;
+    await mic.click();
+    await page.locator('.voice-stage[data-state="disconnected"]').waitFor();
+    const count = await page.evaluate(() => window.speechFixture.starts);
+    await page.locator('[data-action="voice-retry-transcript"]').click();
+    await page.getByText(/پخش فارسی در دسترس نیست/u).waitFor();
+    assert.equal(await page.evaluate(() => window.speechFixture.starts), count);
+    assert.equal(await page.evaluate(() => window.speechFixture.spoken.length), previousSpoken);
+    assert.deepEqual(requests.slice(dispatches).map(({ input }) => input), ["تلاش دوباره", "تلاش دوباره"]);
+    await page.evaluate(() => { window.speechFixture.transcript = "پرسش برای تصویر"; });
+    await page.locator('[data-action="voice-dictate"]').click();
+    await page.getByText(/متن برای بازبینی آماده است/u).waitFor();
+    assert.equal(requests.length, dispatches + 2);
+    await page.locator('[data-action="voice-use-image"]').click();
+    assert.equal(await page.locator("#vision-question").inputValue(), "پرسش برای تصویر");
+    assert.ok(await page.locator('[data-action="vision-ask"]').isDisabled());
+    assert.equal(requests.length, dispatches + 2);
+    await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: undefined }));
+    await page.locator('nav [data-action="voice"]').click();
+    assert.ok(await mic.isDisabled());
+    assert.equal(await page.locator('[data-action="sample"]').count(), 0);
   },
 );

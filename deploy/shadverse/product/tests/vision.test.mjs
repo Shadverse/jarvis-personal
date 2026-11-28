@@ -79,7 +79,7 @@ test("restricted vision admission, image forwarding and usage through the authen
   await once(creatorUpstream, "listening");
   t.after(() => new Promise((resolve) => creatorUpstream.close(resolve)));
   let slow = false,
-    canceled = false;
+    canceled = false, streamFinish = null, streamSecret = null;
   const upstream = createServer(async (req, res) => {
     const parts = [];
     for await (const part of req) parts.push(part);
@@ -91,6 +91,21 @@ test("restricted vision admission, image forwarding and usage through the authen
       res.on("close", () => {
         canceled = true;
       });
+      return;
+    }
+    if (body.stream === true) {
+      res.setHeader("Content-Type", "text/event-stream");
+      const emit = (name, value) => res.write(`event: ${name}\ndata: ${JSON.stringify(value)}\n\n`);
+      if (streamSecret) {
+        emit("response.output_text.delta", { delta: streamSecret.slice(0, 12) });
+        emit("response.output_text.delta", { delta: streamSecret.slice(12) });
+      } else emit("response.output_text.delta", { delta: "پاسخ " });
+      if (streamFinish) await streamFinish;
+      emit("response.completed", { response: {
+        status: "completed", usage: { input_tokens: 4, output_tokens: 3, total_tokens: 7 },
+        output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "پاسخ آزمایشی" }] }],
+      } });
+      res.end();
       return;
     }
     res.end(
@@ -362,6 +377,8 @@ test("restricted vision admission, image forwarding and usage through the authen
       });
       await action("camera").click();
       await videoReady();
+      await action("frame").waitFor();
+      await page.waitForFunction(() => !document.querySelector('[data-action="vision-frame"]').disabled);
       await page.locator("#vision-facing").selectOption("user");
       await videoReady();
       assert.deepEqual(await page.evaluate(() => window.fixture.facing), ["environment", "user"]);
@@ -404,6 +421,14 @@ test("restricted vision admission, image forwarding and usage through the authen
       await page.waitForFunction(
         () => document.querySelector("img.vision-media")?.naturalWidth === 1,
       );
+      const oversized = Buffer.from(png(7), "base64");
+      oversized.writeUInt32BE(9000, 16);
+      await page.locator("#vision-file").setInputFiles({ name: "oversized.png", mimeType: "image/png", buffer: oversized });
+      await page.getByText(/تصویر معتبر و با اندازه/u).waitFor();
+      await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getDisplayMedia", { value: undefined }));
+      await page.locator('[data-action="lang"]').click();
+      assert.ok(await action("screen").isDisabled());
+      await page.getByText(/upload a screenshot/u).waitFor();
       await action("camera").click();
       await videoReady();
       await page.locator(".mobilemenu").click();
@@ -460,4 +485,51 @@ test("restricted vision admission, image forwarding and usage through the authen
   assert.equal(changed.status, 503);
   assert.equal((await changed.json()).error, "vision_unavailable");
   assert.equal(requests.length, 4 + browserTurns);
+  // A separate acceptance case starts with a fresh synthetic daily budget.
+  await writeFile(admission.configFile, config);
+  db.exec("DELETE FROM attempts; DELETE FROM model_attempts");
+  slow = false;
+  const { thread } = await (await post("conversations", { operation: "create", title: "Vision thread" }, account)).json();
+  assert.equal((await ask({ image: png(1), threadId: randomUUID(), stream: true }, account)).status, 404);
+  const startStream = async () => {
+    let release;
+    streamFinish = new Promise((resolve) => { release = resolve; });
+    const response = await ask({ message: "پرسش خصوصی تصویر", image: png(1), threadId: thread.id, stream: true }, account);
+    assert.match(response.headers.get("content-type"), /^text\/event-stream/u);
+    return { response, release };
+  };
+  const { response, release } = await startStream();
+  const reader = response.body.getReader();
+  const firstDelta = await reader.read();
+  assert.match(Buffer.from(firstDelta.value).toString(), /event: delta/u);
+  const history = () => fetch(origin + "/api/conversation?thread=" + thread.id, { headers: account }).then((r) => r.json());
+  assert.equal((await history()).turns.length, 0);
+  release();
+  let end = "";
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    end += Buffer.from(part.value).toString();
+  }
+  assert.match(end, /event: result/u);
+  const linked = (await history()).turns;
+  assert.equal(linked.length, 1);
+  assert.equal(linked[0].message, "پرسش خصوصی تصویر");
+  assert.equal(linked[0].reply, "پاسخ آزمایشی");
+  assert.equal(Object.hasOwn(linked[0], "image"), false);
+  const lastContext = JSON.parse(end.split("\n").find((line) => line.startsWith("data: ")).slice(6)).context;
+  assert.equal((await ask({ context: lastContext }, account)).status, 409);
+  const interruptedStream = await startStream();
+  const guardian = (operation) => post("guardian", { operation, target: "inference" }, account);
+  assert.equal((await guardian("pause")).status, 200);
+  assert.match(await interruptedStream.response.text(), /"error":"feature_paused"/u);
+  interruptedStream.release();
+  assert.equal((await history()).turns.length, 1);
+  assert.equal((await guardian("resume")).status, 200);
+  db.exec("DELETE FROM model_attempts");
+  streamFinish = null;
+  streamSecret = creatorToken;
+  const sanitized = await ask({ image: png(1), stream: true }, account);
+  assert.equal(sanitized.status, 502);
+  assert.doesNotMatch(await sanitized.text(), new RegExp(creatorToken.slice(0, 12), "u"));
 });

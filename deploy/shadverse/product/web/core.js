@@ -3,6 +3,8 @@ export const voiceStates = {
   listening: ["در حال شنیدن", "Listening"],
   thinking: ["اندیشیدن", "Thinking"],
   speaking: ["در حال پخش", "Playing"],
+  paused: ["متوقف", "Paused"],
+  disconnected: ["اتصال برقرار نیست", "Disconnected"],
   error: ["خطا", "Error"],
 };
 export function energyCore(state = "idle") {

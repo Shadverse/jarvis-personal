@@ -422,13 +422,21 @@ const server = createServer(async (req, res) => {
       }
       if (path === "/api/devices") {
         if (rateLimit(db, "devices/" + session.userId, 60)) return json(429, { error: "limit" });
-        const { status, ...body } = await devices.inventory(
-          session.userId,
-          url.searchParams.get("id"),
-          () => getSession(db, req.headers.cookie)?.id === session.id,
-        );
-        if (!res.destroyed) return json(status, body);
-        return;
+        const abort = new AbortController();
+        const stop = () => abort.abort();
+        res.once("close", stop);
+        try {
+          const { status, ...body } = await devices.inventory(
+            session.userId,
+            url.searchParams.get("id"),
+            () => getSession(db, req.headers.cookie)?.id === session.id,
+            abort.signal,
+          );
+          if (!res.destroyed) return json(status, body);
+          return;
+        } finally {
+          res.off("close", stop);
+        }
       }
       if (path === "/api/workflows") return json(200, workflows.snapshot(session.userId));
       if (path === "/api/integrations") return json(200, integrationView(session));
@@ -749,26 +757,55 @@ const server = createServer(async (req, res) => {
       }
     }
     if (visionRequest) {
-      if (body?.clear === true && Object.keys(body).length === 1) {
-        vision.clear(session.id);
+      if (body?.clear === true && (Object.keys(body).length === 1 ||
+          (Object.keys(body).length === 2 && validConversationId(body.context)))) {
+        vision.clear(session.id, body.context);
         return json(200, { ok: true });
       }
       if (rateLimit(db, "vision/" + session.userId, 12)) return json(429, { error: "limit" });
-      if (!body || Object.keys(body).some((key) => !["image", "message", "context"].includes(key)))
+      if (!body || Object.keys(body).some((key) => !["image", "message", "context", "stream", "threadId"].includes(key)) ||
+          (Object.hasOwn(body, "stream") && typeof body.stream !== "boolean"))
         return json(400, { error: "invalid" });
+      const thread = conversationScope(session, body.threadId);
+      if (thread === undefined) return json(404, { error: "conversation_missing" });
       if (res.destroyed) return;
       const cancel = new AbortController();
       const signal = safety ? AbortSignal.any([safety, cancel.signal]) : cancel.signal;
       const onClose = () => cancel.abort();
+      const accountCurrent = () => getSession(db, req.headers.cookie)?.id === session.id;
+      const threadCurrent = () => !thread || Boolean(conversationScope(session, thread.id));
+      const event = (name, value) => res.write(`event: ${name}\ndata: ${JSON.stringify(value)}\n\n`);
+      const complete = (status, data) => {
+        if (!res.headersSent) return json(status, data);
+        event(status === 200 ? "result" : "error", data);
+        return res.end();
+      };
       res.once("close", onClose);
       try {
-        const result = await vision.analyze(session, body, signal);
-        if (!res.destroyed && safety?.aborted) return json(503, { error: "feature_paused" });
-        if (result && !res.destroyed) {
-          const { status, ...data } = result;
-          return json(status, data);
+        const result = await vision.analyze(session, body, signal, body.stream ? (text) => {
+          if (!accountCurrent() || !threadCurrent() || res.writableLength > 128 * 1024) {
+            cancel.abort();
+            return res.destroy();
+          }
+          if (!res.headersSent) res.writeHead(200, {
+            "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no",
+          });
+          event("delta", { text });
+        } : undefined);
+        if (res.destroyed) return;
+        if (safety?.aborted) return complete(503, { error: "feature_paused" });
+        if (!accountCurrent() || !threadCurrent()) {
+          vision.clear(session.id);
+          return !accountCurrent() ? complete(401, { error: "auth" }) : complete(404, { error: "conversation_missing" });
         }
-        return;
+        if (!result) return res.end();
+        const { status, ...data } = result;
+        if (status === 200 && thread) {
+          const turn = conversations.record(session.userId, body.message.trim(), data.reply, thread.projectId, thread.id);
+          if (!turn) return complete(404, { error: "conversation_missing" });
+          data.turn = turn;
+        }
+        return complete(status, data);
       } finally {
         res.off("close", onClose);
       }

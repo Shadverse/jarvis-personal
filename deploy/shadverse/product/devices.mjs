@@ -10,10 +10,10 @@ const field = (value) =>
 export async function loadDeviceInventory(env = process.env, creatorPort = 18789) {
   const call = await loadLocalInventory(env, "DEVICES", [creatorPort]);
   if (!call) return null;
-  return (method, nodeId) => {
-    if (method === "node.list") return call("node.list");
+  return (method, nodeId, signal) => {
+    if (method === "node.list") return call("node.list", undefined, signal);
     if (method === "node.describe" && nodeKey.test(nodeId))
-      return call("node.describe", { nodeId });
+      return call("node.describe", { nodeId }, signal);
     throw Error("Unapproved device RPC.");
   };
 }
@@ -74,7 +74,7 @@ export function openDeviceGrants(db, read, actionsEnabled = false) {
     actionGrant(owner, id) {
       return actionsEnabled && nodeKey.test(id) ? actionGrant.get(owner, id, Date.now()) : null;
     },
-    async inventory(owner, id, current = () => true) {
+    async inventory(owner, id, current = () => true, signal) {
       const authorized = id === null ? null : detail.get(owner, id, Date.now());
       if (id !== null && (!nodeKey.test(id) || !authorized?.accepted))
         return { status: 404, error: "device_missing" };
@@ -85,7 +85,7 @@ export function openDeviceGrants(db, read, actionsEnabled = false) {
           : { status: 503, error: "device_unavailable" };
       }
       try {
-        const remote = id === null ? await read("node.list") : await read("node.describe", id);
+        const remote = id === null ? await read("node.list", undefined, signal) : await read("node.describe", id, signal);
         if (!current()) return { status: 401, error: "auth" };
         if (id !== null) {
           const live = detail.get(owner, id, Date.now());

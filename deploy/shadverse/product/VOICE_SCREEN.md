@@ -1,10 +1,7 @@
 # SHADVERSE JARVIS | Voice screen review
 
 The signed-in voice screen and its local review route render the same robotic
-particle head. Microphone input is analysed in the browser. The sound player
-plays the bundled prerecorded English sample. The text conversation control
-returns to the existing chat. Live speech recognition, turn-taking and
-streamed model audio remain unavailable.
+particle head. Microphone input is analysed in the browser. The English sample is confined to visual review. The signed-in product uses on-device Persian speech where supported, with streaming text, local synthesis and text fallback. Physical device and live inference acceptance are pending. [F02 browser workflow](VOICE_VISION_DEVICES.md)
 
 ## Creator review
 

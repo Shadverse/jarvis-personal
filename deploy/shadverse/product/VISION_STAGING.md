@@ -1,6 +1,6 @@
 # Restricted vision staging
 
-Vision dispatch defaults to disabled. Capture and preview do not require a provider. Use synthetic images for private acceptance. The product does not write frames, prompts or replies from vision to SQLite. The upstream `store` field cannot disable OpenClaw retention, so use private, disposable OpenClaw state and apply the reviewed cleanup policy there.
+Vision dispatch defaults to disabled. Capture and preview do not require a provider. Use synthetic images for private acceptance. Frames never enter SQLite. The signed-in user can explicitly save a completed Vision question and reply to a selected owned F01 thread. Unlinked turns stay transient. The upstream `store` field cannot disable OpenClaw retention, so use private, disposable OpenClaw state and apply the reviewed cleanup policy there.
 
 ## Separate runtime
 
@@ -36,3 +36,5 @@ node --input-type=module -e '
   db.close();
 '
 ```
+
+For the F02 browser workflow, Vision SSE, per-frame consent and physical checks, use the [voice, vision and devices handoff](VOICE_VISION_DEVICES.md).

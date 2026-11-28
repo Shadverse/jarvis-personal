@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { readGatewayChatStream } from "./chat-stream.mjs";
 import { postResponses, readGatewayJson, readGatewayToken } from "./gateway.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage } from "./models.mjs";
 import { maxImageBytes, maxImageSide, normalizeVisionImage } from "./vision-image.mjs";
@@ -118,13 +119,14 @@ export async function openVision(db, creatorGateway, productPort, path) {
   const contexts = new Map();
   let active = null;
   return {
-    available: () => Date.now() < expires,
+    available: () => Date.now() < expires && registry.hasTextRoute(),
     limits: { imageBytes, imageSide, sessionMs, reuse },
-    clear(sessionId) {
+    clear(sessionId, contextId) {
+      if (contextId !== undefined && contexts.get(sessionId)?.id !== contextId) return;
       contexts.delete(sessionId);
-      if (active?.sessionId === sessionId) active.cancel.abort();
+      if (contextId === undefined && active?.sessionId === sessionId) active.cancel.abort();
     },
-    async analyze(session, body, disconnected) {
+    async analyze(session, body, disconnected, emit) {
       const now = Date.now();
       for (const [key, value] of contexts) if (value.expires <= now) contexts.delete(key);
       if (now >= expires) return { status: 503, error: "vision_unavailable" };
@@ -139,7 +141,8 @@ export async function openVision(db, creatorGateway, productPort, path) {
       const previous = contexts.get(session.id);
       if (
         body.context !== undefined &&
-        (!previous || previous.owner !== session.userId || body.context !== previous.id)
+        (!previous || previous.owner !== session.userId || body.context !== previous.id ||
+          (body.threadId ?? null) !== previous.threadId)
       )
         return { status: 409, error: "vision_context" };
       const followUp = body.context !== undefined;
@@ -170,7 +173,7 @@ export async function openVision(db, creatorGateway, productPort, path) {
           routeId: followUp ? previous.routeId : null,
         });
         if (attempt.error)
-          return { status: attempt.error === "token_budget" ? 429 : 503, error: attempt.error };
+          return { status: ["token_budget", "route_quota"].includes(attempt.error) ? 429 : 503, error: attempt.error };
         const id = followUp ? previous.id : randomUUID();
         const user = followUp ? previous.user : `shadverse-vision:${randomUUID()}`;
         let result;
@@ -200,6 +203,7 @@ export async function openVision(db, creatorGateway, productPort, path) {
                   ],
                 },
               ],
+              ...(emit ? { stream: true } : {}),
               max_output_tokens: attempt.route.maxOutputTokens,
             },
             token,
@@ -207,8 +211,13 @@ export async function openVision(db, creatorGateway, productPort, path) {
             attempt.route.model,
             signal,
           );
-          if (upstream.statusCode === 200) result = await readGatewayJson(upstream, 256 * 1024);
-          else upstream.destroy();
+          if (upstream.statusCode !== 200) upstream.destroy();
+          else if (emit && /^text\/event-stream(?:;|$)/iu.test(upstream.headers["content-type"] ?? "")) {
+            ({ result } = await readGatewayChatStream(
+              upstream, [token, creatorGateway.token], performance.now(),
+              (text) => { if (!signal.aborted) emit(text); }, { rejectTools: true },
+            ));
+          } else result = await readGatewayJson(upstream, 256 * 1024);
         } catch {}
         const usage = readUsage(result?.usage);
         const reply = (Array.isArray(result?.output) ? result.output : [])
@@ -233,6 +242,7 @@ export async function openVision(db, creatorGateway, productPort, path) {
           id,
           owner: session.userId,
           routeId: attempt.route.id,
+          threadId: body.threadId ?? null,
           hash: imageHash,
           user,
           expires: followUp ? previous.expires : now + sessionMs,

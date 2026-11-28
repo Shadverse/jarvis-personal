@@ -2,7 +2,7 @@
 
 **Branch** `feature/shadverse-product-recovery`
 **Reference baseline** `c23824d5821ddb4a260c6e13c882cc25fe5bc628`
-**Active milestone** F01 Intelligence Core
+**Active milestone** F02 Voice, Vision and Devices
 
 **Creator-approved GC-01 baseline** `99a72103edeab745aa3440aa5c0535f7a098bda2`
 
@@ -427,3 +427,20 @@ Development baseline `0f22bdf5ca1ce6fda27652477e57ee8ef22f1de4`. The existing pr
 [Readiness tracker](PRODUCT_READINESS.md) · [F01 activation procedure](deploy/shadverse/product/INTELLIGENCE_CORE.md)
 
 The F01 targeted Node/Chromium regression passed 20 of 20 tests. The assistant and narrow-browser cases were rerun successfully after the final privacy change to search. Provider responses and protected Unix-socket routing were tested with local fixtures. The managed runtime and customer account were not live verified.
+
+
+## F02 Voice, Vision and Devices
+
+Development only from `1a4be44a6bf957d1ff22a9f90e662db48dcaffbd`.
+
+| Capability | State | Evidence or remaining gate |
+| --- | --- | --- |
+| Foreground Persian voice | LOCALLY VERIFIED | On-device-only speech admission, permission/no-device errors, streamed F01 text before playback, reviewed dictation with no implicit send, explicit retry, cancellation and completed-history checks. Chromium uses speech and inference fixtures. |
+| Camera and screen | LOCALLY VERIFIED | Synthetic Chromium streams verify camera denial, first-frame gate, facing changes, stop on navigation, screen fallback and upload dimension rejection. The reported Windows failure is unresolved. |
+| Isolated image understanding | LOCALLY VERIFIED | Loopback fixture validates restricted dispatch, streamed credential filtering, session/frame/thread association, cancellation and only completed text saved on explicit request. Real multimodal provider remains blocked. |
+| Device consent and cancellation | LOCALLY VERIFIED | Approval, grant expiry/revocation, session checks, local cancellation and Guardian coverage use fixture inventory and action profiles. Windows delivery and physical pairing remain blocked. |
+| F02 readiness | 6/15 development, 0/15 live | Existing local points retained. Physical device and real provider acceptance criteria remain open. No deployment or F03 activation. |
+
+[Operator and physical acceptance procedure](deploy/shadverse/product/VOICE_VISION_DEVICES.md)
+
+The F02 targeted regression passed 8 of 8 tests. The Vision/device cancellation pair and the foreground voice/workspace pair passed after their final boundary changes. The runtime tests used synthetic media, local OpenClaw/Gateway and speech fixtures, and isolated state.

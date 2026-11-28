@@ -149,7 +149,7 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
       "X-CSRF-Token": (await response.json()).csrf,
     };
   };
-  const get = (headers, id = "") => fetch(origin + "/api/devices" + id, { headers });
+  const get = (headers, id = "", signal) => fetch(origin + "/api/devices" + id, { headers, signal });
   const creator = await login("creator"),
     member = await login("member"),
     other = await login("other");
@@ -303,5 +303,15 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
   assert.equal((await guard("resume")).status, 200);
   assert.equal((await act({ operation: "confirm", id: guardPlan.id })).status, 404);
   assert.equal((await readFile(join(actionState, "calls"), "utf8")).split("node.invoke").length, 2);
-
+  const count = (await readFile(join(runtime, "calls"), "utf8")).trim().split("\n").length;
+  const cancelInventory = new AbortController();
+  const canceledRead = assert.rejects(get(member, "?id=desk", cancelInventory.signal), { name: "AbortError" });
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if ((await readFile(join(runtime, "calls"), "utf8")).trim().split("\n").length > count) break;
+    await new Promise((resolve) => setTimeout(resolve, 4));
+  }
+  assert.ok((await readFile(join(runtime, "calls"), "utf8")).trim().split("\n").length > count);
+  cancelInventory.abort();
+  await canceledRead;
+  assert.equal((await get(member, "?id=desk")).status, 200);
 });

@@ -7,7 +7,7 @@ import { energyCore, voiceStates } from "./core.js";
 import { icon } from "./icons.js";
 import { Signal } from "./identity/audio.js";
 import { mountHead } from "./identity/head.js";
-import { localPersianVoice, recognizePersian, speakPersian } from "./identity/persian-speech.js";
+import { localPersianVoice, microphoneAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
 import { createDevicesUI } from "./devices.js";
@@ -79,6 +79,7 @@ let head = null,
   lastPortrait = null,
   voiceEpoch = 0,
   voiceRun = null;
+let voiceTranscript = "", voiceReply = "", voiceRetry = false, voiceDraftReady = false, audioOpening = false;
 let projects = [],
   projectsLoaded = false,
   projectIds = new Map(),
@@ -128,6 +129,8 @@ function clearWorkspace() {
   guideDraft = "";
   voiceTiming = null;
   voiceStopAt = null;
+  voiceTranscript = voiceReply = "";
+  voiceRetry = voiceDraftReady = false;
   meetingUI.clear();
   studioState = null;
   modelChoices = null;
@@ -244,6 +247,8 @@ const vision = createVisionUI({
   root: app, api, render, t, safe, button, onAuth: returnToGate,
   active: () => page === "vision" && !review && session?.role === "creator",
   limits: () => session?.vision,
+  selectedConversation: () => currentThread,
+  onCompletedTurn: (turn) => { if (turn) mergeTurns([turn]); },
 });
 const notice = () => `<p class="notice" role="status">${safe(feedback)}</p>`;
 const previewLabel = () => t("پیش‌نمایش", "Preview");
@@ -454,6 +459,7 @@ function title(k) {
 }
 function voice() {
   const stateLabel = (key) => t(...voiceStates[key]);
+  const canCapture = microphoneAvailable();
   return `<section class="voice-stage cinematic-voice" data-state="${demoState}" aria-labelledby="voice-title">
     <header class="voice-heading"><h1 id="voice-title">${label("voice")}</h1></header>
     <div class="voice-chamber">
@@ -463,9 +469,9 @@ function voice() {
     <div class="voice-dock glass">
       <div class="audio-buttons">
         <div class="voice-mic">
-          ${button("mic", icon("mic") + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control")}
+          ${button("mic", icon("mic") + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control", !canCapture)}
         </div>
-        ${button("sample", icon("wave") + t("پخش نمونهٔ انگلیسی", "Play voice sample"), "mic-check")}
+        ${review ? button("sample", icon("wave") + t("پخش نمونهٔ انگلیسی", "Play voice sample"), "mic-check") : ""}
         ${button("main", icon("chat") + t("گفت‌وگوی متنی", "Text chat"), "voice-text-control")}
       </div>
       <div class="voice-levels">
@@ -478,10 +484,22 @@ function voice() {
         <p class="voice-note">${voiceConnected()
           ? t("بازشناسی و پخش گفتار به پشتیبانی فارسیِ محلی مرورگر نیاز دارند.", "Speech recognition and playback require local Persian support in your browser.")
           : t("گفت‌وگوی صوتی زنده در این نشست در دسترس نیست.", "Live voice conversation is unavailable in this session.")}</p>
-        ${voiceConnected() ? button("mic-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline") : ""}
+        ${!canCapture ? `<p>${errorText("speech_mic")}</p>` : ""}
+        ${!review && canCapture ? button("voice-dictate", t("گفتار برای بازبینی", "Dictate for review")) : ""}
+        ${voiceConnected() && canCapture ? button("mic-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline") : ""}
         <p class="notice" id="audio-status" role="status">${safe(micState)}</p>
       </div>
     </div>
+    ${review ? "" : `<section class="surface stack" id="voice-turn-text" hidden aria-label="${t("متن نوبت صوتی", "Voice turn text")}">
+      <p id="voice-transcript" dir="auto" hidden></p>
+      <p id="voice-reply" dir="auto" hidden></p>
+      <div class="controls">
+        <span id="voice-edit" hidden>${button("voice-edit-transcript", t("ویرایش در گفتگوی متنی", "Edit in text chat"))}</span>
+        <span id="voice-retry" hidden>${button("voice-retry-transcript", t("ارسال دوبارهٔ همین متن", "Retry this transcript"))}</span>
+        ${session?.role === "creator" ? button("voice-use-image",
+          t("انتخاب تصویر برای این پرسش", "Choose an image for this question")) : ""}
+      </div>
+    </section>`}
     <div class="voice-tools">${review ? `<details class="voice-review-modes" open><summary>${t("آزمایش حالت‌های حرکت", "Test motion states")}</summary>
       <div class="modes" role="group" aria-label="${t("حالت‌های نمایشی", "Demonstration states")}">${Object.keys(voiceStates)
         .map((key) => `<button type="button" data-action="demo-${key}" aria-pressed="${key === demoState}">${stateLabel(key)}</button>`)
@@ -503,6 +521,8 @@ function syncVoice() {
       elements.forEach((m, i) => (m.value = levels[i]));
     }, 100);
   }
+  if (demoState === "idle" && !review && !voiceConnected() && signal.mode === "off")
+    demoState = session?.chatConnection === "paused" ? "paused" : "disconnected";
   stage.dataset.state = demoState;
   const portrait = stage.querySelector(".portrait");
   if (portrait) portrait.dataset.state = demoState;
@@ -512,11 +532,32 @@ function syncVoice() {
   for (const b of stage.querySelectorAll(".modes button"))
     b.setAttribute("aria-pressed", String(b.dataset.action === "demo-" + demoState));
   stage.querySelector("#audio-status").textContent = micState;
+  for (const [id, text] of [["voice-transcript", voiceTranscript], ["voice-reply", voiceReply]]) {
+    const output = stage.querySelector("#" + id);
+    if (output) {
+      output.textContent = text;
+      output.hidden = !text;
+    }
+  }
+  const textTurn = stage.querySelector("#voice-turn-text");
+  if (textTurn) textTurn.hidden = !voiceTranscript && !voiceReply;
+  const edit = stage.querySelector("#voice-edit");
+  const retry = stage.querySelector("#voice-retry");
+  if (edit) edit.hidden = !voiceTranscript || Boolean(voiceRun);
+  if (retry) {
+    retry.hidden = (!voiceRetry && !voiceDraftReady) || !voiceConnected() || Boolean(voiceRun);
+    retry.querySelector("button").textContent = voiceDraftReady
+      ? t("ارسال متن بازبینی‌شده", "Send reviewed transcript")
+      : t("ارسال دوبارهٔ همین متن", "Retry this transcript");
+  }
+  const dictate = stage.querySelector('[data-action="voice-dictate"]');
+  if (dictate) dictate.disabled = Boolean(voiceRun) || audioOpening;
   for (const [action, mode, ico, off] of [
     ["mic", "mic", "mic", voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")],
     ["sample", "sample", "wave", t("پخش نمونهٔ انگلیسی", "Play voice sample")],
   ]) {
     const b = stage.querySelector('[data-action="' + action + '"]');
+    if (!b) continue;
     const stop = mode === "mic" ? t("قطع میکروفون", "Stop microphone") : t("توقف پخش", "Stop playback");
     const active = signal.mode === mode || (mode === "mic" && Boolean(voiceRun));
     const caption = voiceRun && mode === "mic" ? t("لغو نوبت", "Cancel turn") : active ? stop : off;
@@ -993,7 +1034,8 @@ function render() {
   if (page !== "meetings") meetingUI.leave();
   if (page !== "main") textRun?.abort();
   if (page !== "admin" && app.querySelector("[data-action=bootstrap-load]")) bootstrapUI.clear();
-  if (page !== "monitor" && app.querySelector("[data-action=device-refresh]")) deviceUI.clear();
+  if ((page !== "monitor" && app.querySelector("[data-action=device-refresh]")) ||
+      (page !== "admin" && app.querySelector("[data-action=device-grant]"))) deviceUI.clear();
   if (page !== "vision" && app.querySelector("[data-vision-state]")) vision.close();
   if (page !== "research" && app.querySelector("#research-title")) research.close();
   const old = app.querySelector(".portrait");
@@ -1121,6 +1163,8 @@ function errorText(code) {
     note_cap: t("به سقف ۱۰۰ یادداشت رسیده‌اید.", "Your account has reached its 100-note limit."),
     speech_local: t("بازشناسی فارسی روی دستگاه در دسترس نیست. از گفت‌وگوی متنی استفاده کنید.", "Local Persian recognition is unavailable. Use Text chat."),
     speech_permission: t("دسترسی میکروفون رد شد. مجوز مرورگر یا گفت‌وگوی متنی را بررسی کنید.", "Microphone access was denied. Check browser permissions or use Text chat."),
+    speech_mic: t("میکروفون در دسترس نیست. دستگاه یا مجوز مرورگر را بررسی کنید و از گفت‌وگوی متنی استفاده کنید.", "Microphone unavailable. Check the device or browser permission and use text chat."),
+    speech_busy: t("نوبت صوتی دیگری فعال است.", "Another voice operation is running."),
     speech_empty: t("گفتار تشخیص داده نشد. دوباره تلاش کنید یا پیام را بنویسید.", "No speech was recognized. Try again or type your message."),
     speech_playback: t("پخش فارسی در دسترس نیست. پاسخ در گفت‌وگوی متنی آماده است.", "Persian playback is unavailable. The reply is in Text chat."),
     no_model: t("مدل تأییدشده‌ای برای این درخواست در دسترس نیست.", "No approved model is available for this request."),
@@ -1195,6 +1239,8 @@ function selectConversation(thread) {
     files = [];
   }
   currentThread = thread;
+  voiceTranscript = voiceReply = "";
+  voiceRetry = voiceDraftReady = false;
   turns = [];
   historyBefore = null;
   historyLoaded = historyLoading = false;
@@ -1243,15 +1289,17 @@ async function updateConversationCatalog(operation, fields = {}) {
     }
   }
 }
-async function runPersianTurn(continuous = false) {
+async function runPersianTurn(continuous = false, retry = null, reviewOnly = false) {
   if (voiceRun) {
     stopAudio();
-    demoState = "idle";
+    demoState = "paused";
+    voiceRetry = voiceDraftReady = false;
+    voiceReply = "";
     micState = t("نوبت صوتی لغو شد.", "Voice turn canceled.");
     syncVoice();
     return;
   }
-  if (sending) {
+  if (sending || audioOpening) {
     micState = errorText("busy");
     syncVoice();
     return;
@@ -1266,20 +1314,23 @@ async function runPersianTurn(continuous = false) {
   micState = t("به فارسی صحبت کنید.", "Speak in Persian.");
   syncVoice();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
-  let started, timing;
+  let started, timing, completed = false;
   try {
     do {
       started = performance.now();
       timing = {};
       voiceTiming = timing;
       let speechEnd = null;
+      completed = false;
+      voiceTranscript = voiceReply = "";
+      voiceRetry = voiceDraftReady = false;
       if (continuous) {
         demoState = "listening";
         micState = t("به فارسی صحبت کنید.", "Speak in Persian.");
         syncVoice();
       }
       const listening = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
-      const message = (await recognizePersian(listening, () => {
+      const message = retry ?? (await recognizePersian(listening, () => {
         speechEnd = performance.now();
         timing.speechEndMs = Math.round(speechEnd - started);
       })).slice(0, 4000).trim();
@@ -1287,18 +1338,31 @@ async function runPersianTurn(continuous = false) {
       timing.transcriptionMs = Math.round(transcribed - started);
       if (speechEnd !== null) timing.finalizationMs = Math.round(transcribed - speechEnd);
       signal.throwIfAborted();
+      voiceTranscript = message;
+      if (reviewOnly) {
+        voiceDraftReady = true;
+        demoState = "paused";
+        micState = t("متن برای بازبینی آماده است و ارسال نشده است.", "The transcript is ready to review. It has not been sent.");
+        return;
+      }
       demoState = "thinking";
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
       const { reply, turn } = await api("chat", {
         message, stream: true, projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}), ...(routingChoice ? { routing: routingChoice } : {}),
       }, signal, (text) => {
+        if (signal.aborted || voiceRun !== controller || session !== requester) return;
+        voiceReply += text;
+        const output = app.querySelector("#voice-reply");
+        if (output) { output.textContent = voiceReply; output.hidden = false; }
         if (timing.firstTextMs === undefined && text.trim())
           timing.firstTextMs = Math.round(performance.now() - transcribed);
       });
       signal.throwIfAborted();
       if (session !== requester) return;
       mergeTurns([turn]);
+      completed = true;
+      voiceReply = reply;
       const voice = localPersianVoice();
       if (!voice) {
         micState = errorText("speech_playback");
@@ -1319,14 +1383,23 @@ async function runPersianTurn(continuous = false) {
   } catch (error) {
     if (!controller.signal.aborted && session === requester) {
       if (error.message === "auth") returnToGate();
-      else micState = errorText(error.name === "TimeoutError" ? "speech_empty" : error.message);
+      else {
+        const reason = error.name === "TimeoutError" && !voiceTranscript ? "speech_empty" : error.message;
+        if (!completed) {
+          voiceReply = "";
+          voiceRetry = Boolean(voiceTranscript) && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota"].includes(reason);
+        }
+        demoState = ["gateway", "gateway_timeout", "no_model"].includes(reason) ? "disconnected"
+          : reason === "feature_paused" ? "paused" : "error";
+        micState = errorText(reason);
+      }
     }
   } finally {
     if (session === requester && timing) timing.totalMs ??= Math.round(performance.now() - started);
     if (voiceRun === controller) {
       voiceRun = null;
       sending = false;
-      demoState = "idle";
+      if (["listening", "thinking", "speaking"].includes(demoState)) demoState = "idle";
       if (page === "voice") syncVoice();
     }
   }
@@ -1806,6 +1879,31 @@ app.addEventListener("click", async (event) => {
   }
   if (action === "conversation-history") {
     await loadConversation(historyBefore, control);
+    return;
+  }
+  if (action === "voice-use-image" && page === "voice" && session?.role === "creator" && voiceTranscript) {
+    const text = voiceTranscript;
+    app.querySelector('nav [data-action="vision"]')?.click();
+    if (page === "vision") {
+      vision.input(text);
+      render();
+      app.querySelector("#vision-question")?.focus();
+    }
+    return;
+  }
+  if (action === "voice-edit-transcript" && page === "voice" && voiceTranscript && !voiceRun) {
+    guideDraft = voiceTranscript;
+    if (!draft) useGuideDraft();
+    app.querySelector('nav [data-action="main"]')?.click();
+    app.querySelector("#draft")?.focus();
+    return;
+  }
+  if (action === "voice-dictate" && page === "voice" && !voiceRun) {
+    await runPersianTurn(false, null, true);
+    return;
+  }
+  if (action === "voice-retry-transcript" && page === "voice" && (voiceRetry || voiceDraftReady) && voiceConnected()) {
+    await runPersianTurn(false, voiceTranscript);
     return;
   }
   if (action === "mic-continuous" && page === "voice" && voiceConnected()) {
@@ -2323,10 +2421,11 @@ app.addEventListener("click", async (event) => {
     micState = "";
     demoState = "idle";
     reveal = false;
-  } else if (action === "mic" && voiceConnected() && !review) {
+  } else if (action === "mic" && (voiceRun || voiceConnected()) && !review) {
     await runPersianTurn();
     return;
-  } else if (action === "mic" || action === "sample") {
+  } else if (action === "mic" || (action === "sample" && review)) {
+    if (audioOpening) return;
     const stopping = signal.mode === action;
     stopAudio();
     if (stopping) {
@@ -2336,6 +2435,8 @@ app.addEventListener("click", async (event) => {
       return;
     }
     const epoch = voiceEpoch;
+    audioOpening = true;
+    syncVoice();
     control.disabled = true;
     try {
       if ((await signal.start(action)) && epoch === voiceEpoch) {
@@ -2351,14 +2452,15 @@ app.addEventListener("click", async (event) => {
                 review ? "Prerecorded sample, motion driven by playback" : "Prerecorded sample",
               );
       }
-    } catch {
+    } catch (error) {
       if (epoch === voiceEpoch) {
         demoState = "error";
-        micState = t("دسترسی به صدا ممکن نشد.", "Audio is unavailable.");
+        micState = errorText(error.name === "NotAllowedError" ? "speech_permission" : "speech_mic");
       }
     } finally {
+      audioOpening = false;
       control.disabled = false;
-      if (epoch === voiceEpoch) syncVoice();
+      if (page === "voice") syncVoice();
     }
     return;
   } else if (action.startsWith("tab-")) {
@@ -2377,6 +2479,8 @@ app.addEventListener("click", async (event) => {
     demoState = "idle";
     micState = "";
     page = action;
+    if (page === "voice" && !review && !voiceConnected())
+      demoState = session?.chatConnection === "paused" ? "paused" : "disconnected";
     drawer = false;
     users = null;
     registration = adminHealth = null;
@@ -2519,6 +2623,8 @@ app.addEventListener("change", async (event) => {
   if (event.target.id === "document-compare") documentSecond = event.target.value;
   if (event.target.id === "vision-file") return vision.choose(event.target.files[0]);
   if (event.target.id === "vision-facing") return vision.facing(event.target.value);
+  if (event.target.id === "vision-device") return vision.device(event.target.value);
+  if (event.target.id === "vision-thread") return vision.link(event.target.checked);
   if (event.target.id === "private-document" && personalDocuments()) {
     const file = event.target.files[0];
     if (!file) return;
@@ -2652,8 +2758,10 @@ function suspendAudio() {
   }
   stopAudio();
   if (page === "voice") {
-    demoState = "idle";
-    micState = "";
+    demoState = "paused";
+    voiceReply = "";
+    voiceRetry = voiceDraftReady = false;
+    micState = t("صدا با خروج از تب متوقف شد.", "Voice stopped when you left the tab.");
     syncVoice();
   }
 }
