@@ -18,6 +18,7 @@ import {
   revokeMemberSessions,
 } from "./auth.mjs";
 import { bootstrapBodyLimit, openBootstrap } from "./bootstrap.mjs";
+import { guideAvailability, guideVersion } from "./capabilities.mjs";
 import { readGatewayChatStream } from "./chat-stream.mjs";
 import { openConversations } from "./conversations.mjs";
 import { customerRuntime } from "./customer-runtime.mjs";
@@ -100,14 +101,11 @@ const deviceBackend = customer ? null : await loadDeviceActionBackend(process.en
   console.error("Invalid device action profile.");
   return null;
 });
-const devices = openDeviceGrants(
-  db,
-  customer ? null : await loadDeviceInventory(process.env, gateway?.port).catch(() => {
-    console.error("Invalid device inventory profile.");
-    return null;
-  }),
-  Boolean(deviceBackend),
-);
+const deviceInventory = customer ? null : await loadDeviceInventory(process.env, gateway?.port).catch(() => {
+  console.error("Invalid device inventory profile.");
+  return null;
+});
+const devices = openDeviceGrants(db, deviceInventory, Boolean(deviceBackend));
 let deviceAction = null;
 if (deviceBackend) {
   db.exec(`CREATE TABLE IF NOT EXISTS device_action_audit (
@@ -178,6 +176,42 @@ const sessionInfo = (user) => ({
   deviceAdmin: user.role === "creator" && user.name.toLowerCase() === deviceAdmin,
 });
 const root = fileURLToPath(new URL("./dist/", import.meta.url));
+let sourceCommit = null;
+try {
+  const build = JSON.parse(await readFile(resolve(root, "guide-version.json"), "utf8"));
+  if (typeof build.sourceCommit === "string" && /^[0-9a-f]{40}$/u.test(build.sourceCommit))
+    sourceCommit = build.sourceCommit;
+} catch {}
+const hasRelease = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='jarvis_release_migrations'").get();
+const preparedRelease = hasRelease && db.prepare(
+  "SELECT version, commit_hash AS sourceCommit FROM jarvis_release_migrations ORDER BY schema DESC LIMIT 1",
+).get();
+const studioInstalled = documentProcessor?.write.some((format) => Object.hasOwn(reportTypes, format));
+function guideProfile(user) {
+  if (!user) return {};
+  const creator = !customer && user.role === "creator";
+  const tier = entitlements?.read();
+  const meeting = creator || tier?.limits.meetings ? "local" : customer ? "plan" : "permission";
+  const audio = meeting === "local" && guardian?.signal("meeting_audio").aborted ? "paused" : meeting;
+  const paused = guardian?.signal("inference").aborted;
+  const inference = (runtime) => customer ? "unavailable"
+    : !creator || (gateway && !canChat(user)) ? "permission"
+    : paused ? "paused" : gateway && runtime ? "configured" : "provider";
+  const chat = inference(gateway && canChat(user) && models?.hasPersianRoute());
+  return {
+    signedIn: true, chat, voice: chat, vision: inference(vision), research: inference(research),
+    visionPreview: creator ? "local" : "permission",
+    meeting, audio, validation: audio === "local" && !audioValidation.available ? "unavailable" : audio,
+    history: creator || customer ? "local" : "permission",
+    workflow: !tier || tier.limits.workflows ? "local" : "plan",
+    studio: !creator ? "permission" : guardian.signal("studio").aborted ? "paused" : studioInstalled ? "local" : "unavailable",
+    devices: customer ? "unavailable" : deviceInventory ? "configured" : "unavailable",
+    skills: !canInspectSkills(user) ? "permission" : skillInventory ? "local" : "unavailable",
+    bootstrap: canBootstrap(user) ? "local" : "permission",
+    guardian: canRevokeMembers(user) && guardian ? "local" : "permission",
+  };
+}
+
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
@@ -261,7 +295,7 @@ const server = createServer(async (req, res) => {
     const path = url.pathname;
     if (!path.startsWith("/api/")) {
       if (req.method !== "GET") return json(405, { error: "method" });
-      const target = resolve(root, "." + (["/", "/login", "/review"].includes(path) ? "/index.html" : path));
+      const target = resolve(root, "." + (["/", "/guide", "/login", "/review"].includes(path) ? "/index.html" : path));
       if (
         (!localReview && (path === "/review" || target === resolve(root, "review.html"))) ||
         !target.startsWith(root) ||
@@ -278,6 +312,13 @@ const server = createServer(async (req, res) => {
       return res.end(content);
     }
     const session = !entitlements || entitlements.active() ? getSession(db, req.headers.cookie) : null;
+    if (path === "/api/guide") {
+      if (req.method !== "GET") return json(405, { error: "method" });
+      return json(200, {
+        guideVersion, sourceCommit, availability: guideAvailability(guideProfile(session)),
+        ...(session?.role === "creator" && preparedRelease ? { preparedRelease } : {}),
+      });
+    }
     if (customer && (!customerRoutes.has(path) || (path === "/api/devices" && req.method !== "GET")))
       return json(session ? 403 : 401, { error: session ? "forbidden" : "auth" });
     if (req.method === "GET") {

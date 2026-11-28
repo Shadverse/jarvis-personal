@@ -136,6 +136,18 @@ test("two customer processes and the Creator own separate data and execution bou
   for (const [api, session] of [[alice.api, b], [bob.api, a], [creator, a], [alice.api, c]])
     assert.equal((await api("session", undefined, session)).status, 401);
   assert.equal((await creator("login", { name: "alice", password })).status, 401);
+  const guide = (api, auth) => api("guide", undefined, auth);
+  const free = (await guide(alice.api, a)).data.availability;
+  assert.equal(free.meetings, "plan");
+  assert.equal(free.workflows, "plan");
+  assert.equal(free.chat, "unavailable");
+  assert.equal(free.skills, "permission");
+  assert.equal((await guide(alice.api, c)).data.availability.meetings, "sign_in");
+  const creatorGuide = (await guide(creator, c)).data;
+  assert.equal(creatorGuide.availability.chat, "provider");
+  assert.deepEqual(Object.keys(creatorGuide).sort(), ["availability", "guideVersion", "sourceCommit"]);
+  assert.equal(calls, 0);
+
   for (const route of ["models", "admin", "creator/bootstrap"])
     assert.equal((await alice.api(route, undefined, a)).status, 403);
   for (const route of ["chat", "research", "vision", "devices"])

@@ -198,6 +198,10 @@ export function createModelRegistry(db, policy) {
   `)
       .get(Math.floor(now / dayMs) * dayMs);
   return {
+    hasPersianRoute() {
+      return policy.routes.some((route) => route.eligible && route.languages.includes("fa") &&
+        !db.prepare("SELECT 1 FROM model_pauses WHERE id=?").get(route.id));
+    },
     inspect(now = Date.now()) {
       return {
         routes: policy.routes.map((route) => publicRoute(route, now)),

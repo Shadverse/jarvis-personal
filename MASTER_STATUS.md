@@ -2,7 +2,9 @@
 
 **Branch** `feature/shadverse-product-recovery`
 **Reference baseline** `c23824d5821ddb4a260c6e13c882cc25fe5bc628`
-**Active milestone** Functional completion · Device inventory and Creator Bootstrap
+**Active milestone** GC-01 · Guide Center and private live readiness
+
+**Creator-approved GC-01 baseline** `99a72103edeab745aa3440aa5c0535f7a098bda2`
 
 **Verified remote baseline for live integration** `320c5619f2cfa1510453bf362f17d3e31487f5d7`
 
@@ -375,3 +377,18 @@ The focused cross-module run passed all 27 tests. It covered real Chromium WebM 
 ## Audio hardening milestone 6
 
 The visual handoff records the premium SHADVERSE direction, guest-first navigation, contextual authentication, mobile Persian Gate, accessible intro, Creator workspace, voice, vision and four meeting modes. Visual production and approval remain pending. [Visual handoff](deploy/shadverse/product/VISUAL_HANDOFF.md)
+
+
+## GC-01 · Guide Center and live readiness
+
+| Surface | Status | Scope |
+| --- | --- | --- |
+| Guest and signed-in Guide | IMPLEMENTED | Persian-first bilingual catalog, interactive tutorials, command search, contextual Persian Gate, FAQ, troubleshooting and What’s New. Plan limits come from the entitlement registry. |
+| Live status, Skill inventory and Update Center | IMPLEMENTED | Same-origin status projection from feature gates, Creator-only skill version inventory, build commit and prepared release metadata. Status changes follow the running process and are checked on entry and refresh. |
+| Ask JARVIS | IMPLEMENTED; LIVE PENDING | Eligible Persian Creator path prepares a draft for user review. No request is sent from the Guide. |
+| Private staging package | PREPARED FOR OPERATOR REVIEW | Deterministic exact-commit source packaging and a separate service, Gateway admission, acceptance and recovery runbook. No deployment or infrastructure change. |
+| Persian inference, native voice and automatic meeting processing | LIVE PENDING / PROVIDER BLOCKED | Run the ordered synthetic test matrix after approval. Meeting transcription and diarization still need separately approved adapters. |
+
+[Guide Center](deploy/shadverse/product/GUIDE_CENTER.md) · [Persian readiness](deploy/shadverse/product/PERSIAN_READINESS.md) · [Private staging](deploy/shadverse/product/PRIVATE_STAGING.md)
+
+Targeted verification passed 20 of 20 tests on Node 24 and local Chromium. The cases cover 320 px Guide discovery in Persian and English, onboarding persistence, contextual sign-in and focus return, no-spend Ask draft behavior, tenant plan visibility, skill endpoint access, Guardian, Persian voice via fixtures, meeting adapter contracts, workspace integration and SQLite release recovery. Live Gateway, model and physical device evidence remains pending.

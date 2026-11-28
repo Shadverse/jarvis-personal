@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -147,6 +148,39 @@ test("private managed routing admits only eligible routes and reserves ambiguous
   const get = (path, headers) => fetch(origin + path, { headers });
   const member = await signIn("member");
   const creator = await signIn("creator");
+  const availability = async (session) => (await (await get("/api/guide", session)).json()).availability;
+  assert.equal((await availability(creator)).chat, "configured");
+  assert.equal((await availability(member)).chat, "permission");
+  assert.equal((await post("/api/guardian", { operation: "pause", target: "inference" }, creator)).status, 200);
+  assert.equal((await availability(creator)).chat, "paused");
+  assert.equal((await post("/api/guardian", { operation: "resume", target: "inference" }, creator)).status, 200);
+  const requireUI = createRequire(new URL("../../../../ui/package.json", import.meta.url));
+  const browser = await requireUI("playwright").chromium.launch({
+    executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+  });
+  try {
+    const page = await browser.newPage();
+    await page.goto(origin + "/guide");
+    await page.locator('[data-action="guest-signin"]').click();
+    await page.locator("#auth [name=name]").fill("creator");
+    await page.locator("#auth [name=password]").fill(password);
+    await page.locator("#auth [type=submit]").click();
+    await page.locator('nav [data-action="guide"]').waitFor();
+    await page.locator("#guide-search").fill("حافظهٔ خصوصی");
+    await page.locator('[data-action="guide-select-memory"]').click();
+    await page.locator('[data-action="guide-ask-memory"]').click();
+    await page.locator("#draft").waitFor();
+    assert.match(await page.locator("#draft").inputValue(), /چطور.*حافظهٔ خصوصی/u);
+    await page.locator("#draft").fill("پیش‌نویس شخصی");
+    await page.locator('nav [data-action="guide"]').click();
+    await page.locator('[data-action="guide-ask-memory"]').click();
+    assert.equal(await page.locator("#draft").inputValue(), "پیش‌نویس شخصی");
+    await page.locator('[data-action="guide-use-draft"]').click();
+    assert.match(await page.locator("#draft").inputValue(), /چطور.*حافظهٔ خصوصی/u);
+    assert.equal(requests.length, 0);
+  } finally {
+    await browser.close();
+  }
   assert.equal((await get("/api/models", member)).status, 403);
   assert.equal((await post("/api/models", { id: "general", paused: true }, member)).status, 403);
   assert.equal(

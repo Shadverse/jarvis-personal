@@ -154,6 +154,12 @@ setTimeout(() => console.log(JSON.stringify(out)), id ? 150 : 0);
     member = await login("member"),
     other = await login("other");
   const inspect = (headers, query = "") => fetch(origin + "/api/skills" + query, { headers });
+  for (const [headers, state] of [[undefined, "sign_in"], [member, "permission"], [creator, "local"]]) {
+    const result = await (await fetch(origin + "/api/guide", { headers })).json();
+    assert.equal(result.availability.skills, state);
+    assert.ok(!JSON.stringify(result).includes("calendar"));
+  }
+
   assert.equal((await inspect()).status, 401);
   assert.equal((await inspect(member)).status, 403);
   assert.equal((await inspect(creator, "?agent=other")).status, 400);

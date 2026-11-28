@@ -186,6 +186,61 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       assert.equal((await post("login", credentials("unused"))).status, 401);
     assert.equal((await post("login", credentials("unused"))).status, 429);
   });
+  await t.test("Guide discovery, language, mobile sizing and contextual sign-in", async () => {
+    assert.ok(await addUser(db, "guidevisitor", password, "member", invite(db)));
+    const response = await get("guide");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const guide = await response.json();
+    assert.deepEqual(Object.keys(guide).sort(), ["availability", "guideVersion", "sourceCommit"]);
+    assert.equal(guide.availability.projects, "sign_in");
+    assert.equal(guide.availability.transcription, "provider");
+    assert.equal(guide.availability.execution, "unavailable");
+    assert.match(guide.sourceCommit, /^[0-9a-f]{40}$/u);
+    assert.equal((await post("guide", {})).status, 405);
+    assert.equal((await get("skills")).status, 401);
+
+    const requireUI = createRequire(new URL("../../../../ui/package.json", import.meta.url));
+    const browser = await requireUI("playwright").chromium.launch({
+      executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+    });
+    try {
+      const page = await browser.newPage({ viewport: { width: 320, height: 760 }, isMobile: true, hasTouch: true });
+      await page.goto(origin + "/guide");
+      await page.locator("#guide-title").waitFor();
+      assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+      await page.locator('[data-action="guide-skip"]').click();
+      await page.reload();
+      await page.locator('[data-action="guide-restart"]').waitFor();
+      await page.locator('[data-action="lang"]').click();
+      assert.equal(await page.locator("html").getAttribute("dir"), "ltr");
+      await page.locator("#guide-filter").selectOption("commands");
+      await page.locator("#guide-search").fill("پروژه بساز");
+      const results = page.locator("#guide-results");
+      assert.match(await results.innerText(), /create project Travel plan/u);
+      assert.equal(await results.locator("li").count(), 1);
+      await page.locator('[data-action="guide-select-projects"]').click();
+      assert.equal(await page.locator("#guide-detail-title").evaluate((el) => el === document.activeElement), true);
+      const tryButton = page.locator('[data-action="guide-try-projects"]');
+      await tryButton.click();
+      await page.getByRole("dialog").waitFor();
+      assert.match(await page.getByRole("dialog").innerText(), /Sign in to continue · Projects/u);
+      await page.keyboard.press("Escape");
+      assert.equal(await tryButton.evaluate((el) => el === document.activeElement), true);
+      await tryButton.click();
+      await page.locator("#auth [name=name]").fill("guidevisitor");
+      await page.locator("#auth [name=password]").fill(password);
+      await page.locator("#auth [type=submit]").click();
+      await page.getByRole("button", { name: "Open capability" }).waitFor();
+      assert.equal(await page.locator('[data-action="guide-ask-projects"]').count(), 0);
+      await tryButton.click();
+      await page.locator('[data-action="tab-projects"].on').waitFor();
+      assert.equal(await page.locator("#guide-title").count(), 0);
+    } finally {
+      await browser.close();
+    }
+  });
   await t.test("Guest preview resumes a registered member into Projects and preserves Creator sign-in and logout", async () => {
     const requireUI = createRequire(new URL("../../../../ui/package.json", import.meta.url));
     const browser = await requireUI("playwright").chromium.launch({

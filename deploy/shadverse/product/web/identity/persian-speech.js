@@ -1,5 +1,12 @@
 const locale = "fa-IR";
 
+export async function persianRecognitionAvailable() {
+  const Speech = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
+  return typeof Speech?.available === "function"
+    && "processLocally" in new Speech()
+    && (await Speech.available({ langs: [locale], processLocally: true })) === "available";
+}
+
 export async function recognizePersian(signal, onSpeechEnd) {
   const Speech = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
   if (typeof Speech?.available !== "function") throw Error("speech_local");

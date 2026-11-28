@@ -14,3 +14,6 @@ Design review follows the functional milestones. This brief prepares Creator app
 | Acceptance | Verify keyboard navigation, screen-reader labels, contrast, RTL/LTR, touch interaction, mobile overflow and startup performance. Check the same functional states under reduced motion. |
 
 Review the mobile Persian Gate, guest and signed-in desktop surfaces, then voice, vision and all four meeting modes. The Creator approves the visual direction before styling work or final release signing.
+
+
+GC-01 uses the existing navigation, typography and controls. Check the Guide at 320 px and on approved physical devices with both languages, keyboard focus and screen-reader navigation. Live visual and final design approval remain pending. [Guide Center](GUIDE_CENTER.md)

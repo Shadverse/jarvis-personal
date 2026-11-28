@@ -1,8 +1,18 @@
+import { execFileSync } from "node:child_process";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 await mkdir("dist", { recursive: true });
+let sourceCommit = process.env.JARVIS_SOURCE_COMMIT;
+if (sourceCommit === undefined) {
+  try {
+    sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {}
+}
+if (sourceCommit && !/^[0-9a-f]{40}$/u.test(sourceCommit)) throw Error("Invalid source commit.");
+await writeFile("dist/guide-version.json", JSON.stringify({ sourceCommit: sourceCommit || null }));
+
 for (const asset of [
   "sw.js",
   "fonts",

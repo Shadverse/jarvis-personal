@@ -16,6 +16,10 @@ The archive contains the pinned product source and the repository dependency and
 
 Build with `node deploy/shadverse/product/build.mjs`. Use RELEASE_CENTER.md for Ed25519 signing, health, SQLite backup and controlled schema preparation, and rollback. Do not point the app at a prepared copy or roll back a running service without its separately approved procedure.
 
+## GC-01 private staging review
+
+The candidate contains the Guide Center, Persian admission matrix and private staging runbook. Keep the official domain at its intentional HTTPS 404 pending independent deployment approval. The staging flow starts with a closed zero-spend model policy. Signed release verification and final distribution remain independently gated. [Guide Center](GUIDE_CENTER.md) · [Persian readiness](PERSIAN_READINESS.md) · [Private staging](PRIVATE_STAGING.md)
+
 ## Operating templates for review
 
 `release-template` contains example systemd manifests for Creator and isolated customer instances, environment templates, and a reverse-proxy template for `jarvis.shadverse.ir`. They are review inputs. Use distinct OS identities and socket groups for customer instances. Keep upstream services, provider credentials, pairing credentials and review data out of the archive. A first-run Creator uses owner-only SQLite and loopback. A customer accepts requests only through its per-tenant Unix socket and exact HTTPS hostname.

@@ -1752,3 +1752,33 @@ h3 {
 #guest-auth::backdrop {
   background: rgb(0 0 0 / 70%);
 }
+
+.guide-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.guide-results li {
+  border-block-start: 1px solid var(--line, #314357);
+  padding-block: .8rem;
+}
+.guide-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.guide-table th,
+.guide-table td {
+  text-align: start;
+  padding: .35rem .25rem;
+  border-block-end: 1px solid var(--line, #314357);
+}
+.guide {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.guide details summary {
+  cursor: pointer;
+}

@@ -3,6 +3,8 @@
 | Boundary | Evidence and current scope |
 | --- | --- |
 | SHADVERSE authentication | Isolated auth checks cover registration-code activation, session expiry and revocation, CSRF, rate limiting, and a single browser login. Phase A staging acceptance is pending. |
+| Guide Center | Same-origin, no-store GET projects only safe build and access statuses. Guest requests never fetch skill inventory or expose installed versions. Creator-only installed skill inventory uses the existing bounded read-only route. Try opens navigation or the existing Persian Gate; Ask prepares a draft and does not submit it. |
+| GC-01 staging readiness | The package uses committed source only, with owner-only isolated state, loopback Gateway, closed zero-spend policy and independent backup/rollback procedures. Domain routing and runtime configuration are pending separate approval and operator verification. [Runbook](deploy/shadverse/product/PRIVATE_STAGING.md) |
 | OpenClaw | SHADVERSE connects to its configured Creator Gateway on IPv4 loopback. The token file is owner-only. Browser requests cannot supply provider credentials, backend overrides, or OpenClaw headers. |
 | Model orchestration | Managed routing is opt-in with owner-only metadata. It requires verified free routes and denies all paid or unknown-cost dispatch. Actual no-cost eligibility and no upstream paid fallback require authorized staging verification. |
 | Usage | Model attempt accounting excludes prompts, replies and tokens used as credentials. Ambiguous requests retain reservations. An output cap passed to OpenResponses remains provider-dependent. |
