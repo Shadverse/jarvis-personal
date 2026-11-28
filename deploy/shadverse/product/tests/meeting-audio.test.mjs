@@ -237,12 +237,29 @@ test("meeting audio has private sequenced storage and releases the foreground mi
 
   // Withdrawal rejects even previously admitted takes. Meeting deletion cascades both audio tables.
   db.exec("UPDATE meeting_audio SET lease=0 WHERE session IS NOT NULL; DELETE FROM meeting_audio WHERE state='interrupted' AND chunks=0");
+  const candidate = (await (await audio(begin)).json()).id;
+  assert.ok(candidate);
+  assert.equal((await audio({ ...packet, id: candidate })).status, 200);
+  assert.equal((await audio({ operation: "stop", id: candidate })).status, 200);
+  const reviewBeforeWithdrawal = await post("meeting-pipeline", { ...transcription, sources: [candidate] }, owner);
+  assert.equal(reviewBeforeWithdrawal.status, 200);
   const withdrawn = (await (await audio(begin)).json()).id;
   assert.ok(withdrawn);
   assert.equal((await audio({ ...packet, id: withdrawn })).status, 200);
   assert.ok((await (await post("meetings", { operation: "withdraw", id }, owner)).json()).meeting.withdrawn);
+  const approval = (await reviewBeforeWithdrawal.json()).approval;
+  assert.equal((await post("meeting-pipeline", { operation: "request", approval }, owner)).status, 409);
+  assert.equal((await validate(candidate)).status, 404);
   assert.equal((await audio({ ...packet, id: withdrawn, seq: 1 })).status, 409);
   assert.equal((await audio(begin)).status, 409);
   assert.equal((await post("meetings", { operation: "delete", id }, owner)).status, 200);
   assert.equal(db.prepare("SELECT count(*) AS n FROM meeting_audio_chunks").get().n, 0);
+  assert.equal((await validate(candidate)).status, 404);
+  const expiring = (await (await post("meetings", details, owner)).json()).meeting.id;
+  await post("meetings", { operation: "start", id: expiring, consent: true }, owner);
+  const expiredTake = (await (await audio({ ...begin, id: expiring })).json()).id;
+  assert.equal((await audio({ ...packet, id: expiredTake })).status, 200);
+  assert.equal((await audio({ operation: "stop", id: expiredTake })).status, 200);
+  db.prepare("UPDATE meetings SET expires=1 WHERE id=?").run(expiring);
+  assert.equal((await post("meeting-pipeline", { operation: "validate_audio", id: expiring, take: expiredTake }, owner)).status, 404);
 });

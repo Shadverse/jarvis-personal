@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openDocuments } from "../documents.mjs";
+import { openSkillApprovals } from "../skill-review.mjs";
 import { openStudio } from "../studio.mjs";
 import { addUser, getSession, invite, login, openStore } from "../auth.mjs";
 import { copyState, inspectState, prepareRelease, rollbackState, verifyRelease } from "../release.mjs";
@@ -108,6 +109,14 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
   const artifact = Buffer.from("opaque artifact bytes for the snapshot fixture");
   source.prepare(`INSERT INTO studio_jobs (id,owner,source,format,rtl,created,state,attempts,result)
     VALUES ('synthetic-artifact',?,?, 'docx',1,0,'completed',1,?)`).run(owner, doc.id, artifact);
+  const skill = openSkillApprovals(source);
+  const digest = "a".repeat(64);
+  assert.equal((await skill.change(owner, {
+    operation: "review", skill: "fixture", version: "1.0.0", digest, permissions: ["workspace.read_owned"],
+  }, async () => [{ id: "fixture", version: "1.0.0", digest, status: "eligible" }],
+  () => true, new AbortController().signal)).status, 200);
+  source.prepare(`INSERT INTO studio_jobs (id,owner,source,format,rtl,created,state,attempts)
+    VALUES ('pending',?,?, 'docx',1,0,'queued',1)`).run(owner, doc.id);
   assert.deepEqual(await copyState(original, snapshot), { status: "backed_up", schema: 0 });
 
   const pair = generateKeyPairSync("ed25519");
@@ -135,6 +144,8 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
   assert.deepEqual(await inspectState(prepared), { status: "ready", schema: 1 });
   assert.deepEqual(await inspectState(original), { status: "ready", schema: 0 });
   assert.ok(getSession(source, "__Host-jarvis=" + session.id));
+  assert.equal(skill.view(owner).reviews[0].revoked, null);
+  assert.equal(source.prepare("SELECT state FROM studio_jobs WHERE id='pending'").get().state, "queued");
   await assert.rejects(rollbackState(snapshot, rollback, 1), /snapshot schema changed/);
   assert.deepEqual(await rollbackState(snapshot, rollback, 0), { status: "restored", schema: 0 });
 
@@ -145,6 +156,8 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
       assert.deepEqual(Buffer.from(stored.payload), uploaded);
       assert.deepEqual(Buffer.from(db.prepare("SELECT result FROM studio_jobs WHERE id='synthetic-artifact'").get().result), artifact);
       assert.equal(getSession(db, "__Host-jarvis=" + session.id), undefined);
+      assert.ok(openSkillApprovals(db).view(owner).reviews[0].revoked);
+      assert.equal(db.prepare("SELECT state FROM studio_jobs WHERE id='pending'").get().state, "canceled");
       const record = db.prepare("SELECT name FROM sqlite_schema WHERE name='jarvis_release_migrations'").get();
       if (migrated) {
         assert.equal(db.prepare("SELECT commit_hash FROM jarvis_release_migrations").get().commit_hash, commit);

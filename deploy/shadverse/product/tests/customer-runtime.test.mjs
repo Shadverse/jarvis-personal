@@ -205,6 +205,9 @@ test("two customer processes and the Creator own separate data and execution bou
   }
   assert.equal(override(alice, "set", "free", "monthly", future).plan, "free");
   assert.equal((await alice.api("meetings?id=" + record.id, undefined, a)).status, 403);
+  assert.equal((await alice.api("meeting-pipeline", {
+    operation: "validate_audio", id: record.id, take: take.data.id,
+  }, a)).status, 403);
   assert.equal((await alice.api("meeting-audio", {
     operation: "chunk", id: take.data.id, seq: 0, elapsed: 1, data: "GkXfowA=",
   }, a)).status, 403);

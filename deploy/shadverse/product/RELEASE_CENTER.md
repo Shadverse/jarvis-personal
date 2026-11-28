@@ -65,3 +65,5 @@ node deploy/shadverse/product/release.mjs health /private/rollback-check
 ```
 
 Prepare verifies exact archive bytes and uses the installed schema read from the snapshot. Its migration uses fixed bundled SQL, runs on a fresh copy inside a transaction and verifies database integrity and referential constraints. Rollback copies the unchanged pre-update snapshot into another fresh directory and checks the expected schema. Both clear sessions and enrollment codes only in the new copy. Health is a read-only database readiness check. Archive extraction, serving the prepared state, cutover and rollback of a running service remain separately approved operations.
+
+Recovered copies also cancel pending and running Studio jobs and revoke executable skill reviews. Completed artifacts and captured audio are preserved under their existing owner and retention state. A new Studio job or fresh skill review is required after restore.

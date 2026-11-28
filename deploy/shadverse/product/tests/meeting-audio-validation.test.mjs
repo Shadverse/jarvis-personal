@@ -68,7 +68,7 @@ test("confined validation decodes Opus and rejects wrong codecs, malformed block
 });
 
 test("a running validation loses access on cancellation or withdrawal", async () => {
-  let consent = true, start;
+  let consent = true, signedIn = true, start;
   const bytes = fixture();
   const controller = new AbortController();
   const owner = { id: "session", userId: 1 };
@@ -88,7 +88,7 @@ test("a running validation loses access on cancellation or withdrawal", async ()
   });
   async function run() {
     const ready = new Promise((resolve) => { start = resolve; });
-    const pending = gate.run(owner, "m", "a", () => true, controller.signal);
+    const pending = gate.run(owner, "m", "a", () => signedIn, controller.signal);
     await ready;
     return { pending };
   }
@@ -100,4 +100,9 @@ test("a running validation loses access on cancellation or withdrawal", async ()
   consent = false;
   assert.equal((await second.pending).error, "meeting_validation_canceled");
   assert.equal((await gate.run(owner, "m", "a", () => true, controller.signal)).status, 404);
+  consent = true;
+  const third = await run();
+  signedIn = false;
+  assert.equal((await third.pending).error, "meeting_validation_canceled");
+  assert.equal((await gate.run(owner, "m", "a", () => signedIn, controller.signal)).status, 404);
 });

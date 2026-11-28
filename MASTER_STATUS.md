@@ -361,3 +361,7 @@ Audio processing requires an exact stopped take that passes the sandbox and bind
 ## Audio hardening milestone 3
 
 Studio jobs pin their local adapter and verify retained artifact digests on download. Guardian can abort active work and cancel queued work. Executable skill review validates exact eligible OpenClaw inventory pins and narrow permissions, with revocation and a Guardian stop. Local tests verified exact pins, wrong version and permission denial, revoked review, Studio pause, SHA-256 and real DOCX output. Skill execution and external media generation remain disabled.
+
+## Audio hardening milestone 4
+
+Recovery tests preserve accepted audio and earlier generated artifacts while clearing sessions, active capture permits, outstanding Studio jobs and executable skill reviews in restored copies. The live source remains unchanged. Deleted, expired and consent-withdrawn meeting inputs are rejected, including approvals created before withdrawal. Local fixtures also verify stale sessions, canceled validation and no tenant access to Creator credentials, Bootstrap or out-of-plan media.

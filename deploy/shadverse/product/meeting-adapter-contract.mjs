@@ -47,13 +47,14 @@ export function validateMeetingOutput(contract, output) {
   const allowed = new Set(contract.sources.map(({ id }) => id));
   if (contract.input === "audio") {
     let until = 0;
+    const transcript = contract.stage === "transcription";
     return output.items.every((item) => {
       if (!item || !allowed.has(item.source) || !Number.isSafeInteger(item.startMs) ||
           !Number.isSafeInteger(item.endMs) || item.startMs < until || item.startMs >= item.endMs ||
-          item.endMs > contract.durationMs || !text(item.text, 1000) ||
+          item.endMs > contract.durationMs || (transcript ? !text(item.text, 1000) : Object.hasOwn(item, "text")) ||
           typeof item.uncertain !== "boolean" ||
           (item.speaker === null ? !item.uncertain : typeof item.speaker !== "string" || !/^S(?:[1-9]|[12][0-9]|30)$/u.test(item.speaker)) ||
-          Object.keys(item).length !== 6) return false;
+          Object.keys(item).length !== (transcript ? 6 : 5)) return false;
       until = item.endMs;
       return true;
     });

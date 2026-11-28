@@ -46,3 +46,5 @@ Use the [live acceptance queue](LIVE_ACCEPTANCE_QUEUE.md) to close staging requi
 All Creator routing strategies enforce the same verified-free eligibility and token admission checks. Manual routing uses one pinned eligible route.
 
 Audio decoding is opt-in and confined in a separate Linux process. File, network and process creation denial is checked during startup. Validation is canceled when authorization is lost.
+
+The meeting pipeline admits only complete validated audio into a non-dispatching adapter contract. Consent withdrawal, expiry, delete, loss of session and emergency pause invalidate or abort local processing. Isolated tenants cannot access Creator Bootstrap, model routing or skill reviews. Restore never authorizes unfinished capture, Studio work or executable skill reviews.
