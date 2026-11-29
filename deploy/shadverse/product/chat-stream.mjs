@@ -24,6 +24,8 @@ export async function readGatewayChatStream(upstream, secret, started, emit, { r
       const end = incoming.length - suffix;
       visible(incoming.slice(0, end));
       held = incoming.slice(end);
+    } else if (event === "error") {
+      return { result: { error: { code: payload?.code ?? payload?.error?.code } }, firstTextMs };
     } else if (["response.completed", "response.failed", "response.incomplete"].includes(event)) {
       const result = payload?.response ?? null;
       // The final response supplies the canonical persisted reply. Any held

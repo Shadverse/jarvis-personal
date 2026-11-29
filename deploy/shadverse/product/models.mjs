@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { cloudGateway, cloudListing } from "./gateway-catalog.mjs";
 
 const tasks = ["chat", "analysis", "code", "translation"];
 const modes = ["codex", "siwc", "api-key", "local"];
@@ -40,6 +41,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
       throw Error();
     const byModel = new Map(policy.catalog.models.map((model) => [model.key, model]));
     const ids = new Set();
+    const now = Date.now();
     const routes = policy.routes.map((route) => {
       const {
         id,
@@ -97,8 +99,15 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         verification?.gatewayFallbacksDisabled === true;
       const reviewApproved = review?.accountScope === true && review?.dataRetention === true &&
         review?.quota === true && review?.effectiveToolPolicy === true;
+      const gateway = cloudGateway(model);
+      const listing = cloudListing(policy.cloudCatalog, model, now);
+      const cloudApproved = !gateway || (
+        authentication === "api-key" && reviewApproved && listing?.fixedModel && listing.textOnly &&
+        listing.pricing === "listed_zero" && review?.commercialUse === true &&
+        review?.enforcedZeroCost === true && dailyRequests !== undefined
+      );
       const eligible =
-        verified &&
+        verified && cloudApproved &&
         (!requireReview || reviewApproved) &&
         (!requirePlans || Array.isArray(allowedPlans)) &&
         available &&
@@ -110,6 +119,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         id,
         model,
         provider: model.split("/")[0],
+        ...(gateway ? { catalogPricing: listing?.pricing ?? "unknown", catalogExpires: listing?.expires ?? null } : {}),
         authentication,
         cost,
         languages,
@@ -121,8 +131,8 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         capabilities: {
           text: input.includes("text"),
           reasoning: route.tasks.includes("analysis"),
-          vision: input.includes("image"),
-          multimodal: input.length > 1,
+          vision: !gateway && input.includes("image"),
+          multimodal: !gateway && input.length > 1,
           // OpenClaw's model inventory reports input modalities, not speech services.
           speechRecognition: "unverified",
           speechSynthesis: "unverified",
@@ -133,7 +143,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         available,
         verified: verified && (!requireReview || reviewApproved),
         eligible,
-        reviewExpires: review?.expires ?? null,
+        reviewExpires: listing ? Math.min(review?.expires ?? listing.expires, listing.expires) : review?.expires ?? null,
         dailyRequests: dailyRequests ?? null,
         allowedPlans: allowedPlans ?? [],
         estimatedSpendMicros: eligible ? 0 : null,
@@ -209,7 +219,9 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
             : "retryable";
     const eligible = reviewed(route, now);
     return {
-      ...route, eligible, estimatedSpendMicros: eligible ? route.estimatedSpendMicros : null,
+      ...route,
+      ...(route.catalogExpires !== undefined && { catalogPricing: route.catalogExpires > now ? route.catalogPricing : "unknown" }),
+      eligible, estimatedSpendMicros: eligible ? route.estimatedSpendMicros : null,
       paused, health, latencyMs: last?.latency ?? null,
       requestsRemaining: route.dailyRequests === null ? null
         : Math.max(0, route.dailyRequests - routeUsage.get(route.id, route.model, Math.floor(now / dayMs) * dayMs).n),

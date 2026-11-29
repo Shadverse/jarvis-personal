@@ -1331,6 +1331,11 @@ function admin() {
     ${button("model-probe", t("بررسی درگاه بدون استنتاج", "Check Gateway without inference"))}
     ${providerDiagnostic ? `<p role="status">${diagnosticMessages[providerDiagnostic] ??
       t("رفتار درگاه با سیاست اتصال خصوصی سازگار نبود.", "Gateway behavior failed the private connection check.")}</p>` : ""}` : "";
+  const listedPrices = {
+    listed_zero: t("قیمت اعلام‌شده: صفر", "Listed price: zero"),
+    paid: t("قیمت اعلام‌شده: پولی", "Listed price: paid"),
+    unknown: t("قیمت فعلی تأیید نشده", "Current listed price unknown"),
+  };
   const models = !modelRegistry?.routes ? "" : `<h2>${t("مدیریت مدل‌ها", "Model management")}</h2>
     <p>${t("مسیرهای رایگان در اولویت‌اند. هزینهٔ ناشناخته مسدود است.", "Free routes have priority. Unknown-cost routes are blocked.")}</p>
     <p class="sub">${t("سهمیهٔ مصرف امروز", "Token budget used today")} <bdi>${modelRegistry.usage.chargedTokens} / ${modelRegistry.dailyTokens}</bdi></p>
@@ -1342,6 +1347,8 @@ function admin() {
     ${providers}${modelRegistry.routes.map((route) => `<div class="auditrow split"><bdi>${safe(route.model)}</bdi>
       <span>${route.eligible ? (route.paused ? t("متوقف", "Paused") : health[route.health]) : t("در انتظار تأیید", "Approval pending")}</span>
       <bdi>${safe(route.allowedPlans.join(" / "))}</bdi>
+      ${route.catalogPricing ? `<span>${listedPrices[route.catalogPricing]} · ${route.available
+        ? t("در کاتالوگ OpenClaw", "In OpenClaw catalog") : t("در OpenClaw در دسترس نیست", "Unavailable in OpenClaw")}</span>` : ""}
       ${route.estimatedSpendMicros === 0 ? `<span>${t("هزینهٔ برآوردی مسیر: صفر", "Estimated route cost: zero")}</span>` : ""}
       ${route.requestsRemaining !== null ? `<span>${t("سهمیهٔ محلی باقی‌مانده", "Remaining local request quota")} · <bdi>${route.requestsRemaining}</bdi></span>` : ""}
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
@@ -1500,6 +1507,8 @@ function errorText(code) {
       "Activation failed. Check the code and username.",
     ),
     memory_import: t("فایل حافظه معتبر نیست. خروجی JSON جارویس را انتخاب کنید.", "Invalid memory file. Use a JARVIS JSON export."),
+    provider_quota: t("ارائه‌دهنده به سقف مصرف رسیده است. پیش‌نویس حفظ شد. پس از آزاد شدن سهمیه دوباره تلاش کنید.",
+      "The provider quota was reached. Your draft was kept. Try again after the quota resets."),
     route_quota: t("سقف درخواست‌های این مسیر برای امروز پر شده است.", "The route’s daily request limit has been reached."),
     conversation_missing: t("گفتگو یا پروژهٔ آن در دسترس نیست.", "The conversation or its project is unavailable."),
     conversation_cap: t("سقف گفتگوهای ذخیره‌شده پر است.", "The saved conversation limit has been reached."),
@@ -1777,7 +1786,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
         const reason = error.name === "TimeoutError" && !voiceTranscript ? "speech_empty" : error.message;
         if (!completed) {
           voiceReply = "";
-          voiceRetry = Boolean(voiceTranscript) && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota"].includes(reason);
+          voiceRetry = Boolean(voiceTranscript) && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(reason);
         }
         demoState = ["gateway", "gateway_timeout", "no_model"].includes(reason) ? "disconnected"
           : reason === "feature_paused" ? "paused" : "error";
@@ -1952,7 +1961,7 @@ app.addEventListener("submit", async (event) => {
         returnToGate();
         return;
       }
-      if (!run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota"].includes(err.message))
+      if (!run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(err.message))
         retryMessage = message;
       if (err.message === "note_unavailable") selectedMemory = null;
       if (err.message === "context_stale") rankedMemory = null;

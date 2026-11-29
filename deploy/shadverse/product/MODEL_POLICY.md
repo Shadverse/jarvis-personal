@@ -1,8 +1,10 @@
 # SHADVERSE JARVIS Creator model policy
 
-Managed orchestration is an opt-in for private staging. The unmanaged Creator chat bridge remains available only for loopback review origins. External origins require managed admission. Managed mode accepts a metadata-only JSON file by absolute path, owned by the service account with mode 0600. Provider authentication and credentials stay within the Creator’s OpenClaw runtime.
+Managed orchestration is an opt-in for private staging. The unmanaged Creator chat bridge is closed by default and available only for explicitly enabled synthetic HTTP loopback reviews. External origins require managed admission. Managed mode accepts a metadata-only JSON file by absolute path, owned by the service account with mode 0600. Provider authentication and credentials stay within the Creator’s OpenClaw runtime.
 
 Export the catalog on the authorized OpenClaw host with `openclaw models list --agent main --json`. Put that JSON object under `catalog` in the policy. SHADVERSE reads only the discovered model key, modalities, context window and availability. Catalog discovery alone grants no route permission.
+
+For OpenRouter and Vercel AI Gateway run `node gateway-catalog.mjs [exact-model-keys...]` from the product directory. Discovery uses the public catalog only. For an approved route add the selected discovery output as `cloudCatalog`, and retain the separately discovered OpenClaw inventory under `catalog`. The router requires current zero pricing for the exact text model, an explicit daily request ceiling, `api-key` and positive evidence recorded as `review.commercialUse` and `review.enforcedZeroCost`. The snapshot expires after 24 hours. [Activation and provider gates](LIVE_ACTIVATION.md)
 
 A closed starting policy:
 

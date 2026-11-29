@@ -502,3 +502,8 @@ F03 targeted regression passed 15 of 15 tests. The dedicated Research suite pass
 - Extended the existing OpenClaw policy registry and made the unmanaged bridge fail closed by default, including on localhost. The explicit test-only bridge is scoped to HTTP loopback. Provider telemetry carries its evidence category. No new live route was admitted.
 - The NEXUS Command Center now includes measured period reports, CSV and Persian print. An isolated SQLite simulation verifies credit funding, reservation, reconciliation, refunds and emergency pause. Real settlement and paid dispatch are disabled. The chat composer adds local Codex prompt preparation and clears the narrow-screen dock while typing.
 - Existing development readiness remains 59/100 using the published rubric. Accepted live readiness remains 0/100. The reported temporarily unrestricted staging perimeter, live Persian inference and physical-device voice acceptance remain pending. [Implementation and operator handoff](deploy/shadverse/product/AI_ENGINE_CONTROL_CENTER.md)
+
+## Controlled live staging activation
+
+- Added credential-free OpenRouter and Vercel AI Gateway catalog discovery and fresh pricing checks to existing OpenClaw route admission. Paid, ambiguous, stale and unreviewed cloud listings stay closed. Provider quota exhaustion retains the draft and reservation and triggers no automatic retry.
+- Controlled staging remains pending. Workspace egress denied the HTTPS CONNECT before TLS, and this environment has no operator SSH identity. No provider, payment or staging setting was changed. [Operator procedure](deploy/shadverse/product/LIVE_ACTIVATION.md)

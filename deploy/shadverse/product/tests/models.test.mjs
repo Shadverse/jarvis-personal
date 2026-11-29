@@ -90,7 +90,7 @@ test("private managed routing admits only eligible routes and reserves ambiguous
         }),
       );
     } else if (unavailable) {
-      res.statusCode = 502;
+      res.statusCode = 429;
       res.end("{}");
     } else {
       res.end(
@@ -261,7 +261,9 @@ test("private managed routing admits only eligible routes and reserves ambiguous
   assert.equal(requests.length, 5);
   assert.equal((await post("/api/models", { id: "general", paused: false }, creator)).status, 200);
   unavailable = true;
-  assert.equal((await chat("سلام")).status, 502);
+  const quota = await chat("سلام");
+  assert.equal(quota.status, 429);
+  assert.deepEqual(await quota.json(), { error: "provider_quota" });
   assert.equal(requests.length, 6);
   assert.equal((await post("/api/models", { id: "backup", paused: false }, creator)).status, 200);
   const capped = await chat("سلام");

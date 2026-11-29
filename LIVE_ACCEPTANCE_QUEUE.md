@@ -121,3 +121,11 @@ Use the operator pass/fail checklist. [F06 live security gate](F06_LIVE_SECURITY
 | Browser speech and responsive acceptance | PENDING on physical iPhone Safari and other supported clients. Test Persian recognition and synthesis, repeated foreground turns, interruption, audio cleanup and the composer with the native keyboard. Chromium narrow-viewport and fixture results are local evidence. |
 | Secure staging | PENDING. Creator reports temporary removal of the IP restrictions. Verify and re-establish approved private access, then run the complete F06 live security gate, exact hash verification and rehearsed rollback before considering unrestricted access. No staging changes in this checkpoint. |
 | Commercial settlement | PENDING. Simulated ledger tests are local. Live funding, settlement, refund/chargeback verification, truly global cross-instance spend limits and authorized paid usage have no approved integration. |
+
+## Controlled live staging activation
+
+| Acceptance | Evidence still required |
+| --- | --- |
+| Ingress, encrypted storage and rollback | Authorized operator SSH and TLS, protected auxiliary reachability, effective private ingress and Gateway isolation, encryption/key custody, backup restore on copied state and rollback rehearsal. The workspace proxy denied HTTPS CONNECT before TLS. |
+| Cloud model activation | Current catalogs from the actual egress, account-scoped zero-cost enforcement and disabled paid fallback, exact model license/region/retention, no-inference preflight and actual receipt from one authorized synthetic Persian streaming turn and follow-up. No provider was activated. |
+| Creator acceptance | Physical iPhone Safari speech and mobile networks, persisted memory and project context in actual use, Creator-only reports, measured provider accounting and tenant isolation. Fixture tests are local. |

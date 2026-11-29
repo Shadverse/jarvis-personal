@@ -1351,7 +1351,8 @@ const server = createServer(async (req, res) => {
               upstream.destroy();
               if (attempt) models.finish(attempt, "uncertain", null);
             }
-            return json(upstream.statusCode === 409 ? 409 : 502, {
+            if (upstream.statusCode === 429) return complete(429, { error: "provider_quota" });
+            return complete(upstream.statusCode === 409 ? 409 : 502, {
               error: upstream.statusCode === 409 ? "archived" : "gateway",
             });
           }
@@ -1404,7 +1405,11 @@ const server = createServer(async (req, res) => {
           }
           const ok = result?.status === "completed" && reply && !reply.includes(conversationGateway.token);
           if (attempt) models.finish(attempt, ok ? "completed" : "uncertain", usage);
-          if (!ok) return complete(502, { error: "gateway" });
+          if (!ok) {
+            if (["rate_limit_exceeded", "insufficient_quota"].includes(result?.error?.code))
+              return complete(429, { error: "provider_quota" });
+            return complete(502, { error: "gateway" });
+          }
           const turn = thread && !conversationScope(session, thread.id) ? null
             : conversations.record(session.userId, message, reply, projectId, thread?.id ?? null);
           if (!turn) return complete(404, { error: "conversation_missing" });
