@@ -145,6 +145,16 @@ test(
     await page.locator('#auth [name="password"]').fill(password);
     await page.locator('#auth button[type="submit"]').click();
     await page.locator('nav [data-action="voice"]').click();
+    await page.locator('[data-action="voice-readiness"]').click();
+    await page.waitForFunction(() => /بازشناسی محلی.*موجود.*صدای محلی.*موجود/su.test(
+      document.querySelector("#voice-readiness")?.textContent ?? ""));
+    assert.equal(await page.evaluate(() => window.speechFixture.starts), 0);
+    assert.equal(requests.length, 0);
+    await page.evaluate(() => { window.speechFixture.status = "unavailable"; window.speechFixture.remoteOnly = true; });
+    await page.locator('[data-action="voice-readiness"]').click();
+    await page.waitForFunction(() => /بازشناسی محلی.*تأیید نشد.*صدای محلی.*تأیید نشد/su.test(
+      document.querySelector("#voice-readiness")?.textContent ?? ""));
+    await page.evaluate(() => { window.speechFixture.status = "available"; window.speechFixture.remoteOnly = false; });
     const mic = page.locator('[data-action="mic"]');
     await mic.click();
     await page.getByText("درود", { exact: true }).waitFor();
@@ -252,6 +262,13 @@ test(
     await page.locator('[data-action="voice-use-image"]').click();
     assert.equal(await page.locator("#vision-question").inputValue(), "پرسش برای تصویر");
     assert.ok(await page.locator('[data-action="vision-ask"]').isDisabled());
+    assert.equal(requests.length, dispatches + 2);
+    await page.locator('nav [data-action="voice"]').click();
+    const adaptive = "از اصلاحاتی که روی کارها انجام داده‌ام، مهارت جدید بساز.";
+    await page.evaluate((text) => { window.speechFixture.transcript = text; }, adaptive);
+    await mic.click();
+    await page.locator("#adaptive-request").waitFor();
+    assert.equal(await page.locator('#adaptive-request [name=request]').inputValue(), adaptive);
     assert.equal(requests.length, dispatches + 2);
     await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: undefined }));
     await page.locator('nav [data-action="voice"]').click();

@@ -7,10 +7,11 @@ import { energyCore, voiceStates } from "./core.js";
 import { icon } from "./icons.js";
 import { Signal } from "./identity/audio.js";
 import { mountHead } from "./identity/head.js";
-import { localPersianVoice, microphoneAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
+import { localPersianVoice, microphoneAvailable, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
 import { createDevicesUI } from "./devices.js";
+import { adaptiveIntent } from "../adaptive-analysis.mjs";
 import { createPersonalSkillsUI } from "./personal-skills.js";
 import { createMeetingUI } from "./meetings.js";
 import { createResearchUI } from "./research.js";
@@ -94,6 +95,7 @@ let head = null,
   lastPortrait = null,
   voiceEpoch = 0,
   voiceRun = null;
+let voiceReadiness = null;
 let voiceTranscript = "", voiceReply = "", voiceRetry = false, voiceDraftReady = false, audioOpening = false;
 let projects = [],
   projectsLoaded = false,
@@ -130,6 +132,7 @@ const signal = new Signal(() => {
 });
 function stopAudio() {
   voiceEpoch++;
+  voiceReadiness = null;
   clearInterval(meterTimer);
   signal.stop();
   if (voiceRun) {
@@ -499,7 +502,7 @@ function home() {
  ${actionComposer()}
  <div id="attachments">${files.map((f, i) => `<span class="chip"><bdi>${safe(f.name)}</bdi>${button("remove-" + i, icon("close"), "remove")}</span>`).join("")}</div>
  <div class="tools">${button("attach", icon("attach"), "iconbtn")}<input type="file" multiple id="file" hidden>${button("save-draft", icon("layers") + t("ذخیرهٔ پیش‌نویس", "Save draft"), "textbtn")}
- ${button("voice", icon("wave") + label("voice"), "voicebtn")}<button type="submit" class="primary send" ${connected && !sending ? "" : "disabled"} aria-label="${t("ارسال", "Send")}">${icon("send")}</button></div></form>
+ ${button("voice", icon("wave") + label("voice"), "voicebtn")}<button type="submit" class="primary send" ${(connected || (!review && session && adaptiveIntent(draft))) && !sending ? "" : "disabled"} aria-label="${t("ارسال", "Send")}">${icon("send")}</button></div></form>
  ${textRun ? button("chat-stop", t("توقف پاسخ", "Stop response")) : ""}
  ${connected && !sending && retryMessage === draft.trim()
    ? button("chat-retry", t("تلاش دوباره برای همین پیام", "Retry this message")) : ""}
@@ -542,6 +545,11 @@ function voice() {
         ${!canCapture ? `<p>${errorText(session?.voicePaused ? "feature_paused" : "speech_mic")}</p>` : ""}
         ${!review && canCapture ? button("voice-dictate", t("گفتار برای بازبینی", "Dictate for review")) : ""}
         ${voiceConnected() && canCapture ? button("mic-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline") : ""}
+        ${session && !review ? button("voice-readiness", t("بررسی پشتیبانی محلی فارسی", "Check local Persian support"), "outline", voiceReadiness?.pending || Boolean(voiceRun) || audioOpening) : ""}
+        ${voiceReadiness && !voiceReadiness.pending ? `<p role="status" id="voice-readiness">
+          ${t("بازشناسی محلی", "Local recognition")} · ${voiceReadiness.recognition ? t("موجود", "Available") : t("تأیید نشد", "Unconfirmed")}
+          · ${t("صدای محلی", "Local voice")} · ${voiceReadiness.playback ? t("موجود", "Available") : t("تأیید نشد", "Unconfirmed")}
+        </p>` : ""}
         <p class="notice" id="audio-status" role="status">${safe(micState)}</p>
       </div>
     </div>
@@ -827,8 +835,20 @@ function workspaceSearchPanel() {
 const personalSkillsUI = createPersonalSkillsUI({
   t, safe, button, api, current: () => !review && session,
   render: () => { if (page === "workspace" && tab === "skills") render(); },
+  projects: () => [...projectIds].map(([name, id]) => [id, name]),
   errorText, authLost: () => returnToGate(),
 });
+function openAdaptiveRequest(message) {
+  const project = chatScope();
+  stopAudio();
+  personalSkillsUI.prepare(message.trim().slice(0, 500), project);
+  page = "workspace";
+  tab = "skills";
+  render();
+  void personalSkillsUI.load();
+  app.querySelector("#adaptive-request [name=request]")?.focus();
+  if (!projectsLoaded) void updateProjects();
+}
 function space() {
   const add = tab === "projects" || tab === "memory";
   const editing = workspaceMemory() && visibleNotes().find((note) => note.id === editingNote);
@@ -1494,6 +1514,8 @@ function errorText(code) {
     skill_invalid: t("الگو، نام و شواهد انتخابی را بررسی کنید.", "Check the recipe, name and selected evidence."),
     skill_evidence_stale: t("شواهد معتبر نیستند یا تغییر کرده‌اند. دوباره جست‌وجو کنید.", "Evidence is unavailable or changed. Search again."),
     skill_version_conflict: t("نسخه تغییر کرده است. کتابخانه را تازه کنید.", "The version changed. Refresh the library."),
+    skill_duplicate: t("با همین شواهد نسخه‌ای موجود است.", "A skill already has the same evidence."),
+    skill_expired: t("مهلت تأیید پایان یافته است. نسخه را بازاعتبارسنجی و تأیید کنید.", "Approval has expired. Revalidate and approve this version."),
     skill_no_runs: t("برای ثبت بازخورد ابتدا این نسخه را اجرا کنید.", "Run this version before recording feedback."),
     skill_not_approved: t("ابتدا نسخهٔ فعلی را تأیید کنید.", "Approve the current version first."),
     skill_cap: t("سقف مهارت‌ها یا نسخه‌ها پر شده است.", "The skill or version limit was reached."),
@@ -1760,6 +1782,10 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
         micState = t("متن برای بازبینی آماده است و ارسال نشده است.", "The transcript is ready to review. It has not been sent.");
         return;
       }
+      if (adaptiveIntent(message)) {
+        openAdaptiveRequest(message);
+        return;
+      }
       demoState = "thinking";
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
@@ -1839,7 +1865,7 @@ app.addEventListener("submit", async (event) => {
   }
   event.preventDefault();
   if (page === "workspace" && tab === "skills" && session && !review &&
-      ["personal-find", "personal-author", "personal-feedback"].includes(form.id))
+      ["personal-find", "personal-author", "personal-feedback", "adaptive-request", "adaptive-profile"].includes(form.id))
     return personalSkillsUI.submit(form, event.submitter);
   if (form.id === "admin-report-filter" && page === "admin" && session?.sessionAdmin) {
     if (reportSnapshot?.busy) return;
@@ -1927,6 +1953,10 @@ app.addEventListener("submit", async (event) => {
     return;
   }
   if (form.id === "conversation") {
+    if (session && !review && !sending && !files.length && adaptiveIntent(draft)) {
+      openAdaptiveRequest(draft);
+      return;
+    }
     if (!session?.chatAvailable || sending) return;
     const message = draft.trim();
     if (!message || files.length) {
@@ -2400,6 +2430,19 @@ app.addEventListener("click", async (event) => {
     if (!draft) useGuideDraft();
     app.querySelector('nav [data-action="main"]')?.click();
     app.querySelector("#draft")?.focus();
+    return;
+  }
+  if (action === "voice-readiness" && page === "voice" && session && !review && !voiceRun && !audioOpening && !voiceReadiness?.pending) {
+    const epoch = voiceEpoch;
+    const requester = session;
+    voiceReadiness = { pending: true };
+    control.disabled = true;
+    const recognition = await persianRecognitionAvailable();
+    if (page === "voice" && voiceEpoch === epoch && session === requester) {
+      voiceReadiness = { recognition, playback: Boolean(localPersianVoice()) };
+      render();
+      app.querySelector('[data-action="voice-readiness"]')?.focus();
+    }
     return;
   }
   if (action === "voice-dictate" && page === "voice" && !voiceRun) {
@@ -3155,6 +3198,8 @@ app.addEventListener("input", (event) => {
   if (event.target.id === "guide-search") return guideUI.change(event.target.id, event.target.value);
   if (event.target.id === "draft") {
     draft = event.target.value;
+    const send = app.querySelector("#conversation button[type=submit]");
+    if (send) send.disabled = sending || !(session?.chatAvailable || (!review && session && adaptiveIntent(draft)));
     if (draft.trim() !== retryMessage) {
       retryMessage = null;
       app.querySelector('[data-action="chat-retry"]')?.remove();

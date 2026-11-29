@@ -18,8 +18,9 @@ async function localRecognizer() {
   return null;
 }
 
-export async function persianRecognitionAvailable() {
-  return microphoneAvailable() && Boolean(await localRecognizer());
+export async function persianRecognitionAvailable(signal = AbortSignal.timeout(3000)) {
+  if (!microphoneAvailable() || signal.aborted) return false;
+  return Boolean(await availableBeforeAbort(signal).catch(() => null));
 }
 
 function availableBeforeAbort(signal) {

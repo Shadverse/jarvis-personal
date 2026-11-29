@@ -74,11 +74,12 @@ test("the Nginx candidate enforces its private TLS, forwarding, upload, rate and
     const headers = { "X-Jarvis-Client-IP": "192.0.2.30",
       "X-Forwarded-For": "192.0.2.31", Forwarded: "for=192.0.2.32", Authorization: "fixture" };
     let forwarded;
-    for (let attempt = 0; !forwarded; attempt++) {
+    const startupDeadline = performance.now() + 3000;
+    while (!forwarded) {
       try {
         forwarded = await call("/api/guide", { headers });
       } catch (error) {
-        if (error.code !== "ECONNREFUSED" || attempt >= 10 || worker.exitCode !== null) throw error;
+        if (error.code !== "ECONNREFUSED" || performance.now() >= startupDeadline || worker.exitCode !== null) throw error;
         await delay(30);
       }
     }

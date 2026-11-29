@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
+import { adaptiveIntent, adaptiveTokens, analyzeAdaptive, normalizeAdaptive } from "./adaptive-analysis.mjs";
+import { openUserIntelligence } from "./user-intelligence.mjs";
 import { validConversationId } from "./conversations.mjs";
 
+const approvalWindow = 30 * 86_400_000;
+const outcomes = ["helpful", "needs_revision", "unsuccessful"];
 const permissions = ["workspace.read_owned"];
 const constraints = ["local_read_only", "no_network", "no_tools", "no_spend"];
 const recipes = {
@@ -11,7 +15,7 @@ const recipes = {
       "Review the selected preferences and corrections when preparing work."],
   },
   project: {
-    kinds: ["task", "workflow", "conversation", "feedback"],
+    kinds: ["task", "workflow", "workflow_run", "conversation", "feedback"],
     purpose: ["مرور سابقهٔ انجام کار در پروژه", "Review recorded project work"],
     instructions: ["کارهای انجام‌شده و گردش‌کارهای ثبت‌شده را مرور کنید؛ از این شواهد برای برنامه‌ریزی کار بعدی استفاده کنید.",
       "Review completed tasks and recorded workflow runs before planning the next piece of work."],
@@ -33,7 +37,7 @@ const fields = (body, ...keys) => Object.keys(body).length === keys.length &&
   keys.every((key) => Object.hasOwn(body, key));
 const digest = (row) => createHash("sha256").update(JSON.stringify(row)).digest("hex");
 
-export function openPersonalSkills(db) {
+export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAdaptive } = {}) {
   // These tables are additive and do not participate in the upstream Gateway skill loader.
   db.exec(`
     CREATE TABLE IF NOT EXISTS personal_skills (
@@ -49,6 +53,16 @@ export function openPersonalSkills(db) {
       PRIMARY KEY(owner,id,version),
       FOREIGN KEY(owner,id) REFERENCES personal_skills(owner,id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS personal_skill_reviews (
+      owner INTEGER NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, expires INTEGER NOT NULL,
+      PRIMARY KEY(owner,id,version),
+      FOREIGN KEY(owner,id,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS personal_skill_outcomes (
+      owner INTEGER NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, outcome TEXT NOT NULL,
+      PRIMARY KEY(owner,id,version),
+      FOREIGN KEY(owner,id,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS personal_skill_feedback (
       owner INTEGER NOT NULL, skill TEXT NOT NULL, version INTEGER NOT NULL,
       id TEXT NOT NULL UNIQUE, text TEXT NOT NULL, recorded INTEGER NOT NULL,
@@ -56,27 +70,62 @@ export function openPersonalSkills(db) {
       FOREIGN KEY(owner,skill,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
     );
   `);
+  const profile = openUserIntelligence(db);
+  const ownedProject = db.prepare("SELECT 1 FROM workspace_projects WHERE owner=? AND id=?");
+  const scoped = {
+    notes: db.prepare(`SELECT id,'note' AS kind,text FROM personal_notes
+      WHERE owner=? AND project_id IS ? AND context_allowed=1 AND kind='preference' ORDER BY updated DESC,id LIMIT 48`),
+    conversations: db.prepare(`SELECT CAST(id AS TEXT) AS id,'conversation' AS kind,substr(message,1,800) AS text
+      FROM conversation_turns WHERE owner=? AND project_id IS ? ORDER BY id DESC LIMIT 96`),
+    activity: db.prepare(`SELECT id,kind,text,pattern FROM (
+      SELECT t.id,'task' AS kind,t.title AS text,t.title AS pattern,t.completed AS recent
+        FROM project_tasks t JOIN workspace_projects p ON p.id=t.project_id
+        WHERE p.owner=? AND p.id IS ? AND t.completed IS NOT NULL
+      UNION ALL
+      SELECT w.id,'workflow',w.cadence,'scheduled ' || w.cadence,w.last_run
+        FROM workspace_workflows w JOIN workspace_projects p ON p.id=w.project AND p.owner=w.owner
+        WHERE w.owner=? AND w.project IS ? AND w.last_run IS NOT NULL AND w.last_result IS NOT NULL
+      UNION ALL
+      SELECT n.id,'workflow_run',w.cadence,'workflow ' || w.id,n.created
+        FROM workspace_notifications n JOIN workspace_workflows w ON w.id=n.workflow AND w.owner=n.owner
+        JOIN workspace_projects p ON p.id=w.project AND p.owner=w.owner
+        WHERE n.owner=? AND w.project IS ?
+      ) ORDER BY recent DESC,id LIMIT 64`),
+  };
+  const evidenceScope = {
+    note: db.prepare("SELECT project_id AS project FROM personal_notes WHERE owner=? AND id=?"),
+    conversation: db.prepare("SELECT project_id AS project FROM conversation_turns WHERE owner=? AND id=?"),
+    task: db.prepare(`SELECT t.project_id AS project FROM project_tasks t JOIN workspace_projects p ON p.id=t.project_id
+      WHERE p.owner=? AND t.id=?`),
+    workflow: db.prepare("SELECT project FROM workspace_workflows WHERE owner=? AND id=?"),
+    workflow_run: db.prepare(`SELECT w.project FROM workspace_notifications n
+      JOIN workspace_workflows w ON w.id=n.workflow AND w.owner=n.owner WHERE n.owner=? AND n.id=?`),
+  };
   const sourceQueries = {
     feedback: "SELECT id,text,recorded FROM personal_skill_feedback WHERE owner=?",
     note: "SELECT id, text, updated AS recorded FROM personal_notes WHERE owner=? AND context_allowed=1",
     conversation: "SELECT CAST(id AS TEXT) AS id,message AS text,created AS recorded FROM conversation_turns WHERE owner=?",
     task: `SELECT t.id, p.name || ' · ' || t.title AS text,t.completed AS recorded
       FROM project_tasks t JOIN workspace_projects p ON p.id=t.project_id WHERE p.owner=? AND t.completed IS NOT NULL`,
+    workflow_run: `SELECT n.id,n.project_name || ' · ' || w.cadence AS text,n.created AS recorded
+      FROM workspace_notifications n JOIN workspace_workflows w ON w.id=n.workflow AND w.owner=n.owner
+      WHERE n.owner=?`,
     workflow: `SELECT w.id, p.name || ' · ' || w.cadence AS text,w.last_run AS recorded
       FROM workspace_workflows w JOIN workspace_projects p ON p.id=w.project AND p.owner=w.owner
       WHERE w.owner=? AND w.last_run IS NOT NULL AND w.last_result IS NOT NULL`,
   };
   const searchableText = { feedback: "text", note: "text", conversation: "message", task: "p.name || ' · ' || t.title",
-    workflow: "p.name || ' · ' || w.cadence" };
-  const targetedId = { feedback: "id", note: "id", conversation: "conversation_turns.id", task: "t.id", workflow: "w.id" };
+    workflow: "p.name || ' · ' || w.cadence", workflow_run: "n.project_name || ' · ' || w.cadence" };
+  const targetedId = { feedback: "id", note: "id", conversation: "conversation_turns.id", task: "t.id", workflow: "w.id", workflow_run: "n.id" };
   const sources = Object.fromEntries(Object.entries(sourceQueries).map(([kind, sql]) => [kind, {
     recent: db.prepare(sql + " AND instr(lower(" + searchableText[kind] + "),lower(?))>0 ORDER BY recorded DESC,1 DESC LIMIT 12"),
     one: db.prepare(sql + " AND " + targetedId[kind] + "=?"),
   }]));
   const find = db.prepare("SELECT * FROM personal_skills WHERE owner=? AND id=?");
-  const versions = db.prepare(`SELECT v.*,f.text AS feedback
+  const versions = db.prepare(`SELECT v.*,f.text AS feedback,o.outcome
     FROM personal_skill_versions v LEFT JOIN personal_skill_feedback f
       ON f.owner=v.owner AND f.skill=v.id AND f.version=v.version
+    LEFT JOIN personal_skill_outcomes o ON o.owner=v.owner AND o.id=v.id AND o.version=v.version
     WHERE v.owner=? AND v.id=? ORDER BY v.version DESC`);
   const version = db.prepare("SELECT * FROM personal_skill_versions WHERE owner=? AND id=? AND version=?");
   const all = db.prepare(`SELECT s.id,s.latest,s.approved,v.title,v.recipe,v.created,v.runs,v.last_run AS lastRun
@@ -91,6 +140,16 @@ export function openPersonalSkills(db) {
   const setApproved = db.prepare("UPDATE personal_skills SET approved=? WHERE owner=? AND id=?");
   const run = db.prepare(`UPDATE personal_skill_versions SET runs=runs+1,last_run=?
     WHERE owner=? AND id=? AND version=?`);
+
+  const readReview = db.prepare("SELECT expires FROM personal_skill_reviews WHERE owner=? AND id=? AND version=?");
+  const review = db.prepare(`INSERT INTO personal_skill_reviews VALUES(?,?,?,?)
+    ON CONFLICT(owner,id,version) DO UPDATE SET expires=excluded.expires`);
+  const readOutcome = db.prepare("SELECT outcome FROM personal_skill_outcomes WHERE owner=? AND id=? AND version=?");
+  const saveOutcome = db.prepare(`INSERT INTO personal_skill_outcomes VALUES(?,?,?,?)
+    ON CONFLICT(owner,id,version) DO UPDATE SET outcome=excluded.outcome`);
+  const removeOutcome = db.prepare("DELETE FROM personal_skill_outcomes WHERE owner=? AND id=? AND version=?");
+  const expiry = (owner, skill, row) => skill.approved === row.version
+    ? readReview.get(owner, skill.id, row.version)?.expires ?? row.created + approvalWindow : null;
 
   const saveFeedback = db.prepare(`INSERT INTO personal_skill_feedback VALUES(?,?,?,?,?,?)
     ON CONFLICT(owner,skill,version) DO UPDATE SET text=excluded.text,recorded=MAX(recorded+1,excluded.recorded)`);
@@ -131,7 +190,7 @@ export function openPersonalSkills(db) {
       version: row.version, title: row.title, ...JSON.parse(row.manifest),
       evidence, confidence: evidence.length >= 2 ? "multiple_sources" : "single_source",
       created: row.created, change: row.change_kind, restoredFrom: row.restored_from,
-      runs: row.runs, lastRun: row.last_run, feedback: row.feedback ?? "",
+      runs: row.runs, lastRun: row.last_run, outcome: row.outcome ?? null, feedback: row.feedback ?? "",
     };
   }
   const missing = { status: 404, error: "skill_missing" };
@@ -142,12 +201,69 @@ export function openPersonalSkills(db) {
     const history = versions.all(owner, id);
     const current = history[0];
     const evidence = resolveEvidence(owner, JSON.parse(current.evidence), JSON.parse(current.manifest), true);
-    return { status: 200, skill: { id, latest: skill.latest, approved: skill.approved, versions: history.map(publicVersion),
+    return { status: 200, skill: { id, latest: skill.latest, approved: skill.approved, expires: expiry(owner, skill, current),
+      expired: skill.approved !== null && expiry(owner, skill, current) <= clock(), versions: history.map(publicVersion),
       preview: evidence?.map(({ kind, text }) => ({ kind, text: text.slice(0, 180) })) ?? null } };
   }
-  return {
+  const readScope = (owner, project) => project === null || (validConversationId(project) && ownedProject.get(owner, project));
+  const refKey = ({ kind, id }) => kind + "/" + id;
+  function inScope(owner, refs, project) {
+    // A legacy feedback reference has no independently verified project scope.
+    return refs.every(({ kind, id }) => evidenceScope[kind]?.get(owner, kind === "conversation" ? Number(id) : id)?.project === project);
+  }
+  function retrospective(owner, project, sourceKinds, intent) {
+    const rows = sourceKinds.flatMap((key) => key === "activity"
+      ? scoped.activity.all(owner, project, owner, project, owner, project) : scoped[key].all(owner, project));
+    const library = all.all(owner);
+    return analyzer(rows, intent).map(({ evidence, ...proposal }) => {
+      const refs = evidence.map(({ kind, id }) => ({
+        kind, id, revision: digest(sources[kind].one.get(owner, kind === "conversation" ? Number(id) : id)),
+      }));
+      const keys = new Set(refs.map(refKey));
+      let related = null;
+      let duplicate = false;
+      for (const entry of library.filter(({ recipe }) => recipe === proposal.recipe)) {
+        const row = version.get(owner, entry.id, entry.latest);
+        const pins = JSON.parse(row.evidence);
+        if (!inScope(owner, pins, project)) continue;
+        const unchanged = pins.filter((pin) => refs.some((ref) => refKey(ref) === refKey(pin) && ref.revision === pin.digest)).length;
+        if (unchanged === pins.length && unchanged === refs.length) duplicate = true;
+        const overlap = pins.filter((pin) => keys.has(refKey(pin))).length;
+        if (overlap && (!related || overlap > related.overlap)) {
+          related = { id: entry.id, version: entry.latest, overlap, title: entry.title,
+            outcome: readOutcome.get(owner, entry.id, entry.latest)?.outcome ?? null };
+        }
+      }
+      return { ...proposal, refs, id: digest({ project, refs, pattern: proposal.pattern }), related, duplicate };
+    });
+  }
+  function recommendations(owner, project, query) {
+    const queryWords = adaptiveTokens(query);
+    if (!queryWords.size) return [];
+    const preference = adaptiveTokens(profile.read(owner, project).profile
+      .filter((row) => row.enabled && row.origin === "confirmed").map(({ value }) => value).join(" "));
+    const output = [];
+    for (const entry of all.all(owner)) {
+      if (entry.approved !== entry.latest) continue;
+      const row = version.get(owner, entry.id, entry.latest);
+      const refs = JSON.parse(row.evidence), manifest = JSON.parse(row.manifest);
+      if (expiry(owner, entry, row) <= clock() || !inScope(owner, refs, project)) continue;
+      const evidence = resolveEvidence(owner, refs, manifest, true);
+      if (!evidence) continue;
+      const words = adaptiveTokens(row.title + " " + evidence.map(({ text }) => text).join(" "));
+      const matches = [...queryWords].filter((word) => words.has(word));
+      if (!matches.length) continue;
+      output.push({ id: entry.id, version: row.version, title: row.title, matches: matches.length,
+        score: matches.length * 2 + Number(matches.some((word) => preference.has(word))) });
+    }
+    return output.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 5);
+  }
+  const service = {
     list(owner) {
-      return { skills: all.all(owner), recipes: Object.entries(recipes).map(([id, recipe]) => recipeView(id, recipe)) };
+      return { skills: all.all(owner).map((entry) => ({
+        ...entry, expired: entry.approved !== null &&
+          expiry(owner, entry, { version: entry.latest, created: entry.created }) <= clock(),
+      })), recipes: Object.entries(recipes).map(([id, recipe]) => recipeView(id, recipe)) };
     },
     detail,
     export(owner, id) {
@@ -160,6 +276,47 @@ export function openPersonalSkills(db) {
     change(owner, body, paused) {
       if (!body || typeof body !== "object" || Array.isArray(body)) return invalid;
       const { operation, id, expected } = body;
+      if (["analyze", "propose", "infer", "profile", "profile-change", "recommend"].includes(operation)) {
+        const project = body.projectId ?? null;
+        if (!readScope(owner, project)) return { status: 404, error: "skill_missing" };
+        if (operation === "profile") return profile.read(owner, project);
+        if (operation === "profile-change") return transaction(() => profile.change(owner, project, body));
+        const { request, sources: chosen } = body;
+        if (typeof request !== "string" || request.length > 500) return invalid;
+        if (operation === "recommend") return { status: 200, recommendations: paused ? [] : recommendations(owner, project, request) };
+        const intent = request.trim() ? adaptiveIntent(request) : "discover";
+        if (!intent || !Array.isArray(chosen) || !chosen.length || chosen.length > 3 ||
+            new Set(chosen).size !== chosen.length || !chosen.every((key) => typeof key === "string" && Object.hasOwn(scoped, key))) return invalid;
+        const proposals = retrospective(owner, project, [...chosen].sort(), intent);
+        if (operation === "analyze") return { status: 200, proposals };
+        const selected = proposals.find((proposal) => proposal.id === body.proposal);
+        if (!selected) return stale;
+        if (operation === "infer") return transaction(() => profile.inference(owner, project, selected));
+        if (selected.duplicate) return { status: 409, error: "skill_duplicate" };
+        const suggestion = selected.related;
+        if (intent === "improve" && (!suggestion || body.expected !== suggestion.version || body.id !== suggestion.id))
+          return conflict;
+        const draft = { title: intent === "improve" ? suggestion.title : selected.title[0],
+          recipe: selected.recipe, evidence: selected.refs };
+        return intent === "improve"
+          ? service.change(owner, { operation: "evolve", id: suggestion.id, expected: suggestion.version, ...draft }, paused)
+          : service.change(owner, { operation: "generate", ...draft }, paused);
+      }
+      if (operation === "compare") {
+        if (!validConversationId(id) || !Number.isSafeInteger(expected) || !Number.isSafeInteger(body.target)) return invalid;
+        const before = version.get(owner, id, body.target), after = version.get(owner, id, expected);
+        if (!before || !after) return missing;
+        const left = new Map(JSON.parse(before.evidence).map((pin) => [refKey(pin), pin]));
+        const right = new Map(JSON.parse(after.evidence).map((pin) => [refKey(pin), pin]));
+        const count = (keys, match) => [...keys].filter(([key, pin]) => match(key, pin)).length;
+        return { status: 200, comparison: { before: before.version, after: after.version,
+          recipeChanged: before.recipe !== after.recipe, titleChanged: before.title !== after.title,
+          added: count(right, (key) => !left.has(key)), removed: count(left, (key) => !right.has(key)),
+          revised: count(right, (key, pin) => left.has(key) && left.get(key).digest !== pin.digest),
+          runsBefore: before.runs, runsAfter: after.runs,
+          outcomeBefore: readOutcome.get(owner, id, before.version)?.outcome ?? null,
+          outcomeAfter: readOutcome.get(owner, id, after.version)?.outcome ?? null } };
+      }
       if (operation === "discover") {
         const query = body.query ?? "";
         if (!(fields(body, "operation") || fields(body, "operation", "query")) ||
@@ -184,19 +341,22 @@ export function openPersonalSkills(db) {
         if (!exact || typeof spec.title !== "string" || !spec.title.trim() || spec.title.length > 96 ||
             typeof spec.recipe !== "string" || !Object.hasOwn(recipes, spec.recipe)) return invalid;
       } else if (!fields(body, "operation", "id", "expected", ...(operation === "rollback" ? ["target"] : []),
-        ...(operation === "feedback" ? ["text", "target"] : []))) return invalid;
+        ...(operation === "feedback" ? ["text", "target", ...(Object.hasOwn(body, "outcome") ? ["outcome"] : [])] : []))) return invalid;
       if (operation === "feedback" && (typeof body.text !== "string" || body.text.length > 500 ||
           !Number.isSafeInteger(body.target) || body.target < 1 || body.target > expected ||
-          (body.target !== expected && body.text.trim()))) return invalid;
+          (body.outcome !== undefined && body.outcome !== null && !outcomes.includes(body.outcome)) ||
+          (body.target !== expected && (body.text.trim() || body.outcome)))) return invalid;
       return transaction(() => {
         const skill = create ? null : find.get(owner, id);
         if (!create && !skill) return missing;
         if (skill && skill.latest !== expected) return conflict;
         if (operation === "feedback") {
           const note = body.text.trim();
-          if (note && !version.get(owner, id, expected).runs) return { status: 409, error: "skill_no_runs" };
+          if ((note || body.outcome) && !version.get(owner, id, expected).runs) return { status: 409, error: "skill_no_runs" };
           if (note) saveFeedback.run(owner, id, expected, randomUUID(), note, Date.now());
           else removeFeedback.run(owner, id, body.target);
+          if (body.outcome) saveOutcome.run(owner, id, expected, body.outcome);
+          else if (body.outcome === null || !note) removeOutcome.run(owner, id, body.target);
           return detail(owner, id);
         }
         if (operation === "revoke") {
@@ -208,10 +368,13 @@ export function openPersonalSkills(db) {
           return invalid;
         const previous = skill && version.get(owner, id, operation === "rollback" ? body.target : expected);
         const recipe = author ? spec.recipe : previous.recipe;
+        if (operation === "execute" && expiry(owner, skill, previous) <= clock())
+          return { status: 409, error: "skill_expired" };
         const manifest = author ? recipeView(recipe, recipes[recipe]) : JSON.parse(previous.manifest);
         const evidence = resolveEvidence(owner, author ? body.evidence : JSON.parse(previous.evidence), manifest, !author);
         if (!evidence) return stale;
         if (operation === "approve") {
+          review.run(owner, id, expected, clock() + approvalWindow);
           setApproved.run(expected, owner, id);
           return detail(owner, id);
         }
@@ -220,6 +383,12 @@ export function openPersonalSkills(db) {
           return { status: 200, result: { version: expected, ...manifest,
             items: evidence.map(({ kind, text }) => ({ kind, text: text.slice(0, 600) })) } };
         }
+        if (create && all.all(owner).some((entry) => {
+          if (entry.recipe !== recipe || normalizeAdaptive(entry.title) !== normalizeAdaptive(spec.title)) return false;
+          const existing = JSON.parse(version.get(owner, entry.id, entry.latest).evidence);
+          return existing.length === evidence.length && evidence.every((source) =>
+            existing.some((pin) => refKey(pin) === refKey(source) && pin.digest === source.digest));
+        })) return { status: 409, error: "skill_duplicate" };
         if (create ? count.get(owner).n >= 30 : expected >= 30) return { status: 409, error: "skill_cap" };
         const skillId = create ? randomUUID() : id;
         const next = create ? 1 : expected + 1;
@@ -227,9 +396,10 @@ export function openPersonalSkills(db) {
         if (create) add.run(owner, skillId);
         else advance.run(next, owner, id);
         save.run(owner, skillId, next, recipe, JSON.stringify(manifest), author ? spec.title.trim() : previous.title, JSON.stringify(pins),
-          Date.now(), operation, operation === "rollback" ? body.target : null);
+          clock(), operation, operation === "rollback" ? body.target : null);
         return detail(owner, skillId);
       });
     },
   };
+  return service;
 }
