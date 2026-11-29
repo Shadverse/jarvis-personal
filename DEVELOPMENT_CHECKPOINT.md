@@ -32,6 +32,8 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681
 
 - Phase XI reports active monthly and annual test assignments per tier, excluding expired and suspended memberships. Historical assignment counts and unavailable real revenue remain distinct. The build and five account, credit, reporting and isolation cases passed.
 
+- Phase XII passed the complete product regression of 61 tests on Node v24.22.3. The package built twice with the same SHA-256 and rebuilt from its extracted archive with bundled-source provenance. See the [functional completion matrix](deploy/shadverse/product/MASTER_FUNCTIONAL_COMPLETION.md).
+
 ## Verification and open gates
 
 Phase V passed the product build and complete product regression with 61 passes, zero failures and zero skips, including Nginx and the isolated customer runtimes. Four additional lifecycle cases cover same-version reapproval, stale grants, consent withdrawal before dispatch, ticket replay, owner and tenant substitution, extra arguments, cancellation draining, deadlines, legacy audit redaction and audit-write failures. Three focused cases also failed on the unchanged Phase IV implementation as expected. Live execution, external inference and physical-device voice acceptance remain pending.

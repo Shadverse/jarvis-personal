@@ -47,6 +47,8 @@ The reviewed product boundary is `deploy/shadverse/product`, its release templat
 | Usage and financial controls | PARTIALLY IMPLEMENTED | Reservation, measured receipts, zero-spend gate and isolated settlement simulation. Actual finance connector and revenue remain unavailable. |
 | Security and tenant isolation | PARTIALLY IMPLEMENTED | Local cookie/CSRF/auth, rate, OS/runtime configuration tests, private owner boundaries and copied recovery. Live perimeter, encrypted storage and tenant deployment remain blocked by operator access. |
 
+Blocked or missing product slices and deployment prerequisites are summarized in the [functional completion candidate matrix](deploy/shadverse/product/MASTER_FUNCTIONAL_COMPLETION.md).
+
 ## Adaptive Skill Engine requirements
 
 The first release slice discovers candidates from owned records on request, with explicit per-source selection and memory opt-in. Each private skill version records the run recipe, source types, source IDs, recorded times, evidence pins, deterministic guidance, required permissions, constraints and confidence. A new, imported, evolved or restored version starts inactive. The owner can approve the current version and revoke approval. Execution revalidates evidence, rejects stale revisions and produces a local read-only brief. Further evolution is user-triggered and creates a distinct immutable version. A rollback creates a new draft. Portable exports contain recipe metadata, and importing requires new evidence from the importing account.
