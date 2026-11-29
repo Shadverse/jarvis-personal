@@ -102,15 +102,29 @@ export function createGuideUI({ root, api, t, safe, button, render, active, sign
       [t("گردش‌کار", "Workflows"), (p) => p.workflows ? t("دارد", "Included") : "—"],
       [t("جلسات دستی", "Manual meetings"), (p) => p.meetings ? t("دارد", "Included") : "—"],
       [t("صوت هر جلسه", "Audio per meeting"), (p) => p.meetingAudioBytes ? size(p.meetingAudioBytes) : "—"],
+      ...[
+        t("صدای دستیار", "Assistant voice"), t("بینایی", "Vision"), t("پژوهش", "Research"),
+        t("استودیو", "Studio"), t("رونویسی خودکار", "Automatic transcription"),
+      ].map((label) => [label, () => t("غیرفعال", "Inactive")]),
     ];
     return `<section class="surface stack"><h2>${t("مقایسهٔ پلن مشتری", "Customer plan comparison")}</h2>
-      <p class="sub">${t("خرید آنلاین غیرفعال است. مدل، صدای دستیار، بینایی و رونویسی خودکار با ارتقای پلن فعال نمی‌شوند.",
-    "Purchasing is disabled. A plan upgrade does not activate models, assistant voice, vision or automatic transcription.")}</p>
+      <div class="plan-overview">${Object.entries(plans).map(([name, limits]) => `<div class="plan-tile">
+        <h3 dir="ltr">${name[0].toUpperCase() + name.slice(1)}</h3>
+        <p>${size(limits.storageBytes)} · ${t("فضای فایل", "file storage")}</p></div>`).join("")}</div>
+      <p class="sub">${t("طرح‌ها آزمایشی هستند. برای فعال‌سازی یا تمدید، از کد اختصاصی حساب استفاده کنید.",
+        "These are test plans. Use an account-bound code to activate or renew.")}</p>
       <div class="guide-table" dir="${t("rtl", "ltr")}"><table aria-label="${t("محدودیت پلن‌ها", "Plan limits")}">
       <thead><tr><th scope="col">${t("محدودیت", "Limit")}</th>
       ${Object.keys(plans).map((name) => `<th scope="col"><bdi>${name[0].toUpperCase() + name.slice(1)}</bdi></th>`).join("")}</tr></thead>
       <tbody>${items.map(([label, value]) => `<tr><th scope="row">${label}</th>
-        ${Object.values(plans).map((plan) => `<td>${value(plan)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`;
+        ${Object.values(plans).map((plan) => `<td>${value(plan)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <dl class="plan-sources">
+        <div><dt>${t("حساب شخصی هوش مصنوعی", "Personally connected AI account")}</dt>
+        <dd>${t("حساب واجد شرایط، مسیر تأییدشده و محیط مستقل لازم است. سهمیه تابع همان مسیر است.",
+          "Requires an eligible account, an approved route and an isolated runtime. Text quota follows the route.")}</dd></div>
+        <div><dt>${t("اعتبار مدیریت‌شدهٔ شادوِرس", "SHADVERSE-managed AI credits")}</dt>
+        <dd>${t("هنوز فعال نشده است. خرید آنلاین در دسترس نیست.", "Inactive. Online purchasing is unavailable.")}</dd></div>
+      </dl></section>`;
   }
   function results() {
     const words = normalize(query).split(" ").filter(Boolean);

@@ -488,3 +488,11 @@ F03 targeted regression passed 15 of 15 tests. The dedicated Research suite pass
 - The unapplied product-only Nginx candidate forwards to one protected Unix socket, replaces the client-IP header, strips forwarding headers, disables SSE buffering and rate-limits authentication. Existing TCP mode ignores client identity headers. The service rejects aliased state databases and enforces request size and receive time limits.
 - Final local run passed 27 checks. Chromium covered desktop and narrow touch/RTL flows. An isolated Nginx 1.26.3 process with a disposable certificate verified the candidate proxy, and separate Node processes with Unix sockets covered tenant and credential fixtures. No physical browser, shared host or provider was tested.
 - F06 remains 4/10 development. Overall development is 48/100 and accepted live operation remains 0/100. No changes were applied to staging or the private access policy. F07 awaits separate approval. [Live security gate](F06_LIVE_SECURITY_GATE.md)
+
+
+## F07 and F08 SHADVERSE Cinematic Glass UI
+
+- The existing application uses one shared glass and typography system. The revision covers guest discovery, Persian Gate, chat, Voice and Vision, Research, Studio, Workspace, Meetings, Guide, Creator administration, display settings and subscription comparison.
+- The robot uses the existing CC0 point buffer, four visual states, the existing Web Audio envelope, adaptive rendering, reduced-motion handling and a Canvas 2D fallback. The distributable bundle retains third-party notices and imports no visual framework.
+- The local build passed 25 functional regressions. Chromium checked 320, 375, 390, 768 and 1440 CSS px and captured eleven product views with synthetic data. WebGL state changes and sample amplitude, reduced motion and the Canvas fallback were exercised locally.
+- Readiness is F07 5/10, F08 6/10, development 59/100 and live 0/100. Creator visual acceptance, physical devices, real provider admission and private staging remain pending. [Visual captures and contact sheet](deploy/shadverse/product/review/f07-f08/README.md)

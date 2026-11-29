@@ -1,0 +1,38 @@
+{
+  "reviewFiles": [
+    "01-guest.webp",
+    "02-persian-gate.webp",
+    "03-assistant.webp",
+    "04-voice.webp",
+    "05-vision.webp",
+    "06-workspace.webp",
+    "07-creator.webp",
+    "08-plans.webp",
+    "09-mobile-assistant.webp",
+    "10-mobile-login.webp",
+    "11-mobile-navigation.webp"
+  ],
+  "originalPngsFromCaptureScript": [
+    "01-guest.png",
+    "02-persian-gate.png",
+    "03-assistant.png",
+    "04-voice.png",
+    "05-vision.png",
+    "06-workspace.png",
+    "07-creator.png",
+    "08-plans.png",
+    "09-mobile-assistant.png",
+    "10-mobile-login.png",
+    "11-mobile-navigation.png"
+  ],
+  "evidence": [
+    "1440px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "768px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "390px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "375px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "320px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "WebGL point sprites, four state controls, independent drift and reactive sample amplitude",
+    "Canvas 2D fallback and reduced-motion mobile layout",
+    "Intro keyboard skip and auto-dismiss under four seconds"
+  ]
+}

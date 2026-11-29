@@ -41,6 +41,25 @@ await build({
     ".mp3": "binary",
   },
   assetNames: "assets/[name]",
+  plugins: [{
+    name: "sample-robot-buffer",
+    setup(builder) {
+      builder.onLoad({ filter: /[\\/]robot\.points$/ }, async ({ path }) => {
+        const source = await readFile(path);
+        const stride = 10;
+        if (source.length % stride !== 0) throw Error("Invalid robot point buffer.");
+        const subset = Buffer.alloc(source.length);
+        let length = 0;
+        for (let offset = 0; offset < source.length; offset += stride) {
+          const index = offset / stride;
+          if (index % 3 === 1 && source[offset + 9] !== 255) continue;
+          source.copy(subset, length, offset, offset + stride);
+          length += stride;
+        }
+        return { contents: subset.subarray(0, length), loader: "binary" };
+      });
+    },
+  }],
 });
 let css = await readFile("dist/style.css", "utf8");
 for (const name of ["vazirmatn.woff2", "space-grotesk-latin.woff2"]) {

@@ -306,7 +306,7 @@ function gatePanel(contextual = false) {
 }
 function gate() {
   return `<main class="gate"><header class="bar">${language()}</header><div class="gatebody">
- ${gatePanel()}</div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
+ ${gatePanel()}${orbitArtwork()}</div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
 }
 function guestModules() {
   return Object.fromEntries(modules.map((id) => {
@@ -320,18 +320,28 @@ const guideUI = createGuideUI({
   root: app, api, t, safe, button, render, active: () => guideActive() && !authIntent,
   signedIn: () => Boolean(session),
 });
+const orbitArtwork = () => `<div class="orbit-art" aria-hidden="true"><span></span><i></i><b></b></div>`;
+const guestIcons = { chat: "chat", voice: "wave", vision: "eye", projects: "layers", meetings: "clock", studio: "core", plans: "plan", guide: "search" };
 function guest() {
   const modules = guestModules();
   const current = modules[guestModule];
-  return `<div class="shell"><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+  return `<div class="shell guest-shell"><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
       <nav class="navgroup" aria-label="${t("بخش‌های جارویس", "JARVIS sections")}">${Object.entries(modules).map(([key, module]) =>
-        `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""}>${module.name}</button>`
+        `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""}>${icon(guestIcons[key])}${module.name}</button>`
       ).join("")}</nav>
     </aside><button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button>
     <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div>
       <strong class="topname">${productName()}</strong><div class="topactions">${language()}${button("guest-signin", label("login"))}</div></header>
-      <div class="page">${guestModule === "guide" ? guideUI.view() : `<div class="surface stack"><h1>${current.name}</h1><p class="sub">${previewLabel()} · ${current.description}</p>
-      ${current.destination ? button("guest-continue", t("ورود برای ادامه", "Sign in to continue"), "primary") : ""}</div>`}${!authIntent ? notice() : ""}</div>
+      <div class="page">${guestModule === "guide" ? guideUI.view() : `
+      <section class="surface guest-hero"><div class="hero-copy"><span class="hero-mark">${icon(guestIcons[guestModule])}</span>
+        <h1>${guestModule === "chat" ? t("جارویس شادوِرس", "SHADVERSE JARVIS") : current.name}</h1>
+        <p class="sub">${current.description}</p>
+        ${current.destination ? button("guest-continue", t("ورود برای ادامه", "Sign in to continue") + icon("arrow"), "primary") : ""}
+      </div>${orbitArtwork()}</section>
+      <section class="guest-index" aria-labelledby="guest-capabilities"><h2 id="guest-capabilities">${t("قابلیت‌ها", "Capabilities")}</h2>
+      <div class="guest-tiles">${["projects", "voice", "vision", "meetings", "studio", "guide"].map((id) =>
+        button("guest-tile-" + id, icon(guestIcons[id]) + "<span>" + modules[id].name + "</span>", "guest-tile glass")).join("")}</div>
+      </section>`}${!authIntent ? notice() : ""}</div>
       <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer>
     </main>${authIntent ? gatePanel(true) : ""}</div>`;
 }
@@ -450,11 +460,11 @@ function conversationCatalog() {
 }
 function home() {
   const connected = !review && session?.chatAvailable;
-  return `<div class="studio"><section class="greeting">${emblem()}<h1>${t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1><div class="starters">${Object.entries(
+  return `<div class="studio"><section class="greeting surface"><div class="assistant-welcome">${emblem()}<h1>${t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1><div class="starters">${Object.entries(
     starters(),
   )
     .map(([key, [caption]]) => button("prompt-" + key, caption, "starter"))
-    .join("")}</div></section>
+    .join("")}</div></div>${orbitArtwork()}</section>
  ${conversationCatalog()}<section class="composearea" aria-label="${t("گفت‌وگو", "Conversation")}">
  ${historyBefore !== null || historyError ? button("conversation-history", t("بارگیری پیام‌های پیشین", "Load earlier messages")) : ""}
  ${historyError ? `<p role="status">${safe(historyError)}</p>` : ""}
@@ -876,6 +886,10 @@ function monitor() {
   ];
   return (
     title("monitor") +
+    `<section class="surface settings-surface"><h2>${t("تنظیمات نمایش و دسترسی", "Display and accessibility")}</h2>
+    <div class="controls">${language()} <p class="sub">${matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? t("کاهش حرکت دستگاه فعال است.", "Device reduced motion is enabled.")
+      : t("حرکت از تنظیمات دسترس‌پذیری دستگاه پیروی می‌کند.", "Motion follows device accessibility settings.")}</p></div></section>` +
     `<section class="surface stack"><h2>${t("زمان هر فریم مرورگر", "Browser frame interval")}</h2><p class="sub">${t("اندازه‌گیری زنده در همین زبانه", "Live measurements from this tab")}</p>
  <div class="instrument" id="scope"><div class="split"><output dir="auto">—</output><button class="outline" type="button" aria-pressed="false">${t("مکث", "Pause")}</button></div><canvas tabindex="0" aria-label="${t("نمودار زمان فریم؛ برای مرور از کلیدهای جهت استفاده کنید.", "Frame interval chart. Inspect with arrow keys.")}"></canvas><dl class="trace-stats"><div><dt>${t("میانه", "Median")}</dt><dd data-stat="median">—</dd></div><div><dt>${t("بیشینه", "Peak")}</dt><dd data-stat="peak">—</dd></div><div><dt>${t("بازهٔ ثبت", "Window")}</dt><dd data-stat="window">—</dd></div></dl><p class="trace-detail"></p></div>
  <div class="readouts">${cards.map(([k, v]) => `<div><span>${k}</span><bdi>${safe(v)}</bdi></div>`).join("")}</div></section>` + voiceDiagnostics() + workspaceConnector() + mcpConnectorView() + deviceUI.view()
@@ -900,7 +914,9 @@ function plans() {
       ${t("سقف فضای فایل‌ها", "File storage limit")} <bdi>${current.limits.storageBytes / 1048576} MiB</bdi></p>
       <p class="sub">${t("مدل‌های مجاز این پلن", "Models allowed by this plan")} · <bdi>${current.intelligence?.models.length ?? 0}</bdi>
       · ${t("سقف مصرف روزانه", "Daily token limit")} <bdi>${current.intelligence?.dailyTokenLimit ?? 0}</bdi></p>
-      <p class="sub">${t("خرید اشتراک در دسترس نیست.", "Subscription purchase is unavailable.")}</p>
+      ${current.intelligence?.models?.length ? `<ul>${current.intelligence.models.map((route) =>
+        `<li><bdi>${safe(route.model)} · ${safe(route.provider)}</bdi></li>`).join("")}</ul>` : ""}
+      <p class="sub">${t("برای تمدید، کد جدید طرح بگیرید. خرید آنلاین غیرفعال است.", "Request a new plan code to renew. Online purchasing is disabled.")}</p>
       </div>` + guideUI.planComparison();
   }
   return title("plans") + redeem + `<div class="controls"><div class="seg">
@@ -2064,13 +2080,13 @@ app.addEventListener("click", async (event) => {
       activation = recovery = false;
       reveal = false;
     } else {
-      const target = action.startsWith("guest-view-") && action.slice("guest-view-".length);
+      const target = /^guest-(?:view|tile)-([a-z]+)$/u.exec(action)?.[1];
       if (!target || !Object.hasOwn(guestModules(), target)) return;
       guestModule = target;
       drawer = false;
     }
     render();
-    if (action === "guest-view-guide") {
+    if (["guest-view-guide", "guest-tile-guide"].includes(action)) {
       app.querySelector("#guide-title")?.focus();
       void guideUI.refresh();
     }
@@ -3152,6 +3168,24 @@ if (guideEntry) void guideUI.refresh();
 
 if (!standalone && window.isSecureContext && "serviceWorker" in navigator)
   navigator.serviceWorker.register("./sw.js").catch(() => {});
+
+function startIntroduction() {
+  if (standalone || location.pathname !== "/" || entryParams.size || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  try {
+    if (sessionStorage.getItem("jarvis.introduction") === "shown") return;
+    sessionStorage.setItem("jarvis.introduction", "shown");
+  } catch {}
+  const layer = document.createElement("div");
+  layer.className = "intro-layer";
+  layer.innerHTML = `<div>${emblem()}<strong class="en">SHADVERSE JARVIS</strong>
+    <button type="button" class="outline">${t("رد کردن معرفی", "Skip introduction")}</button></div>`;
+  const close = () => { clearTimeout(timer); layer.remove(); };
+  const timer = setTimeout(close, 2800);
+  layer.querySelector("button").addEventListener("click", close);
+  layer.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+  document.body.prepend(layer);
+}
+startIntroduction();
 
 function suspendAudio() {
   meetingUI.leave();

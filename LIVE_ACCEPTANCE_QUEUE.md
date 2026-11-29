@@ -101,3 +101,14 @@ The visual handoff brief is ready for Creator review. Visual production and fina
 | Physical browsers across networks | LIVE PENDING | Windows, macOS, iPhone Safari and Android Chrome with device permissions, real network transitions and persistence verified while the approved staging perimeter remains active. |
 
 Use the operator pass/fail checklist. [F06 live security gate](F06_LIVE_SECURITY_GATE.md)
+
+
+### F07 and F08 visual acceptance
+
+| Check | Status | Required evidence |
+| --- | --- | --- |
+| Cinematic Glass UI | LIVE PENDING | Creator review on authorized desktop and mobile browsers, including Persian Gate, right-to-left layout, keyboard and touch, and all working controls. |
+| Robotic identity | LIVE PENDING | Creator review of the head and each motion state. Measure physical-device motion, thermal and frame behavior. Verify real microphone behavior and accessibility preferences. |
+| Creator AI connection and private staging | BLOCKED | Separate approval, verified provider eligibility and zero-cost isolated route, and the F06 live security gate. Keep existing staging restrictions until authorized. |
+
+[Local browser captures](deploy/shadverse/product/review/f07-f08/README.md) · [F06 live security gate](F06_LIVE_SECURITY_GATE.md)

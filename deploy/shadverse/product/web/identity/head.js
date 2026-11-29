@@ -36,19 +36,19 @@ void main(){
     p.xy += radial * travel + tangent * sin(cycle * .81 + phase) * motion * .041;
     p.z += travel * .57 + motion * .029 * pulse;
   }
-  float orbit = state.y * motion * (.050 - .035 * hold) * sin(time * 1.25 + p.z * 8.5 + p.y * 3.);
+  float orbit = state.y * motion * (.084 - .064 * hold) * sin(time * 1.25 + p.z * 8.5 + p.y * 3.);
   p.xy += vec2(-p.y, p.x) * orbit;
   p.z += state.y * motion * (.025 - .015 * hold) * sin(time * 1.6 + p.x * 9. - p.y * 5.);
-  float drift = motion * (.0045 + .004 * (state.x + state.z)) * (1. - hold * .6);
+  float drift = motion * (.007 + .006 * (state.x + state.z)) * (1. - hold * .6);
   if (!halo) p += drift * vec3(sin(time * (1.2 + seed) + phase), cos(time * (1.5 + seed) + phase * 1.7),
     cos(time * 1.1 + phase * 2.));
   float c = cos(yaw), s = sin(yaw);
   float z = p.z * c - p.x * s;
   float perspective = 4.1 / (4.1 - z);
   float scale = min(viewport.y, viewport.x * 1.52);
-  gl_Position = vec4(vec2((p.x * c + p.z * s) * 1.2, p.y - .055) * (.966 * perspective * scale / viewport), 0., 1.);
+  gl_Position = vec4(vec2((p.x * c + p.z * s) * .96, p.y - .075) * (1.005 * perspective * scale / viewport), 0., 1.);
   float flash = smoothstep(.935, 1., seed) * smoothstep(.47,.96,particle.w);
-  float sprite = scale * (.0034 + .0025 * particle.w + flash * .011) * (.62 + seed * .76);
+  float sprite = scale * (.0021 + .0029 * particle.w + flash * .008) * (.62 + seed * .76);
   if (kind == 1.) sprite *= 1.18;
   if (filament) sprite *= 2.18;
   gl_PointSize = halo ? clamp(scale * .157 * perspective, 14., 110.) : clamp(sprite * perspective, 1.05, 8.3);
@@ -69,7 +69,7 @@ void main(){
   float d = dot(uv, uv);
   if (d > 1.) discard;
   float alpha = min(.94, light * (1.72 * exp(-d * 4.8) + .35 * exp(-d * 2.45)));
-  vec3 ice = mix(vec3(.17,.62,1.), vec3(.93,.99,1.),
+  vec3 ice = mix(vec3(.22,.66,1.), vec3(.93,.99,1.),
     clamp(light * 1.14 + seed * seed * .35 + wave, 0., 1.));
   if (kind == 3.) {
     vec2 axes = abs(mat2(.986,-.166,.166,.986) * uv);
@@ -223,8 +223,8 @@ function software(canvas) {
           drift * Math.cos(t * (1.5 + seed) + phase);
         const z = cloud[j + 2] + offset * 0.92 + motion * push * ripple * 0.055;
         const perspective = 4.1 / (4.1 - z * c + x * s);
-        const px = width / 2 + (x * c + z * s) * 0.5796 * scale * perspective;
-        const py = height / 2 - (y - 0.055) * 0.483 * scale * perspective;
+        const px = width / 2 + (x * c + z * s) * 0.4824 * scale * perspective;
+        const py = height / 2 - (y - 0.075) * 0.5025 * scale * perspective;
         if (kind === 3) {
           const radius = scale * 0.076;
           const light = ctx.createRadialGradient(px, py, 0, px, py, radius);
@@ -338,8 +338,8 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
     converging = state.some((v, i) => Math.abs(v - target[i]) > 0.004);
     const mobile = host.clientWidth < 620;
     const available = cloud.length / particleStride;
-    let tier = Math.max(30000, Math.round(available * quality));
-    if (mobile) tier = low || quality < 0.32 ? 10500 : 17000;
+    let tier = Math.max(10500, Math.round(available * quality));
+    if (mobile) tier = low || quality < 0.32 ? 8200 : 15500;
     if (backend.name === "Canvas 2D") tier = mobile ? 5200 : 8400;
     const count = Math.max(0, Math.min(tier, available) - eyeHaloCount);
     const [level, spectrum] = readSignal();
@@ -356,7 +356,7 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
     backend.draw({
       count,
       t: pose,
-      yaw: -0.062 + (motion.matches ? 0 : 0.06 * Math.sin(pose * 0.52) + look * 0.11),
+      yaw: -.18 + (motion.matches ? 0 : 0.10 * Math.sin(pose * 0.52) + look * 0.11),
       state,
       flow: [pull, push, wave],
       motion: motion.matches ? 0 : 1,
