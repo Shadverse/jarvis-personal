@@ -7,7 +7,7 @@ import { energyCore, voiceStates } from "./core.js";
 import { icon } from "./icons.js";
 import { Signal } from "./identity/audio.js";
 import { mountHead } from "./identity/head.js";
-import { localPersianVoice, microphoneAvailable, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
+import { localPersianVoice, microphoneAvailable, microphonePermission, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
 import { createDevicesUI } from "./devices.js";
@@ -515,6 +515,29 @@ function home() {
 function title(k) {
   return `<div class="pagetitle"><h1>${label(k)}</h1></div>`;
 }
+function voiceChecklist() {
+  const permission = {
+    granted: t("اجازه داده شده", "Allowed"), prompt: t("هنوز پرسیده نشده", "Ask on use"),
+    denied: t("مسدود است", "Blocked"), unknown: t("مرورگر گزارش نداد", "Browser did not report it"),
+  };
+  return `<details class="stack"><summary>${t("راهنمای آمادگی Safari در iPhone", "iPhone Safari readiness checklist")}</summary>
+    <ol>
+      <li>${t("جارویس را مستقیم در Safari و با HTTPS باز کنید و صفحه را در پیش‌زمینه نگه دارید.",
+        "Open JARVIS directly in Safari over HTTPS and keep the page in the foreground.")}</li>
+      <li>${t("از منوی صفحه، تنظیمات همین وب‌سایت را باز کنید و دسترسی میکروفون را روی «پرسش» یا «اجازه» بگذارید. پس از تغییر، صفحه را بارگذاری مجدد کنید.",
+        "Open this site's settings in Safari’s page menu and set Microphone to Ask or Allow. Reload after changing it.")}</li>
+      <li>${t("پشتیبانی محلی فارسی را بررسی کنید. در صورت امکان، برای بررسی واقعی صدای ورودی از «آزمایش میکروفون» استفاده کنید.",
+        "Check local Persian support. When available, use Test microphone to check actual input.")}</li>
+      <li>${t("اگر بازشناسی محلی در دسترس نیست، «گفت‌وگوی متنی» را باز کنید و فارسی بنویسید. اگر فقط صدای فارسی در دسترس نیست، پاسخ را در بخش متن بخوانید.",
+        "If local recognition is unconfirmed, open Text chat and type in Persian. If only the Persian voice is missing, read the reply in text.")}</li>
+    </ol>
+    ${voiceReadiness && !voiceReadiness.pending ? `<p id="voice-microphone-capability">
+      ${t("رابط میکروفون در محیط امن", "Microphone API in a secure context")} ·
+      ${voiceReadiness.capture ? t("موجود", "Available") : t("تأیید نشد", "Unconfirmed")}
+      · ${t("مجوز میکروفون", "Microphone permission")} · ${permission[voiceReadiness.permission]}</p>` : ""}
+    <p class="sub">${t("این بررسی قابلیت گزارش‌شدهٔ مرورگر را نشان می‌دهد. پذیرش تماس صوتی فارسی به آزمون واقعی روی دستگاه نیاز دارد.",
+      "This check reports browser capability. End-to-end Persian voice requires a real device test.")}</p></details>`;
+}
 function voice() {
   const stateLabel = (key) => t(...voiceStates[key]);
   const canCapture = microphoneAvailable() && !session?.voicePaused && !session?.customer;
@@ -563,7 +586,7 @@ function voice() {
           t("انتخاب تصویر برای این پرسش", "Choose an image for this question")) : ""}
       </div>
     </section>`}
-    <div class="voice-tools">${review ? `<details class="voice-review-modes" open><summary>${t("آزمایش حالت‌های حرکت", "Test motion states")}</summary>
+    <div class="voice-tools">${session && !review ? voiceChecklist() : ""}${review ? `<details class="voice-review-modes" open><summary>${t("آزمایش حالت‌های حرکت", "Test motion states")}</summary>
       <div class="modes" role="group" aria-label="${t("حالت‌های نمایشی", "Demonstration states")}">${Object.keys(voiceStates)
         .map((key) => `<button type="button" data-action="demo-${key}" aria-pressed="${key === demoState}">${stateLabel(key)}</button>`)
         .join("")}</div>
@@ -1865,7 +1888,7 @@ app.addEventListener("submit", async (event) => {
   }
   event.preventDefault();
   if (page === "workspace" && tab === "skills" && session && !review &&
-      ["personal-find", "personal-author", "personal-feedback", "adaptive-request", "adaptive-profile"].includes(form.id))
+      ["personal-find", "personal-author", "personal-feedback", "personal-run-feedback", "personal-guidance", "adaptive-request", "adaptive-profile"].includes(form.id))
     return personalSkillsUI.submit(form, event.submitter);
   if (form.id === "admin-report-filter" && page === "admin" && session?.sessionAdmin) {
     if (reportSnapshot?.busy) return;
@@ -2437,9 +2460,10 @@ app.addEventListener("click", async (event) => {
     const requester = session;
     voiceReadiness = { pending: true };
     control.disabled = true;
-    const recognition = await persianRecognitionAvailable();
+    const capture = microphoneAvailable();
+    const [recognition, permission] = await Promise.all([persianRecognitionAvailable(), microphonePermission()]);
     if (page === "voice" && voiceEpoch === epoch && session === requester) {
-      voiceReadiness = { recognition, playback: Boolean(localPersianVoice()) };
+      voiceReadiness = { capture, permission, recognition, playback: Boolean(localPersianVoice()) };
       render();
       app.querySelector('[data-action="voice-readiness"]')?.focus();
     }

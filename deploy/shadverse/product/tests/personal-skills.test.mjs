@@ -158,6 +158,14 @@ test("Persian skill creation, approval and execution use the existing mobile wor
   await page.locator("[data-action=personal-approve]").click();
   await page.locator("[data-action=personal-execute]").click();
   await page.getByRole("heading", { name: "خروجی اجرا" }).waitFor();
+  const individual = page.locator("#personal-run-feedback");
+  await individual.locator("select").selectOption("helpful");
+  await individual.locator("textarea").fill("نتیجهٔ مستقل آزمایشی");
+  await individual.locator("button").click();
+  await page.locator("[data-action=personal-timeline]").click();
+  await page.getByRole("heading", { name: "تاریخچهٔ خصوصی اجرا" }).waitFor();
+  await page.locator('[data-action^="personal-run-open-"]').click();
+  assert.equal(await individual.locator("textarea").inputValue(), "نتیجهٔ مستقل آزمایشی");
   const feedback = page.locator("#personal-feedback");
   await feedback.locator("textarea").fill("بازخورد قابل بازبینی");
   const saved = page.waitForResponse((res) => res.url().endsWith("/api/personal-skills") && res.request().method() === "POST");
@@ -168,4 +176,13 @@ test("Persian skill creation, approval and execution use the existing mobile wor
   const forged = await page.evaluate(async () => (await fetch("/api/personal-skills", { method: "POST",
     headers: { "Content-Type": "application/json" }, body: '{"operation":"discover"}' })).status);
   assert.equal(forged, 403);
+  await adaptive.locator('button[value=analyze]').click();
+  await page.getByText("دلیل و شواهد پیشنهاد", { exact: true }).click();
+  await page.locator('[data-action^="personal-adaptive-infer-"]').click();
+  await page.locator('[data-action^="personal-adaptive-evidence-"]').click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator('[data-action^="personal-adaptive-revoke-"]').first().click();
+  await page.getByText(/استنباط به‌دلیل تغییر یا لغو شواهد نامعتبر است/u).waitFor();
+  assert.equal(await page.locator('#personal-skills').getByText("استفاده از منبع لغو شده است.", { exact: true }).count(), 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
 });

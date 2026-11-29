@@ -9,14 +9,14 @@ export const outcomeNames = {
   unsuccessful: ["ناموفق", "Unsuccessful"],
 };
 
-export function createAdaptiveUI({ t, safe, button, api, withRequest, change, projects }) {
+export function createAdaptiveUI({ t, safe, button, api, withRequest, change, projects, kind, sourceRevoked }) {
   let generation = 0;
-  let request = "", scope = null, sourceKinds = [], proposals, recommendations, profile, edit;
+  let request = "", scope = null, sourceKinds = [], proposals, recommendations, profile, edit, reviewed;
   const words = ([fa, en]) => t(fa, en);
   const profileRequest = (projectId) => api("personal-skills", { operation: "profile", projectId });
   function clear() {
     generation++;
-    request = ""; scope = null; sourceKinds = []; proposals = recommendations = profile = edit = null;
+    request = ""; scope = null; sourceKinds = []; proposals = recommendations = profile = edit = reviewed = null;
   }
   function prepare(message, projectId) {
     clear();
@@ -29,7 +29,22 @@ export function createAdaptiveUI({ t, safe, button, api, withRequest, change, pr
       if (generation === started) update();
     })));
   }
+  function evidenceList(rows, inferenceId) {
+    const date = (value) => value === null ? t("زمان ثبت در دسترس نیست", "Recorded date unavailable")
+      : safe(new Intl.DateTimeFormat(t("fa-IR", "en"), { dateStyle: "medium", timeStyle: "short" }).format(value));
+    return `<ul>${rows.map((row, index) => `<li><bdi>${safe(kind(row.kind))} · ${date(row.recorded)}</bdi>
+      ${row.status === "current" ? `<p dir="auto"><bdi>${safe(row.preview)}</bdi></p>${row.id ? `<small><bdi>${safe(row.id)}</bdi></small>` : ""}
+        ${inferenceId ? button("personal-adaptive-revoke-" + inferenceId + "/" + index,
+          t("قطع استفادهٔ تطبیقی از منبع", "Revoke adaptive use of source")) : ""}`
+        : `<p>${row.status === "revoked" ? t("استفاده از منبع لغو شده است.", "Source use was revoked.")
+            : t("منبع تغییر کرده یا دیگر در دسترس نیست.", "Source changed or is no longer available.")}</p>`}</li>`).join("")}</ul>`;
+  }
   function view() {
+    const rationale = {
+      style: t("اصطلاح مشترک در ترجیحات مجاز تکرار شده است.", "A term recurred in opted-in preferences."),
+      workflow: t("فعالیت‌های ثبت‌شده الگوی مشترک دارند.", "Recorded activities share a pattern."),
+      corrections: t("نشانهٔ مشابه در درخواست‌های اصلاحی جداگانه دیده شده است.", "Separate correction requests share a cue."),
+    };
     const category = (id) => words(labels[id]);
     const target = profile?.profile.find((row) => row.id === edit);
     const choices = [[null, t("فضای شخصی", "Personal space")], ...projects()];
@@ -57,9 +72,16 @@ export function createAdaptiveUI({ t, safe, button, api, withRequest, change, pr
       </form>
       ${proposals ? `<h4>${t("پیشنهادها", "Proposals")}</h4>${proposals.length ? proposals.map((row) => `<div class="stack">
         <bdi>${safe(words(row.title))} · ${row.count} ${t("شاهد", "sources")}</bdi>
+        <details><summary>${t("دلیل و شواهد پیشنهاد", "Why this was suggested")}</summary>
+          <p>${rationale[row.pattern]}</p>${evidenceList(row.explanation)}</details>
         ${row.related ? `<span><bdi>${safe(row.related.title)}</bdi> · ${row.duplicate
           ? t("شواهد تکراری", "Duplicate evidence") : t("نامزد بهبود", "Improvement candidate")}
-          ${row.related.outcome ? " · " + words(outcomeNames[row.related.outcome]) : ""}</span>` : ""}
+          ${row.related.outcome ? " · " + words(outcomeNames[row.related.outcome]) : ""}</span>
+          ${row.related.performance.needsRevision + row.related.performance.unsuccessful > 0
+            ? `<p>${t("نتیجه‌های گزارش‌شده پیشنهاد می‌کنند دستور را پیش از اجرای بعدی مرور کنید.",
+              "Reported outcomes suggest reviewing the guidance before another run.")}
+              · ${row.related.performance.needsRevision + row.related.performance.unsuccessful} / ${row.related.performance.rated}</p>` : ""}
+          ${button("personal-open-" + row.related.id, t("بازکردن مهارت برای اصلاح", "Open skill to revise"))}` : ""}
         <div class="controls">${button("personal-adaptive-propose-" + row.id, t("ساخت پیش‌نویس", "Create draft"), "outline", row.duplicate)}
           ${button("personal-adaptive-infer-" + row.id, t("ذخیره به‌عنوان استنباط", "Save as inference"))}</div>
         </div>`).join("") : `<p>${t("الگوی کافی پیدا نشد.", "No supported pattern was found.")}</p>`}` : ""}
@@ -71,7 +93,10 @@ export function createAdaptiveUI({ t, safe, button, api, withRequest, change, pr
         ${row.origin === "confirmed" ? t("تأییدشده توسط شما", "Confirmed by you") : t("استنباط محلی", "Local inference")}
         ${row.evidenceCount ? " · " + row.evidenceCount + " " + t("شاهد", "sources") : ""}
         ${row.enabled ? "" : " · " + t("غیرفعال", "Disabled")} <bdi>${safe(row.value)}</bdi></p>
+        ${row.invalidated ? `<p role="status">${t("استنباط به‌دلیل تغییر یا لغو شواهد نامعتبر است.", "Inference invalidated by changed or revoked evidence.")}</p>` : ""}
+        ${reviewed?.id === row.id ? evidenceList(reviewed.evidence, row.id) : ""}
         <div class="controls">
+          ${row.origin === "inferred" ? button("personal-adaptive-evidence-" + row.id, t("بازبینی شواهد", "Review evidence")) : ""}
           ${button("personal-adaptive-edit-" + row.id, t("اصلاح یا تأیید", "Correct or confirm"))}
           ${button("personal-adaptive-toggle-" + row.id, row.enabled ? t("غیرفعال‌کردن", "Disable") : t("فعال‌کردن", "Enable"))}
           ${button("personal-adaptive-remove-" + row.id, t("حذف", "Remove"))}</div></section>`).join("")}
@@ -92,7 +117,7 @@ export function createAdaptiveUI({ t, safe, button, api, withRequest, change, pr
         return requestLocally(async (publish) => {
           const next = await api("personal-skills", { operation: "profile-change", projectId: scope, action,
             category: data.get("category"), value: data.get("value"), ...(item && { id: item.id, expected: item.updated }) });
-          publish(() => { profile = next; edit = null; });
+          publish(() => { profile = next; edit = reviewed = null; });
         });
       }
       return requestLocally(async (publish) => {
@@ -110,14 +135,32 @@ export function createAdaptiveUI({ t, safe, button, api, withRequest, change, pr
           proposals = response.proposals;
           recommendations = response.recommendations;
           if (operation === "profile") profile = response;
-          edit = null;
+          edit = reviewed = null;
         });
       });
     },
     click(action) {
-      const [, verb, id] = /^personal-adaptive-(propose|infer|edit|toggle|remove)-(.+)$/u.exec(action) ?? [];
+      const [, verb, id] = /^personal-adaptive-(propose|infer|edit|toggle|remove|evidence|revoke)-(.+)$/u.exec(action) ?? [];
       if (verb === "edit") return requestLocally(async (publish) => publish(() => { edit = id; }));
       return requestLocally(async (publish) => {
+        if (verb === "evidence" || verb === "revoke") {
+          const [inferenceId, source] = id.split("/");
+          const item = profile?.profile.find((row) => row.id === inferenceId);
+          if (!item) return;
+          if (verb === "revoke" && !confirm(t("استفادهٔ تطبیقی از این منبع در مهارت‌ها و استنباط‌های وابسته قطع می‌شود. ادامه می‌دهید؟",
+            "Revoke adaptive use of this source in dependent skills and inferences?"))) return;
+          const next = await api("personal-skills", { operation: verb === "revoke" ? "profile-revoke-source" : "profile-evidence",
+            id: inferenceId, projectId: scope, ...(verb === "revoke" && { expected: item.updated, index: Number(source) }) });
+          publish(() => {
+            reviewed = { id: inferenceId, evidence: next.evidence };
+            if (verb === "revoke") {
+              profile = next;
+              proposals = recommendations = edit = null;
+              sourceRevoked();
+            }
+          });
+          return;
+        }
         if (verb === "propose" || verb === "infer") {
           const item = proposals?.find((row) => row.id === id);
           if (!item) return;
@@ -135,7 +178,7 @@ export function createAdaptiveUI({ t, safe, button, api, withRequest, change, pr
           if (!item) return;
           const next = await api("personal-skills", { operation: "profile-change", projectId: scope, action: verb,
             id, expected: item.updated, enabled: !item.enabled });
-          publish(() => { profile = next; edit = null; });
+          publish(() => { profile = next; edit = reviewed = null; });
         }
       });
     },

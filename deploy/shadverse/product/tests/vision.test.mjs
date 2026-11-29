@@ -464,6 +464,9 @@ test("restricted vision admission, image forwarding and usage through the authen
   const canceledResponse = await stopped;
   assert.equal(canceledResponse.status, 409);
   assert.deepEqual(await canceledResponse.json(), { error: "vision_canceled" });
+  // The HTTP response and the upstream socket close are independent notifications.
+  for (let tries = 0; tries < 100 && !canceled; tries++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(canceled, true);
   const usage = db.prepare("SELECT total,status FROM model_attempts ORDER BY rowid").all();
   assert.deepEqual(

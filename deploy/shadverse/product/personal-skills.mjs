@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { adaptiveIntent, adaptiveTokens, analyzeAdaptive, normalizeAdaptive } from "./adaptive-analysis.mjs";
+import { openSkillRuns, skillOutcomes } from "./skill-runs.mjs";
 import { openUserIntelligence } from "./user-intelligence.mjs";
 import { validConversationId } from "./conversations.mjs";
 
 const approvalWindow = 30 * 86_400_000;
-const outcomes = ["helpful", "needs_revision", "unsuccessful"];
 const permissions = ["workspace.read_owned"];
 const constraints = ["local_read_only", "no_network", "no_tools", "no_spend"];
 const recipes = {
@@ -53,6 +53,11 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
       PRIMARY KEY(owner,id,version),
       FOREIGN KEY(owner,id) REFERENCES personal_skills(owner,id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS personal_evidence_revocations (
+      owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL, source TEXT NOT NULL, recorded INTEGER NOT NULL,
+      PRIMARY KEY(owner,kind,source)
+    );
     CREATE TABLE IF NOT EXISTS personal_skill_reviews (
       owner INTEGER NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, expires INTEGER NOT NULL,
       PRIMARY KEY(owner,id,version),
@@ -70,7 +75,13 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
       FOREIGN KEY(owner,skill,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
     );
   `);
-  const profile = openUserIntelligence(db);
+  const runs = openSkillRuns(db);
+  const revocations = db.prepare("SELECT 1 FROM personal_evidence_revocations WHERE owner=? AND kind=? AND source=?");
+  const revokeSource = db.prepare("INSERT OR IGNORE INTO personal_evidence_revocations VALUES(?,?,?,?)");
+  const profile = openUserIntelligence(db, { inspect: inspectSource, revoke(owner, project, ref) {
+    return inspectSource(owner, project, ref).status === "current" &&
+      Boolean(revokeSource.run(owner, ref.kind, ref.id, clock()).changes);
+  } });
   const ownedProject = db.prepare("SELECT 1 FROM workspace_projects WHERE owner=? AND id=?");
   const scoped = {
     notes: db.prepare(`SELECT id,'note' AS kind,text FROM personal_notes
@@ -166,6 +177,18 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
       throw error;
     }
   }
+  function readSource(owner, { kind, id }) {
+    return revocations.get(owner, kind, id) ? null : sources[kind].one.get(owner, kind === "conversation" ? Number(id) : id);
+  }
+  function inspectSource(owner, project, ref) {
+    const { kind, id } = ref;
+    const stamp = Number.isSafeInteger(ref.recorded) ? ref.recorded : null;
+    if (revocations.get(owner, kind, id)) return { kind, recorded: stamp, status: "revoked" };
+    if (!inScope(owner, [ref], project)) return { kind, recorded: stamp, status: "unavailable" };
+    const row = readSource(owner, ref);
+    if (!row || digest(row) !== ref.revision) return { kind, recorded: stamp, status: "unavailable" };
+    return { kind, id, recorded: row.recorded, status: "current", preview: row.text.slice(0, 180) };
+  }
   function resolveEvidence(owner, refs, recipe, pinned = false) {
     if (!Array.isArray(refs) || !refs.length || refs.length > 8) return null;
     const seen = new Set();
@@ -175,7 +198,7 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
           !(ref.kind === "conversation" ? typeof ref.id === "string" && /^[1-9]\d{0,15}$/u.test(ref.id) &&
             Number.isSafeInteger(Number(ref.id)) : validConversationId(ref.id))) return null;
       const key = ref.kind + "/" + ref.id;
-      const row = sources[ref.kind].one.get(owner, ref.kind === "conversation" ? Number(ref.id) : ref.id);
+      const row = readSource(owner, ref);
       if (!row || seen.has(key)) return null;
       seen.add(key);
       const pin = digest(row);
@@ -213,12 +236,16 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
   }
   function retrospective(owner, project, sourceKinds, intent) {
     const rows = sourceKinds.flatMap((key) => key === "activity"
-      ? scoped.activity.all(owner, project, owner, project, owner, project) : scoped[key].all(owner, project));
+      ? scoped.activity.all(owner, project, owner, project, owner, project) : scoped[key].all(owner, project))
+      .filter(({ kind, id }) => !revocations.get(owner, kind, id));
     const library = all.all(owner);
-    return analyzer(rows, intent).map(({ evidence, ...proposal }) => {
-      const refs = evidence.map(({ kind, id }) => ({
-        kind, id, revision: digest(sources[kind].one.get(owner, kind === "conversation" ? Number(id) : id)),
-      }));
+    return analyzer(rows, intent).flatMap(({ evidence, ...proposal }) => {
+      const refs = [];
+      for (const { kind, id } of evidence) {
+        const row = readSource(owner, { kind, id });
+        if (!row) return [];
+        refs.push({ kind, id, recorded: row.recorded, revision: digest(row) });
+      }
       const keys = new Set(refs.map(refKey));
       let related = null;
       let duplicate = false;
@@ -231,10 +258,15 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         const overlap = pins.filter((pin) => keys.has(refKey(pin))).length;
         if (overlap && (!related || overlap > related.overlap)) {
           related = { id: entry.id, version: entry.latest, overlap, title: entry.title,
-            outcome: readOutcome.get(owner, entry.id, entry.latest)?.outcome ?? null };
+            outcome: readOutcome.get(owner, entry.id, entry.latest)?.outcome ?? null,
+            performance: runs.summary(owner, entry.id, row.version, row.runs) };
         }
       }
-      return { ...proposal, refs, id: digest({ project, refs, pattern: proposal.pattern }), related, duplicate };
+      const explanation = refs.map((ref) => inspectSource(owner, project, ref));
+      const identity = refs.map(({ kind, id, revision }) => ({ kind, id, revision }));
+      if (explanation.some(({ status }) => status !== "current")) return [];
+      return [{ ...proposal, refs, id: digest({ project, refs: identity, pattern: proposal.pattern }),
+        explanation, related, duplicate }];
     });
   }
   function recommendations(owner, project, query) {
@@ -276,10 +308,12 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
     change(owner, body, paused) {
       if (!body || typeof body !== "object" || Array.isArray(body)) return invalid;
       const { operation, id, expected } = body;
-      if (["analyze", "propose", "infer", "profile", "profile-change", "recommend"].includes(operation)) {
+      if (["analyze", "propose", "infer", "profile", "profile-change", "profile-evidence", "profile-revoke-source", "recommend"].includes(operation)) {
         const project = body.projectId ?? null;
         if (!readScope(owner, project)) return { status: 404, error: "skill_missing" };
         if (operation === "profile") return profile.read(owner, project);
+        if (operation === "profile-evidence") return profile.evidence(owner, project, body);
+        if (operation === "profile-revoke-source") return transaction(() => profile.evidence(owner, project, body, true));
         if (operation === "profile-change") return transaction(() => profile.change(owner, project, body));
         const { request, sources: chosen } = body;
         if (typeof request !== "string" || request.length > 500) return invalid;
@@ -302,6 +336,15 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
           ? service.change(owner, { operation: "evolve", id: suggestion.id, expected: suggestion.version, ...draft }, paused)
           : service.change(owner, { operation: "generate", ...draft }, paused);
       }
+      if (operation === "timeline" || operation === "run-feedback") {
+        const exact = operation === "timeline"
+          ? fields(body, "operation", "id", ...(Object.hasOwn(body, "cursor") ? ["cursor"] : []))
+          : fields(body, "operation", "id", "runId", "expected", "outcome", "text");
+        if (!exact || !validConversationId(id)) return invalid;
+        if (!find.get(owner, id)) return missing;
+        return operation === "timeline" ? runs.history(owner, id, body.cursor)
+          : transaction(() => runs.feedback(owner, id, body, clock()));
+      }
       if (operation === "compare") {
         if (!validConversationId(id) || !Number.isSafeInteger(expected) || !Number.isSafeInteger(body.target)) return invalid;
         const before = version.get(owner, id, body.target), after = version.get(owner, id, expected);
@@ -311,6 +354,9 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         const count = (keys, match) => [...keys].filter(([key, pin]) => match(key, pin)).length;
         return { status: 200, comparison: { before: before.version, after: after.version,
           recipeChanged: before.recipe !== after.recipe, titleChanged: before.title !== after.title,
+          guidanceChanged: (JSON.parse(before.manifest).guidance ?? "") !== (JSON.parse(after.manifest).guidance ?? ""),
+          performanceBefore: runs.summary(owner, id, before.version, before.runs),
+          performanceAfter: runs.summary(owner, id, after.version, after.runs),
           added: count(right, (key) => !left.has(key)), removed: count(left, (key) => !right.has(key)),
           revised: count(right, (key, pin) => left.has(key) && left.get(key).digest !== pin.digest),
           runsBefore: before.runs, runsAfter: after.runs,
@@ -322,13 +368,13 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         if (!(fields(body, "operation") || fields(body, "operation", "query")) ||
             typeof query !== "string" || query.length > 120) return invalid;
         return { status: 200, evidence: Object.entries(sources).flatMap(([kind, source]) =>
-          source.recent.all(owner, query.trim()).map((row) => ({
+          source.recent.all(owner, query.trim()).filter(({ id }) => !revocations.get(owner, kind, id)).map((row) => ({
             kind, id: row.id, recorded: row.recorded, revision: digest(row), preview: row.text.slice(0, 180),
           }))) };
       }
       const create = operation === "generate" || operation === "import";
       const author = create || operation === "evolve";
-      if (!author && !["approve", "revoke", "execute", "rollback", "feedback"].includes(operation)) return invalid;
+      if (!author && !["approve", "revoke", "execute", "rollback", "feedback", "revise-instructions"].includes(operation)) return invalid;
       if (!create && (!validConversationId(id) || !Number.isSafeInteger(expected) || expected < 1)) return invalid;
       if (operation === "execute" && paused) return { status: 503, error: "feature_paused" };
       let spec;
@@ -341,10 +387,13 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         if (!exact || typeof spec.title !== "string" || !spec.title.trim() || spec.title.length > 96 ||
             typeof spec.recipe !== "string" || !Object.hasOwn(recipes, spec.recipe)) return invalid;
       } else if (!fields(body, "operation", "id", "expected", ...(operation === "rollback" ? ["target"] : []),
-        ...(operation === "feedback" ? ["text", "target", ...(Object.hasOwn(body, "outcome") ? ["outcome"] : [])] : []))) return invalid;
+        ...(operation === "feedback" ? ["text", "target", ...(Object.hasOwn(body, "outcome") ? ["outcome"] : [])] : []),
+        ...(operation === "revise-instructions" ? ["guidance"] : []))) return invalid;
+      if (operation === "revise-instructions" && (typeof body.guidance !== "string" || body.guidance.length > 500))
+        return invalid;
       if (operation === "feedback" && (typeof body.text !== "string" || body.text.length > 500 ||
           !Number.isSafeInteger(body.target) || body.target < 1 || body.target > expected ||
-          (body.outcome !== undefined && body.outcome !== null && !outcomes.includes(body.outcome)) ||
+          (body.outcome !== undefined && body.outcome !== null && !skillOutcomes.includes(body.outcome)) ||
           (body.target !== expected && (body.text.trim() || body.outcome)))) return invalid;
       return transaction(() => {
         const skill = create ? null : find.get(owner, id);
@@ -370,7 +419,14 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         const recipe = author ? spec.recipe : previous.recipe;
         if (operation === "execute" && expiry(owner, skill, previous) <= clock())
           return { status: 409, error: "skill_expired" };
-        const manifest = author ? recipeView(recipe, recipes[recipe]) : JSON.parse(previous.manifest);
+        const priorManifest = previous ? JSON.parse(previous.manifest) : null;
+        const manifest = author ? recipeView(recipe, recipes[recipe]) : priorManifest;
+        if (operation === "evolve" && priorManifest.guidance) manifest.guidance = priorManifest.guidance;
+        if (operation === "revise-instructions") {
+          const guidance = body.guidance.trim();
+          if (guidance === (manifest.guidance ?? "")) return conflict;
+          manifest.guidance = guidance;
+        }
         const evidence = resolveEvidence(owner, author ? body.evidence : JSON.parse(previous.evidence), manifest, !author);
         if (!evidence) return stale;
         if (operation === "approve") {
@@ -379,8 +435,10 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
           return detail(owner, id);
         }
         if (operation === "execute") {
-          run.run(Date.now(), owner, id, expected);
-          return { status: 200, result: { version: expected, ...manifest,
+          const now = clock();
+          const record = runs.record(owner, id, expected, now);
+          run.run(now, owner, id, expected);
+          return { status: 200, result: { version: expected, run: record, ...manifest,
             items: evidence.map(({ kind, text }) => ({ kind, text: text.slice(0, 600) })) } };
         }
         if (create && all.all(owner).some((entry) => {

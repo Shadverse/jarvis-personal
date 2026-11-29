@@ -177,7 +177,15 @@ test("two customer processes and the Creator own separate data and execution bou
     assert.equal((await api("personal-skills", { operation: "approve", id: skillId, expected: 1 }, auth)).status, 404);
   }
   assert.equal((await alice.api("personal-skills", { operation: "approve", id: skillId, expected: 1 }, a)).status, 200);
-  assert.match((await alice.api("personal-skills", { operation: "execute", id: skillId, expected: 1 }, a)).data.result.items[0].text, /ترجیح/);
+  const execution = (await alice.api("personal-skills", { operation: "execute", id: skillId, expected: 1 }, a)).data.result;
+  assert.match(execution.items[0].text, /ترجیح/);
+  const runFeedback = { operation: "run-feedback", id: skillId, runId: execution.run.id,
+    expected: execution.run.updated, outcome: "helpful", text: "بازخورد خصوصی" };
+  assert.equal((await alice.api("personal-skills", runFeedback, a)).status, 200);
+  for (const [api, auth] of [[bob.api, b], [creator, c]]) {
+    assert.equal((await api("personal-skills", { operation: "timeline", id: skillId }, auth)).status, 404);
+    assert.equal((await api("personal-skills", runFeedback, auth)).status, 404);
+  }
   assert.equal(calls, 1);
   const file = (await alice.api("documents", { operation: "add", name: "fixture.txt", content: "YWJj" }, a)).data.files[0];
   assert.equal((await bob.api("documents?id=" + file.id, undefined, b)).status, 404);

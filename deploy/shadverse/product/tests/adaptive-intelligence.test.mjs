@@ -71,7 +71,11 @@ test("adaptive proposals enforce consent, source pins, project ownership and exp
   assert.equal(call("approve", { id, expected: 1 }).skill.approved, 1);
   assert.equal(call("recommend", context).recommendations[0].id, id);
   assert.deepEqual(call("recommend", { ...context, projectId: other }).recommendations, []);
-  assert.equal(call("execute", { id, expected: 1 }).status, 200);
+  const executed = call("execute", { id, expected: 1 });
+  assert.equal(executed.status, 200);
+  const run = executed.result.run;
+  assert.equal(call("run-feedback", { id, runId: run.id, expected: run.updated, outcome: "needs_revision",
+    text: "نیازمند یک مقدمه" }).status, 200);
   call("feedback", { id, expected: 1, target: 1, text: "", outcome: "needs_revision" });
 
   const inferred = call("infer", { ...scope, proposal: proposal.id }).profile[0];
@@ -98,6 +102,7 @@ test("adaptive proposals enforce consent, source pins, project ownership and exp
   saveNote("گزارش جدید باید منبع داشته باشد", true);
   const changed = call("analyze", { ...scope, request: improve }).proposals.find(({ pattern }) => pattern === "style");
   assert.equal(changed.related.outcome, "needs_revision");
+  assert.equal(changed.related.performance.needsRevision, 1);
   assert.equal(call("propose", { ...scope, request: improve, proposal: proposal.id, id, expected: 1 }).error, "skill_evidence_stale");
   const revised = call("propose", { ...scope, request: improve, proposal: changed.id, id, expected: 1 }).skill;
   assert.equal(revised.approved, null);

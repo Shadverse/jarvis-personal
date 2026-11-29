@@ -1,6 +1,6 @@
 # SHADVERSE JARVIS development checkpoint
 
-Branch `feature/shadverse-product-recovery`. Reviewed Phase II base `29ef670aaeef67deec4801bda31f0a54fd36e173`. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
+Branch `feature/shadverse-product-recovery`. Reviewed Phase III base `71b5296f54c3cfef71b9eaaf4aa5ee10d39c2cd4`. The remote matched this revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
 
 ## Completed scope and decisions
 
@@ -11,13 +11,20 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase II base `29ef670aaee
 - Added the next locally executable voice slice: a passive Persian browser-support check independent of paid models, actual capture or playback. Real provider and physical-device gates remain.
 - Existing OpenClaw inventory, managed zero-cost routing, provider configuration, browser voice and commercial control paths remain. Skill execution keeps the same owner and active session and does not dispatch AI/tool calls.
 
+- Phase III adds saved inference review with source provenance and timestamps, plus durable owner-scoped adaptive evidence revocation. Changed, opted-out or revoked sources invalidate dependent inference views. Existing memory records are preserved.
+- New read-only briefs have private run IDs, timestamps, version references, editable per-run outcomes, and an optional paginated timeline. Version comparisons and improvement proposals include reported outcomes. Edited guidance requires a new explicit approval.
+- The Persian browser readiness check now adds microphone permission reporting, iPhone Safari steps and a text fallback. Physical-device verification and end-to-end acceptance remain pending.
+
 ## Verification and open gates
+
+Phase III completed the full local regression with 41 passes and no failures or skips. On the first full run, 40 of 41 passed. The Vision fixture observed the cancellation HTTP response before the upstream socket-close notification. The isolated rerun passed. The corrected fixture waits for both events, with no Vision runtime changes. The full Nginx and ingress group passed three times in isolation (four cases per run) and in the full regression without the Phase II startup refusal recurring.
+
 
 The Phase II product build passed. The 39-case regression run passed 38 cases and initially hit a loopback connection refusal during Nginx fixture startup. Nginx passed in isolation, and all 13 focused adaptive, voice, tenancy, ingress and recovery cases passed after increasing only the fixture's readiness wait. The source package includes both continuity documents. The test command from the product directory is below. Set `NGINX_TEST_BINARY` to a trusted local Nginx binary.
 
 ```bash
 node build.mjs
-NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/{adaptive-intelligence,personal-skills,customer-runtime,auth,access-boundary,actions,workflows,memory,workspace-integration,assistant,models,gateway-catalog,persian-voice,vision,reports,credits,documents,research,meeting-audio,release,nginx-candidate}.test.mjs
+NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/{evidence-history,adaptive-intelligence,personal-skills,customer-runtime,auth,access-boundary,actions,workflows,memory,workspace-integration,assistant,models,gateway-catalog,persian-voice,vision,reports,credits,documents,research,meeting-audio,release,nginx-candidate}.test.mjs
 ```
 
 - Local synthetic evidence covers lifecycle, owner/tenant isolation, consent revocation, version conflicts, safe import, restart persistence, copied recovery and Persian mobile workspace. See [personal skill tests](deploy/shadverse/product/tests/personal-skills.test.mjs) and [separate customer runtimes](deploy/shadverse/product/tests/customer-runtime.test.mjs).
@@ -27,4 +34,4 @@ NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/{adaptive-intelligence,
 
 ## Exact next slice
 
-Continue from `adaptive-analysis.mjs`, `personal-skills.mjs` and the private profile. Add inspectable evidence drilldown for saved inferences and an optional scoped timeline of individual run outcomes. Keep the local analyzer interface provider-independent and require consent before any future inference. Live Persian quality and iPhone voice remain separately gated. The next locally executable voice slice is a reviewed native-device status checklist with actionable fallback guidance.
+Continue from `personal-skills.mjs`, `skill-runs.mjs` and the private profile review. Add optional owner-controlled run-history retention and a scoped review of invalidated skill sources to guide reconstruction of the current version. Preserve independent provider admission. A separate authorized session is still required for physical iPhone/real Persian inference acceptance.

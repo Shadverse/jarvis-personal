@@ -93,6 +93,12 @@ test(
     page.on("pageerror", (error) => console.error(error.message));
     await page.addInitScript(() => {
       window.speechFixture = { transcript: "سلام", status: "available", spoken: [], starts: 0, stops: 0, canceled: 0 };
+      Object.defineProperty(navigator.permissions, "query", {
+        value: async ({ name }) => {
+          if (name !== "microphone") throw Error("Unexpected permission query");
+          return { state: "denied" };
+        },
+      });
       window.SpeechRecognition = class {
         processLocally = false;
         static async available({ langs, processLocally }) {
@@ -148,6 +154,9 @@ test(
     await page.locator('[data-action="voice-readiness"]').click();
     await page.waitForFunction(() => /بازشناسی محلی.*موجود.*صدای محلی.*موجود/su.test(
       document.querySelector("#voice-readiness")?.textContent ?? ""));
+    await page.getByText("راهنمای آمادگی Safari در iPhone", { exact: true }).click();
+    assert.match(await page.locator("#voice-microphone-capability").textContent(), /مسدود است/);
+    assert.ok(await page.getByText(/آزمون واقعی روی دستگاه نیاز دارد/u).isVisible());
     assert.equal(await page.evaluate(() => window.speechFixture.starts), 0);
     assert.equal(requests.length, 0);
     await page.evaluate(() => { window.speechFixture.status = "unavailable"; window.speechFixture.remoteOnly = true; });

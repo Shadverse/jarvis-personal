@@ -1,6 +1,7 @@
+import { skillTimeline } from "./skill-timeline.js";
 import { createAdaptiveUI, outcomeNames } from "./adaptive-intelligence.js";
 export function createPersonalSkillsUI({ t, safe, button, api, render, current, errorText, authLost, projects }) {
-  let library, skill, evidence, result, busy, error, comparison;
+  let library, skill, evidence, result, busy, error, comparison, timeline, activeRun;
   let query = "";
   const kind = (id) => ({
     note: t("یادداشت مجاز", "Permitted note"), conversation: t("پرسش ثبت‌شده", "Recorded request"),
@@ -10,12 +11,20 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
   })[id] ?? id;
   const state = (item) => item.expired ? t("منقضی", "Expired") : item.approved === item.latest ? t("تأییدشده", "Approved") : t("پیش‌نویس", "Draft");
   const text = ([fa, en]) => t(fa, en);
-  const adaptive = createAdaptiveUI({ t, safe, button, api, withRequest, change, projects });
+  const adaptive = createAdaptiveUI({ t, safe, button, api, withRequest, change, projects, kind,
+    sourceRevoked() { skill = evidence = result = comparison = timeline = activeRun = null; },
+  });
+  function performanceLabel(performance) {
+    return `${t("ارزیابی‌شده", "Rated")} ${performance.rated}/${performance.tracked} ·
+      ${t("مفید", "Helpful")} ${performance.helpful} · ${t("نیازمند اصلاح", "Needs revision")} ${performance.needsRevision} ·
+      ${t("ناموفق", "Unsuccessful")} ${performance.unsuccessful} ·
+      ${t("قدیمی بدون شناسه", "Legacy without IDs")} ${performance.legacyUntracked}`;
+  }
   function view() {
     const head = skill?.versions[0];
     const controls = head ? `<section class="stack">
       <h3><bdi>${safe(head.title)}</bdi> · ${state(skill)}</h3>
-      <p>${text(head.purpose)}</p><p>${text(head.instructions)}</p>
+      <p>${text(head.purpose)}</p><p dir="auto">${head.guidance ? safe(head.guidance) : text(head.instructions)}</p>
       <p class="sub">${t("مجوز: خواندن دادهٔ مالک. محدودیت: اجرای محلی بدون ابزار، شبکه یا هزینه.",
         "Permission: read owned data. Scope: local execution with no tools, network or spending.")}</p>
       <p>${t("تعداد شواهد", "Evidence count")} · ${head.evidence.length} ·
@@ -27,13 +36,22 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
         "outline", busy || !skill.preview || (!skill.expired && skill.approved === head.version))}
       ${button("personal-revoke", t("لغو تأیید", "Revoke approval"), "outline", busy || skill.approved === null)}
       ${button("personal-execute", t("اجرای محلی", "Run locally"), "outline", busy || !skill.preview || skill.expired || skill.approved !== head.version)}
+      ${button("personal-timeline", t("نمایش تاریخچهٔ اجرا", "Show run history"), "outline", busy)}
       <a class="outline" href="/api/personal-skills?id=${encodeURIComponent(skill.id)}&amp;export=1">${t("خروجی الگو", "Export recipe")}</a></div>
-      ${result ? `<h4>${t("خروجی اجرا", "Execution output")}</h4><p>${text(result.instructions)}</p>
+      <details><summary>${t("اصلاح دستور نسخه", "Revise version guidance")}</summary>
+        <form id="personal-guidance" class="stack">
+          <label>${t("دستور شخصی برای خلاصهٔ محلی", "Your guidance for the local brief")}
+            <textarea name="guidance" rows="2" maxlength="500" dir="auto">${safe(head.guidance ?? "")}</textarea></label>
+          <button class="outline" type="submit" ${busy || !skill.preview ? "disabled" : ""}>
+            ${t("ذخیره به‌عنوان نسخهٔ نیازمند تأیید", "Save as a version requiring approval")}</button>
+        </form></details>
+      ${result ? `<h4>${t("خروجی اجرا", "Execution output")}</h4><p dir="auto">${result.guidance ? safe(result.guidance) : text(result.instructions)}</p>
         <ul>${result.items.map((row) => `<li><bdi>${safe(kind(row.kind))} · ${safe(row.text)}</bdi></li>`).join("")}</ul>` : ""}
+      ${skillTimeline({ timeline, activeRun, t, safe, button })}
       ${head.runs || result ? `<form id="personal-feedback" class="stack">
         <label>${t("بازخورد قابل انتخاب برای نسخه‌های بعدی", "Feedback you can select for later versions")}
           <textarea name="feedback" dir="auto" maxlength="500" rows="2">${safe(head.feedback)}</textarea></label>
-        <label>${t("نتیجهٔ گزارش‌شدهٔ اجرا", "Reported run outcome")} <select name="outcome">
+        <label>${t("ارزیابی کلی نسخه", "Overall version assessment")} <select name="outcome">
           <option value="">${t("بدون نتیجه", "No outcome")}</option>
           ${Object.entries(outcomeNames).map(([id, caption]) => `<option value="${id}" ${head.outcome === id ? "selected" : ""}>${text(caption)}</option>`).join("")}</select></label>
         <button type="submit" class="outline">${t("ذخیرهٔ بازخورد (خالی برای حذف)", "Save feedback (empty to remove)")}</button>
@@ -50,7 +68,10 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
         <p>${t("شواهد افزوده، حذف‌شده و اصلاح‌شده", "Evidence added, removed and revised")}
           · <bdi>${comparison.added} / ${comparison.removed} / ${comparison.revised}</bdi></p>
         <p>${t("تعداد اجرا در هر نسخه", "Runs by version")} · <bdi>${comparison.runsBefore} → ${comparison.runsAfter}</bdi></p>
-        <p>${comparison.recipeChanged ? t("الگوی اجرا تغییر کرده است.", "The recipe changed.") : ""}
+        <ul><li><bdi>v${comparison.before}</bdi> · ${performanceLabel(comparison.performanceBefore)}</li>
+          <li><bdi>v${comparison.after}</bdi> · ${performanceLabel(comparison.performanceAfter)}</li></ul>
+        <p>${comparison.guidanceChanged ? t("دستور شخصی تغییر کرده است.", "The personal guidance changed.") : ""}
+          ${comparison.recipeChanged ? t("الگوی اجرا تغییر کرده است.", "The recipe changed.") : ""}
           ${comparison.titleChanged ? t("عنوان تغییر کرده است.", "The title changed.") : ""}
           ${comparison.outcomeBefore || comparison.outcomeAfter ? (comparison.outcomeBefore ? text(outcomeNames[comparison.outcomeBefore]) : "—")
             + " → " + (comparison.outcomeAfter ? text(outcomeNames[comparison.outcomeAfter]) : "—") : ""}</p></section>` : ""}
@@ -103,17 +124,21 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
   async function change(body, publish) {
     const response = await api("personal-skills", body);
     if (response.result) {
-      publish(() => { result = response.result; });
+      publish(() => {
+        result = response.result;
+        activeRun = response.result.run;
+        timeline = comparison = null;
+      });
       return;
     }
-    publish(() => { skill = response.skill; result = comparison = null; });
+    publish(() => { skill = response.skill; result = comparison = timeline = activeRun = null; });
     const updated = await list();
     publish(() => { library = updated; });
   }
   return {
     view,
     prepare: adaptive.prepare,
-    clear() { library = skill = evidence = result = busy = error = comparison = null; query = ""; adaptive.clear(); },
+    clear() { library = skill = evidence = result = busy = error = comparison = timeline = activeRun = null; query = ""; adaptive.clear(); },
     load() { if (!library) return withRequest(async (publish) => {
       const next = await list();
       publish(() => { library = next; });
@@ -121,6 +146,18 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
     submit(form, submitter) {
       if (form.id.startsWith("adaptive-")) return adaptive.submit(form, submitter);
       const values = new FormData(form);
+      if (form.id === "personal-guidance") return withRequest((publish) => change({
+        operation: "revise-instructions", id: skill.id, expected: skill.latest, guidance: values.get("guidance"),
+      }, publish));
+      if (form.id === "personal-run-feedback") return withRequest(async (publish) => {
+        const response = await api("personal-skills", { operation: "run-feedback", id: skill.id, runId: activeRun.id,
+          expected: activeRun.updated, outcome: values.get("outcome") || null, text: values.get("feedback") });
+        publish(() => {
+          activeRun = response.run;
+          if (timeline) timeline.runs = timeline.runs.map((item) => item.id === response.run.id ? response.run : item);
+          comparison = null;
+        });
+      });
       if (form.id === "personal-feedback") return withRequest((publish) => change({
         operation: "feedback", id: skill.id, expected: skill.latest, target: skill.latest, text: values.get("feedback"), outcome: values.get("outcome") || null,
       }, publish));
@@ -150,15 +187,29 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
       return withRequest(async (publish) => {
         if (action === "personal-refresh") {
           const next = await list();
-          publish(() => { library = next; skill = result = comparison = null; });
+          publish(() => { library = next; skill = result = comparison = timeline = activeRun = null; });
           return;
         }
         if (action.startsWith("personal-open-")) {
           const next = await api("personal-skills?id=" + encodeURIComponent(action.slice(14)));
-          publish(() => { skill = next.skill; result = comparison = null; });
+          publish(() => { skill = next.skill; result = comparison = timeline = activeRun = null; });
           return;
         }
         if (!skill) return;
+        if (action === "personal-timeline" || action === "personal-timeline-next") {
+          const next = await api("personal-skills", { operation: "timeline", id: skill.id,
+            ...(action === "personal-timeline-next" && timeline?.next ? { cursor: timeline.next } : {}) });
+          publish(() => { timeline = next.timeline; activeRun = null; });
+          return;
+        }
+        if (action === "personal-timeline-close") {
+          publish(() => { timeline = activeRun = null; });
+          return;
+        }
+        if (action.startsWith("personal-run-open-")) {
+          publish(() => { activeRun = timeline?.runs.find(({ id }) => id === action.slice("personal-run-open-".length)); });
+          return;
+        }
         const compare = /^personal-compare-(\d+)$/u.exec(action);
         if (compare) {
           const next = await api("personal-skills", { operation: "compare", id: skill.id,
