@@ -156,6 +156,8 @@ test(
       document.querySelector("#voice-readiness")?.textContent ?? ""));
     await page.getByText("راهنمای آمادگی Safari در iPhone", { exact: true }).click();
     assert.match(await page.locator("#voice-microphone-capability").textContent(), /مسدود است/);
+    assert.ok(await page.locator("#voice-camera-capability").isVisible());
+    assert.ok(await page.locator("#voice-screen-capability").isVisible());
     assert.ok(await page.getByText(/آزمون واقعی روی دستگاه نیاز دارد/u).isVisible());
     assert.equal(await page.evaluate(() => window.speechFixture.starts), 0);
     assert.equal(requests.length, 0);

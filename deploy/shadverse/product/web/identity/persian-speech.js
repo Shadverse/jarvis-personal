@@ -132,13 +132,24 @@ export async function speakPersian(text, voice, signal, { onStart, onCancel } = 
   }
 }
 
-export async function microphonePermission(signal = AbortSignal.timeout(1500)) {
-  if (!microphoneAvailable() || signal.aborted || typeof navigator.permissions?.query !== "function") return "unknown";
+async function capturePermission(name, signal = AbortSignal.timeout(1500)) {
+  if (signal.aborted || typeof navigator.permissions?.query !== "function") return "unknown";
   return new Promise((resolve) => {
     const unavailable = () => resolve("unknown");
     signal.addEventListener("abort", unavailable, { once: true });
-    Promise.resolve().then(() => navigator.permissions.query({ name: "microphone" })).then(({ state }) => {
+    Promise.resolve().then(() => navigator.permissions.query({ name })).then(({ state }) => {
       resolve(["granted", "prompt", "denied"].includes(state) ? state : "unknown");
     }, unavailable).finally(() => signal.removeEventListener("abort", unavailable));
   });
+}
+
+export async function deviceReadiness() {
+  const microphone = microphoneAvailable();
+  const camera = microphone;
+  const screen = globalThis.isSecureContext &&
+    typeof globalThis.navigator?.mediaDevices?.getDisplayMedia === "function";
+  const [permission, cameraPermission] = microphone
+    ? await Promise.all([capturePermission("microphone"), capturePermission("camera")])
+    : ["unknown", "unknown"];
+  return { capture: microphone, permission, camera, cameraPermission, screen: Boolean(screen) };
 }

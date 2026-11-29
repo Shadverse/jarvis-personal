@@ -7,7 +7,7 @@ import { energyCore, voiceStates } from "./core.js";
 import { icon } from "./icons.js";
 import { Signal } from "./identity/audio.js";
 import { mountHead } from "./identity/head.js";
-import { localPersianVoice, microphoneAvailable, microphonePermission, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
+import { localPersianVoice, microphoneAvailable, deviceReadiness, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
 import { createDevicesUI } from "./devices.js";
@@ -536,7 +536,14 @@ function voiceChecklist() {
     ${voiceReadiness && !voiceReadiness.pending ? `<p id="voice-microphone-capability">
       ${t("رابط میکروفون در محیط امن", "Microphone API in a secure context")} ·
       ${voiceReadiness.capture ? t("موجود", "Available") : t("تأیید نشد", "Unconfirmed")}
-      · ${t("مجوز میکروفون", "Microphone permission")} · ${permission[voiceReadiness.permission]}</p>` : ""}
+      · ${t("مجوز میکروفون", "Microphone permission")} · ${permission[voiceReadiness.permission]}</p>
+      <p id="voice-camera-capability">${t("رابط دوربین", "Camera API")} ·
+        ${voiceReadiness.camera ? t("موجود", "Available") : t("تأیید نشد", "Unconfirmed")}
+        · ${t("مجوز دوربین", "Camera permission")} · ${permission[voiceReadiness.cameraPermission]}</p>
+      <p id="voice-screen-capability">${t("رابط اشتراک صفحه", "Screen sharing API")} ·
+        ${voiceReadiness.screen
+          ? t("انتخاب صفحه با تأیید مرورگر", "Choose a screen in the browser prompt")
+          : t("بارگذاری نماگرفت در بینایی", "Upload a screenshot in Vision")}</p>` : ""}
     <p class="sub">${t("این بررسی قابلیت گزارش‌شدهٔ مرورگر را نشان می‌دهد. پذیرش تماس صوتی فارسی به آزمون واقعی روی دستگاه نیاز دارد.",
       "This check reports browser capability. End-to-end Persian voice requires a real device test.")}</p></details>`;
 }
@@ -2468,10 +2475,9 @@ app.addEventListener("click", async (event) => {
     const requester = session;
     voiceReadiness = { pending: true };
     control.disabled = true;
-    const capture = microphoneAvailable();
-    const [recognition, permission] = await Promise.all([persianRecognitionAvailable(), microphonePermission()]);
+    const [recognition, devices] = await Promise.all([persianRecognitionAvailable(), deviceReadiness()]);
     if (page === "voice" && voiceEpoch === epoch && session === requester) {
-      voiceReadiness = { capture, permission, recognition, playback: Boolean(localPersianVoice()) };
+      voiceReadiness = { ...devices, recognition, playback: Boolean(localPersianVoice()) };
       render();
       app.querySelector('[data-action="voice-readiness"]')?.focus();
     }
