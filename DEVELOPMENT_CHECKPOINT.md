@@ -26,6 +26,8 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681
 
 - Phase VIII improves local Persian spreadsheet analysis with grouped thousands, Unicode negative signs and decimal parsing. Invalid numeric grouping remains text. The two document and Vision cases passed. OCR, actual multimodal inference and provider admission remain open.
 
+- Phase IX adds private UTF-8 minutes from closed meetings with manual provenance, source references and review status. The export works on the standard Node runtime without the optional Office worker and excludes transcript text. Four focused document, audio, workflow and research cases passed. Provider-backed research, transcription and diarization remain gated.
+
 ## Verification and open gates
 
 Phase V passed the product build and complete product regression with 61 passes, zero failures and zero skips, including Nginx and the isolated customer runtimes. Four additional lifecycle cases cover same-version reapproval, stale grants, consent withdrawal before dispatch, ticket replay, owner and tenant substitution, extra arguments, cancellation draining, deadlines, legacy audit redaction and audit-write failures. Three focused cases also failed on the unchanged Phase IV implementation as expected. Live execution, external inference and physical-device voice acceptance remain pending.

@@ -342,6 +342,13 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     assert.equal(notes.entries[0].uncertain, 1);
     assert.equal(notes.entries[0].elapsed, 300);
     assert.equal(notes.entries.at(-1).assigned, "عضو نمونه");
+    const plainMinutes = await otherGet(idQuery + "&export=txt");
+    assert.match(plainMinutes.headers.get("content-type"), /^text\/plain; charset=utf-8$/iu);
+    assert.match(plainMinutes.headers.get("content-disposition"), /jarvis-minutes\.txt/u);
+    const minutesText = await plainMinutes.text();
+    assert.match(minutesText, /صورت‌جلسه با ورود دستی/u);
+    assert.match(minutesText, /مصوبهٔ آزمایشی.*#1 @ 0\.3s/u);
+    assert.doesNotMatch(minutesText, /گفتهٔ اصلاح‌شده/u);
     const minutes = await otherGet(idQuery + "&export=docx");
     assert.equal(minutes.status, 200);
     execFileSync(python, ["-I", "-B", "-c", `import io,sys

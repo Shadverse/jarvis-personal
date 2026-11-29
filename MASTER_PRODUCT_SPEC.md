@@ -38,7 +38,7 @@ The reviewed product boundary is `deploy/shadverse/product`, its release templat
 | Image, document and file analysis | PARTIALLY IMPLEMENTED | Private files, local extraction and report generation are tested, including Persian/English grouped spreadsheet numbers and decimal values. Restricted vision uses a synthetic route; real image inference and OCR are pending. |
 | Project and task management | IMPLEMENTED AND LOCALLY TESTED | Owned projects, task creation/edit/completion and scoped search; persisted through restart. |
 | Research capabilities | PARTIALLY IMPLEMENTED | Restricted Gateway adapter, citation handling and private history tested. Approved live source retrieval pending. |
-| Meetings and reminders | PARTIALLY IMPLEMENTED | Consented capture, manual transcripts, reminders/acknowledgement and audio validation tested locally. Automatic Persian ASR and speaker separation are blocked pending an admitted adapter. |
+| Meetings and reminders | PARTIALLY IMPLEMENTED | Consented capture, manual transcripts, UTF-8 minutes with source references, reminders/acknowledgement and audio validation tested locally. Automatic Persian ASR and speaker separation are blocked pending an admitted adapter. |
 | User management | IMPLEMENTED AND LOCALLY TESTED | Designated Creator controls, recovery, suspension, revocation and session rotation. Live operating drill pending. |
 | Free, Pro and Ultra subscriptions | PARTIALLY IMPLEMENTED | Local terms, codes, tier limits and entitlement checks. Live commercial onboarding, payment and settlement require separate authorization. |
 | Registration codes | IMPLEMENTED AND LOCALLY TESTED | Expiring single-use registration plus separate account-bound plan code redemption and revocation. |

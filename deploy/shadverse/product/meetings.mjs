@@ -80,7 +80,7 @@ export function openMeetings(db, actions, processor) {
     SELECT entry FROM meeting_entry_sources WHERE source=?)`);
   const reviewSources = db.prepare(`UPDATE meeting_entries SET stale=0,revision=revision+1
     WHERE id=? AND meeting=? AND stale=1 AND revision=?`);
-  const formats = ["pdf", "docx"].filter((format) => processor?.write.includes(format));
+  const formats = ["txt", ...["pdf", "docx"].filter((format) => processor?.write.includes(format))];
 
   function view(owner, id, query = "", project = null) {
     if (!id) {
@@ -120,6 +120,9 @@ export function openMeetings(db, actions, processor) {
         const review = entry.stale ? (rtl ? " · نیازمند بازبینی" : " · Needs source review") : "";
         lines.push(`${labels[entry.kind]}${review} · ${entry.text}${metadata ? " · " + metadata : ""}${citations.length ? " · " + citations.join(", ") : ""}`);
       }
+      if (format === "txt") return {
+        status: 200, bytes: Buffer.from([item.meeting.title, "", ...lines, ""].join("\n"), "utf8"),
+      };
       const result = await renderReport(processor, format, item.meeting.title, lines, rtl, [], signal);
       if (!get.get(id, owner, Date.now())) return missing;
       return result.bytes ? { status: 200, bytes: result.bytes } :

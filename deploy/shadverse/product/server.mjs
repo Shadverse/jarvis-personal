@@ -546,7 +546,7 @@ const server = createServer(async (req, res) => {
         if (bytes) {
           if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
           res.writeHead(200, {
-            "Content-Type": reportTypes[format],
+            "Content-Type": format === "txt" ? "text/plain; charset=utf-8" : reportTypes[format],
             "Content-Disposition": `attachment; filename="jarvis-minutes.${format}"`,
           });
           return res.end(bytes);
