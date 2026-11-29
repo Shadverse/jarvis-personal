@@ -2,7 +2,7 @@
 
 **Branch** `feature/shadverse-product-recovery`
 **Reference baseline** `c23824d5821ddb4a260c6e13c882cc25fe5bc628`
-**Active milestone** F02 Voice, Vision and Devices
+**Active milestone** F03 Research and Creative Studio
 
 **Creator-approved GC-01 baseline** `99a72103edeab745aa3440aa5c0535f7a098bda2`
 
@@ -444,3 +444,19 @@ Development only from `1a4be44a6bf957d1ff22a9f90e662db48dcaffbd`.
 [Operator and physical acceptance procedure](deploy/shadverse/product/VOICE_VISION_DEVICES.md)
 
 The F02 targeted regression passed 8 of 8 tests. The Vision/device cancellation pair and the foreground voice/workspace pair passed after their final boundary changes. The runtime tests used synthetic media, local OpenClaw/Gateway and speech fixtures, and isolated state.
+
+## F03 Research and Creative Studio
+
+Development from `b98e3104309afabcadf32671f439ecb7ac9612de`.
+
+| Capability | State | Evidence or remaining gate |
+| --- | --- | --- |
+| Restricted research | LOCALLY VERIFIED | Persian/English fixture queries, exact cited URLs, guarded read admission, redirect rejection, timeout/cancel, quota, owned project history and explicit deletion. Chromium exercises the real product UI against a local Gateway fixture. |
+| Studio | LOCALLY VERIFIED | Real local reports with existing worker, owner-only attachment, quota, repeat-safe submit/retry, cancellation, source removal and Guardian. Only local report generation is wired in the product. |
+| Media adapter architecture | IMPLEMENTED | Fixed reviewed provider, model and formats; rejects unknown cost and unverified license. Synthetic bytes verify validation and queue transitions. No external generation or approved provider evidence. |
+| Live providers | BLOCKED | Exact eligible accounts or weights, commercial rights, retention and venue, quota, zero marginal cost, dedicated runtime, tested cancellation and actual artifacts remain pending. |
+| Readiness | 5/10 F03 development, 48/100 overall development, 0/100 accepted live | No additional points for fixtures of future external capabilities. No deployment and no start of F04. |
+
+[Research](deploy/shadverse/product/RESEARCH.md) · [Studio](deploy/shadverse/product/STUDIO.md) · [Provider candidates](deploy/shadverse/product/STUDIO_PROVIDERS.md)
+
+F03 targeted regression passed 15 of 15 tests. The dedicated Research suite passed again after requiring direct non-cached citation reads. The report integration generates real DOCX and checks owner-bound downloads. External provider, timeout and media generation cases use deterministic local fixtures. The exact-commit source package includes the research and provider runbooks.

@@ -1,27 +1,36 @@
 import { createHash, randomUUID } from "node:crypto";
-import { documentReport, reportTypes } from "./document-report.mjs";
+import { admitStudioAdapter, artifactTypes, maxArtifactBytes, mediaFormats, report, reportAdapter, validatedStudioBytes } from "./studio-adapters.mjs";
 
-const report = "document.report";
-const provider = Object.freeze({
-  id: "local-documents", revision: "document-report@1", version: 1, transport: "local",
-  authorized: true, priceMicros: 0, licensing: "operator-reviewed-document-worker",
-});
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const unavailable = ["image.generate", "video.generate", "audio.generate", "music.generate"];
 const day = 86_400_000;
 const dailyAttempts = 10;
 const maxAttempts = 2;
+const requestKey = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
-export function openStudio(db, documents, processor, safety = () => undefined) {
-  const formats = (processor?.write ?? []).filter((format) => Object.hasOwn(reportTypes, format));
-  const registry = {
-    version: 1, policy: "free-first", maxArtifactBytes: 2 * 1024 * 1024,
-    providers: formats.length ? [provider] : [],
-    capabilities: [
-      { id: report, state: formats.length ? "available" : "provider_disabled", formats },
-      ...unavailable.map((id) => ({ id, state: "provider_disabled", formats: [] })),
-    ],
-  };
+export function openStudio(db, documents, processor, safety = () => undefined, mediaAdapters = []) {
+  const documentAdapter = reportAdapter(processor);
+  const entries = [documentAdapter, ...mediaAdapters.map((adapter) => admitStudioAdapter(adapter))].filter(Boolean);
+  const adapters = entries.filter(({ revision }) => entries.filter((entry) => entry.revision === revision).length === 1);
+  const available = (adapter) => adapter && (adapter.expires === undefined || Date.now() < adapter.expires);
+  const pinned = (job) => adapters.find((adapter) =>
+    adapter.revision === job.adapter && adapter.id === job.provider && adapter.model === job.model &&
+    adapter.capability === job.capability && adapter.formats.includes(job.format) && available(adapter));
+  const publicProvider = ({ id, revision, model, capability, transport, priceMicros, licensing, dailyAttempts, commercialUseEligible, formats }) =>
+    ({ id, revision, version: 1, model, capability, transport, priceMicros, licensing, dailyAttempts, commercialUseEligible, formats,
+      input: capability === report ? "document" : "prompt", authorized: true });
+  function catalog() {
+    const admitted = adapters.filter(available);
+    return {
+      version: 1, policy: "free-first", maxArtifactBytes,
+      providers: admitted.map(publicProvider),
+      capabilities: [report, ...Object.keys(mediaFormats)].map((id) => {
+        const options = admitted.filter(({ capability }) => capability === id);
+        return { id, state: options.length ? "available" : "provider_disabled",
+          formats: [...new Set(options.flatMap(({ formats }) => formats))] };
+      }),
+    };
+  }
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS studio_jobs (
       id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -33,67 +42,102 @@ export function openStudio(db, documents, processor, safety = () => undefined) {
       owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, window INTEGER NOT NULL,
       attempts INTEGER NOT NULL, PRIMARY KEY (owner,window)
     );
-    UPDATE studio_jobs SET state='failed' WHERE state='running';
+    CREATE TABLE IF NOT EXISTS studio_adapter_usage (
+      owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, window INTEGER NOT NULL,
+      adapter TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY (owner,window,adapter)
+    );
   `);
   const columns = db.prepare("PRAGMA table_info(studio_jobs)").all().map(({ name }) => name);
-  if (!columns.includes("adapter")) db.exec("ALTER TABLE studio_jobs ADD COLUMN adapter TEXT NOT NULL DEFAULT 'document-report@1'");
-  if (!columns.includes("sha256")) db.exec("ALTER TABLE studio_jobs ADD COLUMN sha256 TEXT");
-  const rows = db.prepare(`SELECT id,format,created,state,attempts,adapter,sha256,length(result) AS bytes
-    FROM studio_jobs WHERE owner=? ORDER BY created DESC,id`);
-  const next = db.prepare("SELECT id,owner,source,format,rtl,adapter FROM studio_jobs WHERE state='queued' ORDER BY created,id LIMIT 1");
-  const start = db.prepare("UPDATE studio_jobs SET state='running' WHERE id=? AND state='queued'");
-  const finish = db.prepare("UPDATE studio_jobs SET state=?,result=?,sha256=? WHERE id=? AND state='running'");
-  const retry = db.prepare("UPDATE studio_jobs SET state='queued' WHERE id=? AND owner=? AND state='failed' AND attempts<? AND adapter=?");
+  for (const [column, type] of Object.entries({
+    adapter: "TEXT NOT NULL DEFAULT 'document-report@1'", sha256: "TEXT",
+    capability: "TEXT NOT NULL DEFAULT 'document.report'", provider: "TEXT NOT NULL DEFAULT 'local-documents'",
+    model: "TEXT NOT NULL DEFAULT 'document-worker'", prompt: "TEXT",
+    request_id: "TEXT", started: "INTEGER", finished: "INTEGER", error: "TEXT",
+  })) {
+    if (!columns.includes(column)) db.exec(`ALTER TABLE studio_jobs ADD COLUMN ${column} ${type}`);
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS studio_owner_request ON studio_jobs(owner,request_id) WHERE request_id IS NOT NULL;
+    UPDATE studio_jobs SET state='failed',error='studio_interrupted' WHERE state='running';`);
+  const rows = db.prepare(`SELECT id,format,created,state,attempts,adapter,sha256,capability,provider,model,prompt,
+    started,finished,error,length(result) AS bytes FROM studio_jobs WHERE owner=? ORDER BY created DESC,id`);
+  const byRequest = db.prepare(`SELECT * FROM studio_jobs WHERE owner=? AND request_id=?`);
+  const get = db.prepare("SELECT * FROM studio_jobs WHERE owner=? AND id=?");
+  const next = db.prepare("SELECT id,owner,source,format,rtl,adapter,capability,provider,model,prompt FROM studio_jobs WHERE state='queued' ORDER BY created,id LIMIT 1");
+  const start = db.prepare("UPDATE studio_jobs SET state='running',started=? WHERE id=? AND state='queued'");
+  const finish = db.prepare("UPDATE studio_jobs SET state=?,result=?,sha256=?,error=?,finished=? WHERE id=? AND state='running'");
+  const retry = db.prepare("UPDATE studio_jobs SET state='queued',started=NULL,finished=NULL,error=NULL WHERE id=? AND owner=? AND state='failed' AND attempts=?");
   const charge = db.prepare(`INSERT INTO studio_usage VALUES (?,?,1)
     ON CONFLICT (owner,window) DO UPDATE SET attempts=attempts+1 WHERE attempts<?`);
+  const adapterCharge = db.prepare(`INSERT INTO studio_adapter_usage VALUES (?,?,?,1)
+    ON CONFLICT (owner,window,adapter) DO UPDATE SET attempts=attempts+1 WHERE attempts<?`);
   const usage = db.prepare("SELECT attempts FROM studio_usage WHERE owner=? AND window=?");
+  const adapterUsage = db.prepare("SELECT adapter,attempts FROM studio_adapter_usage WHERE owner=? AND window=?");
   const increment = db.prepare("UPDATE studio_jobs SET attempts=attempts+1 WHERE id=?");
-  const insert = db.prepare(`INSERT INTO studio_jobs (id,owner,source,format,rtl,created,state,attempts,adapter)
-    SELECT ?,?,?,?,?,?,'queued',0,? WHERE (SELECT count(*) FROM studio_jobs WHERE owner=?) < 12`);
-  const cancel = db.prepare("UPDATE studio_jobs SET state='canceled' WHERE id=? AND owner=? AND state IN ('queued','running')");
+  const insert = db.prepare(`INSERT INTO studio_jobs
+    (id,owner,source,format,rtl,created,state,attempts,adapter,capability,provider,model,prompt,request_id)
+    SELECT ?,?,?,?,?,?,'queued',0,?,?,?,?,?,? WHERE (SELECT count(*) FROM studio_jobs WHERE owner=?) < 12`);
+  const cancel = db.prepare("UPDATE studio_jobs SET state='canceled',finished=? WHERE id=? AND owner=? AND state IN ('queued','running')");
   const remove = db.prepare("DELETE FROM studio_jobs WHERE id=? AND owner=? AND state IN ('canceled','failed','completed')");
-  const pauseJobs = db.prepare("UPDATE studio_jobs SET state='canceled' WHERE state IN ('queued','running')");
+  const pauseJobs = db.prepare("UPDATE studio_jobs SET state='canceled',finished=? WHERE state IN ('queued','running')");
   const artifact = db.prepare("SELECT format,result,sha256 FROM studio_jobs WHERE owner=? AND id=? AND state='completed'");
   let worker = null;
+
   async function drain() {
     if (worker || safety()?.aborted) return;
     const job = next.get();
-    if (!job || !start.run(job.id).changes) return;
+    if (!job || !start.run(Date.now(), job.id).changes) return;
     const controller = new AbortController();
     worker = { id: job.id, controller };
+    let bytes = null, error = null;
     try {
-      const source = documents.get(job.owner, job.source);
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18_000), safety()].filter(Boolean));
-      const output = source && job.adapter === provider.revision && formats.includes(job.format) && await documentReport(source, processor, job.format, Boolean(job.rtl), signal);
-      const bytes = !signal.aborted && output?.bytes;
-      finish.run(bytes ? "completed" : "failed", bytes || null, bytes ? digest(bytes) : null, job.id);
+      const adapter = pinned(job);
+      const source = job.capability === report ? documents.get(job.owner, job.source) : null;
+      if (!adapter) error = "studio_provider_disabled";
+      else if (job.capability === report && !source) error = "studio_source_removed";
+      else {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18_000), safety()].filter(Boolean));
+        const output = await adapter.run({ source, format: job.format, rtl: Boolean(job.rtl), prompt: job.prompt }, signal);
+        if (signal.aborted) error = "studio_interrupted";
+        else if (!available(adapter)) error = "studio_provider_disabled";
+        else if (source && !documents.get(job.owner, job.source)) error = "studio_source_removed";
+        else {
+          bytes = validatedStudioBytes(adapter, job.format, output);
+          if (!bytes) error = "studio_output";
+        }
+      }
     } catch {
-      finish.run("failed", null, null, job.id);
+      error = "studio_failed";
     } finally {
-      worker = null;
-      queueMicrotask(kick);
+      try {
+        finish.run(bytes ? "completed" : "failed", bytes, bytes ? digest(bytes) : null, error, Date.now(), job.id);
+      } finally {
+        worker = null;
+        queueMicrotask(kick);
+      }
     }
   }
   function kick() {
     void drain().catch(() => console.error("Studio queue processing failed."));
   }
   function view(owner) {
+    const window = Math.floor(Date.now() / day);
     return {
-      registry, jobs: rows.all(owner), sources: documents.list(owner),
-      quota: { dailyAttempts, used: usage.get(owner, Math.floor(Date.now() / day))?.attempts ?? 0, chargedMicros: 0 },
+      registry: catalog(), jobs: rows.all(owner), sources: documents.list(owner),
+      quota: { dailyAttempts, used: usage.get(owner, window)?.attempts ?? 0, chargedMicros: 0,
+        byAdapter: adapterUsage.all(owner, window) },
     };
   }
-  if (safety()?.aborted) pauseJobs.run();
+  if (safety()?.aborted) pauseJobs.run(Date.now());
   kick();
   return {
     view,
     pause() {
-      pauseJobs.run();
+      pauseJobs.run(Date.now());
       worker?.controller.abort();
     },
     artifact(owner, id) {
       const value = artifact.get(owner, id);
-      if (!value?.result) return undefined;
+      if (!value?.result || !Object.hasOwn(artifactTypes, value.format)) return;
       const sha256 = digest(value.result);
       return value.sha256 && value.sha256 !== sha256 ? null : { ...value, sha256 };
     },
@@ -102,44 +146,78 @@ export function openStudio(db, documents, processor, safety = () => undefined) {
       if (operation === "cancel" || operation === "delete") {
         if (typeof body.id !== "string" || Object.keys(body).length !== 2)
           return { status: 400, error: "studio_invalid" };
-        if (!(operation === "cancel" ? cancel : remove).run(body.id, owner).changes)
-          return { status: 404, error: "studio_missing" };
+        const changed = operation === "cancel" ? cancel.run(Date.now(), body.id, owner) : remove.run(body.id, owner);
+        if (!changed.changes) return { status: 404, error: "studio_missing" };
         if (operation === "cancel" && worker?.id === body.id) worker.controller.abort();
         return { status: 200, ...view(owner) };
       }
       if (safety()?.aborted) return { status: 503, error: "feature_paused" };
       const creating = operation === "create";
-      if (creating && unavailable.includes(body.capability))
-        return { status: 503, error: "studio_provider_disabled" };
-      if (creating && (
-        body.capability !== report || typeof body.source !== "string" ||
-        !Object.hasOwn(reportTypes, body.format) || !["fa", "en"].includes(body.lang) ||
-        Object.keys(body).length !== 5
-      )) return { status: 400, error: "studio_invalid" };
-      if (!creating && (operation !== "retry" || typeof body.id !== "string" || Object.keys(body).length !== 2))
-        return { status: 400, error: "studio_invalid" };
-      if (!formats.length || (creating && !formats.includes(body.format)))
-        return { status: 503, error: "studio_provider_disabled" };
-      if (creating && !documents.get(owner, body.source))
-        return { status: 404, error: "studio_missing" };
-      const id = creating ? randomUUID() : body.id;
+      let job, adapter;
+      if (creating) {
+        const document = body.capability === report;
+        if (!document && !Object.hasOwn(mediaFormats, body.capability)) return { status: 400, error: "studio_invalid" };
+        if (!document && !adapters.some((entry) => entry.capability === body.capability && available(entry)))
+          return { status: 503, error: "studio_provider_disabled" };
+        const allowed = ["operation", "capability", "format", "lang", "requestId",
+          ...(document ? ["source"] : ["prompt", "provider", "model"])];
+        if (Object.keys(body).some((name) => !allowed.includes(name)) || !["fa", "en"].includes(body.lang) ||
+            (body.requestId !== undefined && (typeof body.requestId !== "string" || !requestKey.test(body.requestId))) ||
+            typeof body.format !== "string" || (document && typeof body.source !== "string"))
+          return { status: 400, error: "studio_invalid" };
+        adapter = document ? adapters.find((entry) => entry.capability === report) : adapters.find((entry) => entry.capability === body.capability && entry.id === body.provider && entry.model === body.model);
+        if (!available(adapter) || !adapter.formats.includes(body.format))
+          return { status: 503, error: "studio_provider_disabled" };
+        const prompt = document ? null : typeof body.prompt === "string" ? body.prompt.trim() : "";
+        if (!document && (!prompt || prompt.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(prompt)))
+          return { status: 400, error: "studio_invalid" };
+        const source = document ? body.source : "";
+        const rtl = Number(body.lang === "fa");
+        if (body.requestId) {
+          const same = byRequest.get(owner, body.requestId);
+          if (same) {
+            const matches = same.source === source && same.format === body.format && same.prompt === prompt &&
+              same.rtl === rtl && same.capability === adapter.capability && same.adapter === adapter.revision &&
+              same.provider === adapter.id && same.model === adapter.model;
+            return matches ? { status: 200, ...view(owner) } : { status: 409, error: "studio_conflict" };
+          }
+        }
+        if (document && !documents.get(owner, source)) return { status: 404, error: "studio_missing" };
+        job = { id: randomUUID(), source, format: body.format, rtl, prompt };
+      } else {
+        if (operation !== "retry" || typeof body.id !== "string" ||
+            Object.keys(body).some((name) => !["operation", "id", "attempt"].includes(name)) ||
+            (body.attempt !== undefined && (!Number.isSafeInteger(body.attempt) || body.attempt < 1)))
+          return { status: 400, error: "studio_invalid" };
+        job = get.get(owner, body.id);
+        if (!job) return { status: 404, error: "studio_missing" };
+        if (body.attempt !== undefined && body.attempt < job.attempts) return { status: 200, ...view(owner) };
+        if (job.state !== "failed" || job.attempts >= maxAttempts || (body.attempt !== undefined && body.attempt !== job.attempts))
+          return { status: 404, error: "studio_missing" };
+        adapter = pinned(job);
+        if (!adapter) return { status: 503, error: "studio_provider_disabled" };
+        if (job.capability === report && !documents.get(owner, job.source)) return { status: 404, error: "studio_source_removed" };
+      }
       const now = Date.now();
       const window = Math.floor(now / day);
       db.exec("BEGIN IMMEDIATE");
       try {
         const written = creating
-          ? insert.run(id, owner, body.source, body.format, Number(body.lang === "fa"), now, provider.revision, owner)
-          : retry.run(id, owner, maxAttempts, provider.revision);
+          ? insert.run(job.id, owner, job.source, job.format, job.rtl, now, adapter.revision,
+              adapter.capability, adapter.id, adapter.model, job.prompt, body.requestId ?? null, owner)
+          : retry.run(job.id, owner, job.attempts);
         if (!written.changes) {
           db.exec("ROLLBACK");
           return { status: creating ? 409 : 404, error: creating ? "studio_limit" : "studio_missing" };
         }
-        if (!charge.run(owner, window, dailyAttempts).changes) {
+        if (!charge.run(owner, window, dailyAttempts).changes ||
+            !adapterCharge.run(owner, window, adapter.revision, adapter.dailyAttempts).changes) {
           db.exec("ROLLBACK");
           return { status: 429, error: "studio_limit" };
         }
-        increment.run(id);
+        increment.run(job.id);
         db.prepare("DELETE FROM studio_usage WHERE window<?").run(window - 1);
+        db.prepare("DELETE FROM studio_adapter_usage WHERE window<?").run(window - 1);
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");

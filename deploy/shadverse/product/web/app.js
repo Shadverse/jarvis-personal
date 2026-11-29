@@ -49,6 +49,10 @@ let tab = "history",
   modelRegistry = null,
   providerDiagnostic = null,
   studioState = null,
+  studioProviderKey = "",
+  studioPending = null,
+  studioRequest = null,
+  studioPoll = null,
   connectorState = null,
   connectorBusy = false,
   micState = "";
@@ -132,7 +136,9 @@ function clearWorkspace() {
   voiceTranscript = voiceReply = "";
   voiceRetry = voiceDraftReady = false;
   meetingUI.clear();
-  studioState = null;
+  studioState = studioPending = studioRequest = null;
+  studioProviderKey = "";
+  clearTimeout(studioPoll);
   modelChoices = null;
   routingChoice = null;
   textRun?.abort();
@@ -854,14 +860,31 @@ function plans() {
 function studio() {
   const data = studioState;
   const formats = data?.registry.capabilities.find(({ id }) => id === "document.report")?.formats ?? [];
+  const labels = {
+    "image.generate": t("تصویر", "Image"), "video.generate": t("ویدئو", "Video"),
+    "audio.generate": t("صدا", "Audio"), "music.generate": t("موسیقی", "Music"),
+  };
+  const providers = data?.registry.providers.filter(({ capability }) => capability !== "document.report") ?? [];
+  const selected = providers.find(({ revision }) => revision === studioProviderKey) ?? providers[0];
   const status = {
     queued: t("در صف", "Queued"), running: t("در حال تولید", "Generating"),
     completed: t("آمادهٔ دانلود", "Ready to download"), failed: t("ناموفق", "Failed"),
     canceled: t("لغوشده", "Canceled"),
   };
   return title("studio") + `<section class="surface stack">
-    <p class="sub">${t("تولید تصویر، ویدئو، صدا و موسیقی در دسترس نیست.", "Image, video, audio and music generation are unavailable.")}</p>
-    ${button("studio-refresh", t("به‌روزرسانی", "Refresh"))}
+    ${button("studio-refresh", t("به‌روزرسانی", "Refresh"), "outline", Boolean(studioPending))}
+    ${data ? `<ul>${Object.entries(labels).map(([capability, label]) => `<li>${label} · ${providers.some((p) => p.capability === capability)
+      ? t("مسیر مصوب دارد", "Approved route available") : t("ارائه‌دهندهٔ مصوب ندارد", "No approved provider")}</li>`).join("")}</ul>` : ""}
+    ${selected ? `<form id="studio-media" class="stack">
+      <label>${t("مسیر تولید", "Generation route")} <select id="studio-provider">
+        ${providers.map((p) => `<option value="${safe(p.revision)}"${p === selected ? " selected" : ""}>${labels[p.capability]} · ${safe(p.id)} · ${safe(p.model)}</option>`).join("")}
+      </select></label>
+      <label>${t("درخواست تولید", "Generation prompt")} <textarea name="prompt" dir="auto" maxlength="2000" required>${safe(studioRequest?.payload.prompt ?? "")}</textarea></label>
+      <label>${t("قالب", "Format")} <select name="format">${selected.formats.map((format) => `<option>${safe(format)}</option>`).join("")}</select></label>
+      <p class="sub"><bdi>${safe(selected.licensing)}</bdi> · ${t("هزینهٔ خارجی صفر", "Zero external cost")}
+      · ${t("سهمیهٔ مسیر", "Route quota")} <bdi>${data.quota.byAdapter?.find(({ adapter }) => adapter === selected.revision)?.attempts ?? 0} / ${selected.dailyAttempts}</bdi></p>
+      <button type="submit" class="primary">${t("ثبت کار تولید", "Submit generation job")}</button>
+    </form>` : ""}
     ${formats.length && data.sources.length ? `<form id="studio-create" class="controls">
       <label>${t("سند منبع", "Source document")} <select name="source">${data.sources.map((file) =>
         `<option value="${safe(file.id)}">${safe(file.name)}</option>`).join("")}</select></label>
@@ -873,6 +896,9 @@ function studio() {
       : t("گزارش‌ساز محلی پیکربندی نشده است.", "The local report worker is unavailable.")}</p>` : ""}
     ${data ? `<p class="sub">${t("تلاش‌های امروز", "Attempts today")} <bdi>${data.quota.used} / ${data.quota.dailyAttempts}</bdi></p>` : ""}
     ${(data?.jobs ?? []).map((job) => `<div class="work-row"><bdi>${safe(job.format)} · ${status[job.state]}</bdi>
+      ${job.model ? `<bdi>${safe(job.provider)} · ${safe(job.model)}</bdi>` : ""}
+      ${job.prompt ? `<p dir="auto">${safe(job.prompt)}</p>` : ""}
+      ${job.error ? `<p>${safe(errorText(job.error))}</p>` : ""}
       ${job.state === "completed" ? `<a class="outline" href="/api/studio?artifact=${encodeURIComponent(job.id)}">${t("دانلود", "Download")}</a>` : ""}
       ${["queued", "running"].includes(job.state)
         ? button("studio-cancel-" + job.id, t("لغو", "Cancel"))
@@ -880,18 +906,36 @@ function studio() {
       ${job.state === "failed" && job.attempts < 2 ? button("studio-retry-" + job.id, t("تلاش دوباره", "Retry")) : ""}
       </div>`).join("")}</section>`;
 }
+function scheduleStudioPoll() {
+  clearTimeout(studioPoll);
+  if (page !== "studio" || !studioState?.jobs.some(({ state }) => ["queued", "running"].includes(state))) return;
+  studioPoll = setTimeout(() => {
+    if (page !== "studio") return;
+    if (document.hidden || document.activeElement?.closest("#studio-create,#studio-media")) scheduleStudioPoll();
+    else void updateStudio();
+  }, 1500);
+}
 async function updateStudio(body) {
+  if (studioPending) return;
   const requester = session;
+  const current = {};
+  studioPending = current;
   try {
     const view = await api("studio", body);
     if (session !== requester || page !== "studio") return;
     studioState = view;
+    if (body?.operation === "create") studioRequest = null;
   } catch (error) {
     if (session !== requester || page !== "studio") return;
-    if (error.message === "auth") return returnToGate();
-    feedback = errorText(error.message);
+    if (error.message === "auth") returnToGate();
+    else feedback = errorText(error.message);
+  } finally {
+    if (studioPending === current) studioPending = null;
+    if (session === requester && page === "studio") {
+      render();
+      scheduleStudioPoll();
+    }
   }
-  render();
 }
 function adminSkills() {
   if (!session?.skillsAdmin) return "";
@@ -1037,6 +1081,7 @@ function render() {
   if ((page !== "monitor" && app.querySelector("[data-action=device-refresh]")) ||
       (page !== "admin" && app.querySelector("[data-action=device-grant]"))) deviceUI.clear();
   if (page !== "vision" && app.querySelector("[data-vision-state]")) vision.close();
+  if (page !== "studio") clearTimeout(studioPoll);
   if (page !== "research" && app.querySelector("#research-title")) research.close();
   const old = app.querySelector(".portrait");
   if (old?.dataset.renderer)
@@ -1110,6 +1155,11 @@ function errorText(code) {
     skills_unavailable: t("خواندن فهرست مهارت‌ها ممکن نشد.", "The skill inventory could not be read."),
     feature_paused: t("این قابلیت به‌طور موقت متوقف شده است.", "This feature is temporarily paused."),
     studio_provider_disabled: t("ارائه‌دهنده در دسترس نیست.", "The provider is unavailable."),
+    studio_conflict: t("شناسهٔ درخواست به کار دیگری تعلق دارد.", "This request ID belongs to a different job."),
+    studio_source_removed: t("سند منبع حذف شده است.", "The source document was removed."),
+    studio_output: t("خروجی اعتبارسنجی نشد.", "The output failed validation."),
+    studio_failed: t("کار تولید کامل نشد.", "The generation job failed."),
+    studio_interrupted: t("کار تولید قطع شد.", "The generation job was interrupted."),
     studio_limit: t("سهمیهٔ ساخت گزارش پر شده است.", "The report quota has been reached."),
     studio_missing: t("سند یا کار در دسترس نیست.", "The document or job is unavailable."),
     plan_required: t("این قابلیت در طرح فعلی در دسترس نیست.", "Your current plan does not include this feature."),
@@ -1493,13 +1543,21 @@ app.addEventListener("submit", async (event) => {
     await meetingUI.submit(form);
     return;
   }
-  if (form.id === "studio-create" && page === "studio") {
+  if (["studio-create", "studio-media"].includes(form.id) && page === "studio") {
+    if (studioPending) return;
     const fields = new FormData(form);
+    const media = form.id === "studio-media";
+    const providers = studioState?.registry.providers.filter(({ capability }) => capability !== "document.report") ?? [];
+    const provider = providers.find(({ revision }) => revision === studioProviderKey) ?? providers[0];
+    if (media && !provider) return;
+    const payload = {
+      operation: "create", capability: media ? provider.capability : "document.report", format: fields.get("format"), lang,
+      ...(media ? { provider: provider.id, model: provider.model, prompt: fields.get("prompt") } : { source: fields.get("source") }),
+    };
+    const signature = JSON.stringify(payload);
+    if (studioRequest?.signature !== signature) studioRequest = { signature, id: crypto.randomUUID(), payload };
     form.querySelector("[type=submit]").disabled = true;
-    await updateStudio({
-      operation: "create", capability: "document.report",
-      source: fields.get("source"), format: fields.get("format"), lang,
-    });
+    await updateStudio({ ...payload, requestId: studioRequest.id });
     return;
   }
   if (form.id !== "auth") return;
@@ -1754,7 +1812,9 @@ app.addEventListener("click", async (event) => {
   if (page === "studio" && action.startsWith("studio-")) {
     control.disabled = true;
     const jobAction = /^studio-(cancel|retry|delete)-([0-9a-f-]{36})$/u.exec(action);
-    await updateStudio(jobAction ? { operation: jobAction[1], id: jobAction[2] } : undefined);
+    const job = jobAction && studioState?.jobs.find(({ id }) => id === jobAction[2]);
+    await updateStudio(jobAction ? { operation: jobAction[1], id: jobAction[2],
+      ...(jobAction[1] === "retry" && job ? { attempt: job.attempts } : {}) } : undefined);
     return;
   }
   if (page === "guest" && action.startsWith("guest-")) {
@@ -2531,6 +2591,7 @@ app.addEventListener("click", async (event) => {
   if (page === "main" && action === "main" && session && !historyLoaded) void loadConversation();
   if (action === "monitor" && session && !review) void updateConnector();
   if (action === "studio" && session) void updateStudio();
+  if (action === "research" && session) void research.loadProjects();
   if (action === "meetings" && (session?.role === "creator" || session?.entitlement?.limits.meetings))
     void meetingUI.load();
   if (privateProjects() && (!projectsLoaded || ["workspace", "tab-projects"].includes(action))) void updateProjects();
@@ -2593,6 +2654,12 @@ app.addEventListener("change", async (event) => {
       if (control.isConnected) control.disabled = false;
       event.target.value = "";
     }
+    return;
+  }
+  if (event.target.id === "research-project") return research.selectProject(event.target.value);
+  if (event.target.id === "studio-provider" && page === "studio") {
+    studioProviderKey = event.target.value;
+    render();
     return;
   }
   if (event.target.id === "guide-filter") return guideUI.change(event.target.id, event.target.value);
@@ -2732,6 +2799,7 @@ function showSession(user) {
   }
   if (privateProjects()) void updateProjects();
   else if (page === "studio") void updateStudio();
+  else if (page === "research") void research.loadProjects();
   else if (page === "meetings" && (user.role === "creator" || user.entitlement?.limits.meetings))
     void meetingUI.load();
   else if (page === "main") void loadConversation();

@@ -51,6 +51,7 @@ import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from ".
 import { openResearch, openResearchHistory } from "./research.mjs";
 import { openSkillApprovals } from "./skill-review.mjs";
 import { loadSkillInventory } from "./skills.mjs";
+import { artifactTypes } from "./studio-adapters.mjs";
 import { openStudio } from "./studio.mjs";
 import { visionBodyLimit } from "./vision-image.mjs";
 import { openVision } from "./vision.mjs";
@@ -494,7 +495,7 @@ const server = createServer(async (req, res) => {
         const artifact = studio.artifact(session.userId, id);
         if (!artifact) return json(404, { error: "studio_missing" });
         res.writeHead(200, {
-          "Content-Type": reportTypes[artifact.format],
+          "Content-Type": artifactTypes[artifact.format],
           "Content-Disposition": `attachment; filename="jarvis-studio.${artifact.format}"`,
           ETag: `"${artifact.sha256}"`,
         });
@@ -554,7 +555,9 @@ const server = createServer(async (req, res) => {
       }
       if (path === "/api/research/history") {
         if (!canChat(session)) return json(403, { error: "forbidden" });
-        return json(200, { history: researchHistory.list(session.userId) });
+        const project = url.searchParams.get("project");
+        if (!memory.ownsScope(session.userId, project)) return json(404, { error: "project_missing" });
+        return json(200, { history: researchHistory.list(session.userId, project) });
       }
       if (path === "/api/guardian") {
         if (!guardian || !canRevokeMembers(session)) return json(403, { error: "forbidden" });
@@ -725,15 +728,22 @@ const server = createServer(async (req, res) => {
       return json(200, { count, revocations: memberRevocations(db) });
     }
     if (manageResearchHistory) {
-      if (body?.operation !== "clear" || Object.keys(body).length !== 1)
+      if (body?.operation === "clear" && Object.keys(body).length === 1) {
+        researchHistory.clear(session.userId);
+        return json(200, { history: [] });
+      }
+      if (body?.operation !== "delete" || Object.keys(body).length !== 2 || !Number.isSafeInteger(body.id) || body.id < 1)
         return json(400, { error: "invalid" });
-      researchHistory.clear(session.userId);
-      return json(200, { history: [] });
+      if (!researchHistory.remove(session.userId, body.id)) return json(404, { error: "research_source" });
+      return json(200, { history: researchHistory.list(session.userId) });
     }
     if (researchRequest) {
       if (!research) return json(503, { error: "research_unavailable" });
-      if (!body || Object.keys(body).some((key) => !["operation", "query", "id"].includes(key)))
+      if (!body || Object.keys(body).some((key) => !(body.operation === "search"
+        ? ["operation", "query", "projectId"] : ["operation", "id"]).includes(key)))
         return json(400, { error: "research_request" });
+      const projectId = body.projectId ?? null;
+      if (!memory.ownsScope(session.userId, projectId)) return json(404, { error: "project_missing" });
       if (rateLimit(db, "research/" + session.userId, 12)) return json(429, { error: "limit" });
       if (res.destroyed) return;
       const cancel = new AbortController();
@@ -741,13 +751,14 @@ const server = createServer(async (req, res) => {
       const onClose = () => cancel.abort();
       res.once("close", onClose);
       try {
-        const result = await research.run(session, body, signal);
+        const result = await research.run(session, body, signal, researchHistory.reserve);
         if (!res.destroyed && safety?.aborted) return json(503, { error: "feature_paused" });
         if (result && !res.destroyed) {
           if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
           const { status, capturedQuery, ...data } = result;
           if (status === 200 && capturedQuery !== undefined) {
-            researchHistory.save(session.userId, data.checkedAt, capturedQuery, data.sources);
+            if (!memory.ownsScope(session.userId, projectId)) return json(404, { error: "project_missing" });
+            researchHistory.save(session.userId, data.checkedAt, capturedQuery, data.sources, projectId);
           }
           return json(status, data);
         }

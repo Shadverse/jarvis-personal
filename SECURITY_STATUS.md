@@ -3,6 +3,8 @@
 | Boundary | Evidence and current scope |
 | --- | --- |
 | SHADVERSE authentication | Isolated auth checks cover registration-code activation, session expiry and revocation, CSRF, rate limiting, and a single browser login. Phase A staging acceptance is pending. |
+| F03 research | Dedicated fixed read-only calls, bounded queries, zero redirects/cache and guarded direct fetch require pinned runtime, quota, retention and no-cost evidence. Result URL must equal the admitted citation. Projects and deleted history entries are account scoped. Actual egress and provider admission remain unverified. |
+| F03 Studio | Only trusted application code registers an unexpired authorized zero-cost adapter. Browser selects a pinned provider and model. The private queue enforces quotas, idempotency, cancellation, source presence, format checks, digest and owner-only attachment. External media dispatch is absent. |
 | F02 foreground speech | Exclusive local speech operations, final-transcript-only dispatch, local Persian synthesis, no-send dictation, explicit retry and cleanup on stop or leaving the surface. Native device and model acceptance pending. |
 | F02 visual media | Camera permission and frame consent precede dispatch. Bounded decode and server-normalized PNG, separate deny-all runtime, secret filtering in streams. Selected account/frame/thread checks apply. Only explicitly linked completed text goes into SQLite. |
 | F02 paired devices | Browser stop/navigation aborts local inventory or action waiting. Existing grant boundaries, fixed Windows notification, expiry, revocation and Guardian remain in effect. Already forwarded actions can remain unconfirmed. |

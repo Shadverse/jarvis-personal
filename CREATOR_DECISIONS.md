@@ -35,3 +35,9 @@ Routine engineering work continues independently.
 - F02 was approved for development only. Keep existing staging, proxy, credentials and visual identity unchanged. Authorize physical browser and paired-device acceptance separately.
 - A native or provider speech path is accepted only with proven locale support and reviewed data handling. A live vision route requires the exact approved zero-cost provider and effective deny-all tool policy. No cloud speech or paid route was authorized.
 - Keep the Windows camera issue open until reproduced on real Windows. F03 requires a separate instruction. [F02 acceptance procedure](deploy/shadverse/product/VOICE_VISION_DEVICES.md)
+
+## F03 development boundary
+
+- No live provider was authorized. Review the exact model/account, region, commercial use, retention, quota, zero marginal cost and isolated egress before enabling Research or media. AudioCraft's noncommercial weights are excluded from the proposed commercial path.
+- JARVIS Creator Studio remains separate from SHADVERSE AI Media Studio. No publishing, scheduling or cross-product integration is authorized here.
+- Existing staging remains unchanged. F04 needs a separate instruction. [Provider candidate review](deploy/shadverse/product/STUDIO_PROVIDERS.md)
