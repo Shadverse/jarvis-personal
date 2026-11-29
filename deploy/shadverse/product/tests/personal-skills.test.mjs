@@ -171,6 +171,22 @@ test("Persian skill creation, approval and execution use the existing mobile wor
   const saved = page.waitForResponse((res) => res.url().endsWith("/api/personal-skills") && res.request().method() === "POST");
   await feedback.locator("button").click();
   assert.equal((await saved).status(), 200);
+  await page.getByText("بازسازی شواهد و پیشنهاد بهبود", { exact: true }).click();
+  const recovery = page.locator("#personal-evidence-review");
+  await recovery.locator("[name=query]").fill("مرور کوتاه");
+  await recovery.locator("button").click();
+  const rebuild = page.locator("#personal-rebuild");
+  await rebuild.getByText(/مرور کوتاه/u).click();
+  assert.equal(await rebuild.locator("[name=evidence]").isChecked(), true);
+  await rebuild.locator("button").click();
+  await page.waitForFunction(() => document.querySelector('[data-action="personal-execute"]')?.disabled === true);
+  await page.locator("[data-action=personal-retention]").click();
+  const retention = page.locator("#personal-retention");
+  await retention.locator("select").selectOption("90");
+  page.once("dialog", (dialog) => dialog.accept());
+  await retention.locator("button").click();
+  await retention.getByRole("status").getByText(/رکوردهای حذف‌شده/u).waitFor();
+
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
   const forged = await page.evaluate(async () => (await fetch("/api/personal-skills", { method: "POST",

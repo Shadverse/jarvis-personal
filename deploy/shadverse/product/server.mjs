@@ -38,6 +38,7 @@ import { documentReport, reportTypes } from "./document-report.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
+import { skillToolOperation } from "./skill-tool-boundary.mjs";
 import { openPersonalSkills } from "./personal-skills.mjs";
 import { openPlanCodes } from "./plan-codes.mjs";
 import { loadGateway, postResponses, probeResponses, readGatewayJson } from "./gateway.mjs";
@@ -86,7 +87,8 @@ const workflows = openWorkflows(db, !customer);
 const actionIntents = openActionIntents(actions);
 const memory = openMemory(db, (owner) => limits(owner).notes);
 const integrations = openIntegrations(db);
-const personalSkills = openPersonalSkills(db);
+const skillTenant = customer ? "customer:" + customer.account : "creator";
+const personalSkills = openPersonalSkills(db, { tenant: skillTenant });
 const port = Number(process.env.PORT || 3000);
 const origin = new URL(process.env.JARVIS_ORIGIN || `http://localhost:${port}`);
 if (
@@ -354,6 +356,10 @@ function runLocalWorkflows() {
 }
 runLocalWorkflows();
 setInterval(runLocalWorkflows, 15_000).unref();
+setInterval(() => {
+  try { personalSkills.cleanup(); }
+  catch { console.error("Private skill retention cleanup failed."); }
+}, 60_000).unref();
 let pending = 0;
 let chatPending = false;
 const trustPrivateProxy = Boolean(productSocket && process.env.JARVIS_TRUST_LOCAL_PROXY_IP === "1");
@@ -820,6 +826,20 @@ const server = createServer(async (req, res) => {
       if (rateLimit(db, "personal-skills-write/" + session.userId, 35)) return json(429, { error: "limit" });
       if (getSession(db, req.headers.cookie)?.id !== session.id || (entitlements && !entitlements.active()))
         return json(401, { error: "auth" });
+      if (skillToolOperation(body?.operation)) {
+        const disconnected = new AbortController();
+        const onClose = () => disconnected.abort();
+        res.once("close", onClose);
+        try {
+          const { status, ...result } = await personalSkills.tool({
+            owner: session.userId, session: session.id, tenant: skillTenant, disconnected: disconnected.signal,
+            paused: guardian?.signal("skill_review"),
+            current: () => getSession(db, req.headers.cookie)?.id === session.id && (!entitlements || entitlements.active()),
+          }, body);
+          if (!res.destroyed) return json(status, result);
+          return;
+        } finally { res.off("close", onClose); }
+      }
       const { status, ...result } = personalSkills.change(session.userId, body, featurePaused("skill_review"));
       return json(status, result);
     }

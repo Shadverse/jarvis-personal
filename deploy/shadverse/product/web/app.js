@@ -1888,7 +1888,7 @@ app.addEventListener("submit", async (event) => {
   }
   event.preventDefault();
   if (page === "workspace" && tab === "skills" && session && !review &&
-      ["personal-find", "personal-author", "personal-feedback", "personal-run-feedback", "personal-guidance", "adaptive-request", "adaptive-profile"].includes(form.id))
+      ["personal-find", "personal-author", "personal-feedback", "personal-run-feedback", "personal-guidance", "personal-retention", "personal-evidence-review", "personal-rebuild", "adaptive-request", "adaptive-profile"].includes(form.id))
     return personalSkillsUI.submit(form, event.submitter);
   if (form.id === "admin-report-filter" && page === "admin" && session?.sessionAdmin) {
     if (reportSnapshot?.busy) return;

@@ -3,6 +3,8 @@ import { validConversationId } from "./conversations.mjs";
 
 export const skillOutcomes = ["helpful", "needs_revision", "unsuccessful"];
 const pageSize = 20;
+const day = 86_400_000;
+const retentionChoices = [null, 30, 90, 365];
 
 export function openSkillRuns(db) {
   db.exec(`
@@ -13,6 +15,16 @@ export function openSkillRuns(db) {
       FOREIGN KEY(owner,skill,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS personal_skill_runs_timeline ON personal_skill_runs(owner,skill,started DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS personal_skill_run_retention (
+      owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      days INTEGER CHECK(days IN (30,90,365))
+    );
+    CREATE TABLE IF NOT EXISTS personal_skill_pruned_runs (
+      owner INTEGER NOT NULL, skill TEXT NOT NULL, version INTEGER NOT NULL, count INTEGER NOT NULL,
+      PRIMARY KEY(owner,skill,version),
+      FOREIGN KEY(owner,skill,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS personal_skill_runs_owner_age ON personal_skill_runs(owner,started);
     CREATE INDEX IF NOT EXISTS personal_skill_runs_version ON personal_skill_runs(owner,skill,version);
   `);
   const insert = db.prepare("INSERT INTO personal_skill_runs(owner,skill,version,id,started,updated) VALUES(?,?,?,?,?,?)");
@@ -27,7 +39,40 @@ export function openSkillRuns(db) {
     COUNT(CASE WHEN outcome='needs_revision' THEN 1 END) AS needsRevision,
     COUNT(CASE WHEN outcome='unsuccessful' THEN 1 END) AS unsuccessful
     FROM personal_skill_runs WHERE owner=? AND skill=? AND version=?`);
+  const policy = db.prepare("SELECT days FROM personal_skill_run_retention WHERE owner=?");
+  const savePolicy = db.prepare(`INSERT INTO personal_skill_run_retention VALUES(?,?)
+    ON CONFLICT(owner) DO UPDATE SET days=excluded.days`);
+  const due = db.prepare(`SELECT p.owner FROM personal_skill_run_retention p WHERE p.days IS NOT NULL AND EXISTS
+    (SELECT 1 FROM personal_skill_runs r WHERE r.owner=p.owner AND r.started<=? - p.days * ${day}) ORDER BY p.owner LIMIT 25`);
+  const pruneCounts = db.prepare(`INSERT INTO personal_skill_pruned_runs(owner,skill,version,count)
+    SELECT owner,skill,version,COUNT(*) FROM personal_skill_runs WHERE owner=? AND started<=? GROUP BY skill,version
+    ON CONFLICT(owner,skill,version) DO UPDATE SET count=count+excluded.count`);
+  const drop = db.prepare("DELETE FROM personal_skill_runs WHERE owner=? AND started<=?");
+  const pruned = db.prepare("SELECT count FROM personal_skill_pruned_runs WHERE owner=? AND skill=? AND version=?");
+  const getRetention = (owner) => policy.get(owner)?.days ?? null;
+  // Caller owns the write transaction, so the counts and deletion commit together.
+  function prune(owner, now) {
+    const days = getRetention(owner);
+    if (days === null) return 0;
+    const cutoff = now - days * day;
+    pruneCounts.run(owner, cutoff);
+    return drop.run(owner, cutoff).changes;
+  }
   return {
+    retention(owner) { return { status: 200, retention: { days: getRetention(owner), options: retentionChoices } }; },
+    setRetention(owner, { days, expected, acknowledged }, now) {
+      if (!retentionChoices.includes(days) || !retentionChoices.includes(expected) ||
+          acknowledged !== (days !== null)) return { status: 400, error: "skill_invalid" };
+      if (getRetention(owner) !== expected) return { status: 409, error: "skill_version_conflict" };
+      const previouslyExpired = prune(owner, now);
+      savePolicy.run(owner, days);
+      const removed = previouslyExpired + prune(owner, now);
+      return { status: 200, retention: { days, options: retentionChoices, removed } };
+    },
+    prune,
+    pruneDue(now) {
+      for (const { owner } of due.all(now)) prune(owner, now);
+    },
     record(owner, skill, version, now) {
       const id = randomUUID();
       insert.run(owner, skill, version, id, now, now);
@@ -52,7 +97,8 @@ export function openSkillRuns(db) {
     },
     summary(owner, skill, version, total) {
       const counts = summary.get(owner, skill, version);
-      return { ...counts, legacyUntracked: Math.max(0, total - counts.tracked) };
+      const expired = pruned.get(owner, skill, version)?.count ?? 0;
+      return { ...counts, expired, legacyUntracked: Math.max(0, total - counts.tracked - expired) };
     },
   };
 }

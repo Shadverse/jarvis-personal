@@ -1,3 +1,4 @@
+import { createSkillLifecycle } from "./skill-lifecycle.js";
 import { skillTimeline } from "./skill-timeline.js";
 import { createAdaptiveUI, outcomeNames } from "./adaptive-intelligence.js";
 export function createPersonalSkillsUI({ t, safe, button, api, render, current, errorText, authLost, projects }) {
@@ -12,12 +13,16 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
   const state = (item) => item.expired ? t("منقضی", "Expired") : item.approved === item.latest ? t("تأییدشده", "Approved") : t("پیش‌نویس", "Draft");
   const text = ([fa, en]) => t(fa, en);
   const adaptive = createAdaptiveUI({ t, safe, button, api, withRequest, change, projects, kind,
-    sourceRevoked() { skill = evidence = result = comparison = timeline = activeRun = null; },
+    sourceRevoked() { skill = evidence = result = comparison = timeline = activeRun = null; lifecycle.clearSkill(); },
+  });
+  const lifecycle = createSkillLifecycle({ t, safe, button, kind, api, withRequest, change, projects,
+    currentSkill: () => skill, retentionChanged() { timeline = activeRun = comparison = result = null; },
   });
   function performanceLabel(performance) {
     return `${t("ارزیابی‌شده", "Rated")} ${performance.rated}/${performance.tracked} ·
       ${t("مفید", "Helpful")} ${performance.helpful} · ${t("نیازمند اصلاح", "Needs revision")} ${performance.needsRevision} ·
       ${t("ناموفق", "Unsuccessful")} ${performance.unsuccessful} ·
+      ${t("منقضی", "Expired")} ${performance.expired} ·
       ${t("قدیمی بدون شناسه", "Legacy without IDs")} ${performance.legacyUntracked}`;
   }
   function view() {
@@ -47,6 +52,7 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
         </form></details>
       ${result ? `<h4>${t("خروجی اجرا", "Execution output")}</h4><p dir="auto">${result.guidance ? safe(result.guidance) : text(result.instructions)}</p>
         <ul>${result.items.map((row) => `<li><bdi>${safe(kind(row.kind))} · ${safe(row.text)}</bdi></li>`).join("")}</ul>` : ""}
+      ${lifecycle.view()}
       ${skillTimeline({ timeline, activeRun, t, safe, button })}
       ${head.runs || result ? `<form id="personal-feedback" class="stack">
         <label>${t("بازخورد قابل انتخاب برای نسخه‌های بعدی", "Feedback you can select for later versions")}
@@ -83,6 +89,7 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
       <p role="status">${error ? safe(errorText(error)) : ""}</p>
       <div class="controls">${button("personal-refresh", t("تازه‌سازی کتابخانه", "Refresh library"), "outline", busy)}
       ${(library?.skills ?? []).map((item) => button("personal-open-" + item.id, safe(item.title) + " · " + state(item), "outline", busy)).join("")}</div>
+      ${lifecycle.settings()}
       ${controls}
       ${adaptive.view()}
       <form id="personal-find" class="controls">
@@ -131,19 +138,21 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
       });
       return;
     }
-    publish(() => { skill = response.skill; result = comparison = timeline = activeRun = null; });
+    publish(() => { skill = response.skill; result = comparison = timeline = activeRun = null; lifecycle.clearSkill(); });
     const updated = await list();
     publish(() => { library = updated; });
   }
   return {
     view,
     prepare: adaptive.prepare,
-    clear() { library = skill = evidence = result = busy = error = comparison = timeline = activeRun = null; query = ""; adaptive.clear(); },
+    clear() { library = skill = evidence = result = busy = error = comparison = timeline = activeRun = null; query = ""; adaptive.clear(); lifecycle.clear(); },
     load() { if (!library) return withRequest(async (publish) => {
       const next = await list();
       publish(() => { library = next; });
     }); },
     submit(form, submitter) {
+      if (["personal-retention", "personal-evidence-review", "personal-rebuild"].includes(form.id))
+        return lifecycle.submit(form);
       if (form.id.startsWith("adaptive-")) return adaptive.submit(form, submitter);
       const values = new FormData(form);
       if (form.id === "personal-guidance") return withRequest((publish) => change({
@@ -183,16 +192,18 @@ export function createPersonalSkillsUI({ t, safe, button, api, render, current, 
       });
     },
     click(action) {
+      if (["personal-retention", "personal-improvement", "personal-improvement-draft"].includes(action))
+        return lifecycle.click(action);
       if (action.startsWith("personal-adaptive-")) return adaptive.click(action);
       return withRequest(async (publish) => {
         if (action === "personal-refresh") {
           const next = await list();
-          publish(() => { library = next; skill = result = comparison = timeline = activeRun = null; });
+          publish(() => { library = next; skill = result = comparison = timeline = activeRun = null; lifecycle.clearSkill(); });
           return;
         }
         if (action.startsWith("personal-open-")) {
           const next = await api("personal-skills?id=" + encodeURIComponent(action.slice(14)));
-          publish(() => { skill = next.skill; result = comparison = timeline = activeRun = null; });
+          publish(() => { skill = next.skill; result = comparison = timeline = activeRun = null; lifecycle.clearSkill(); });
           return;
         }
         if (!skill) return;

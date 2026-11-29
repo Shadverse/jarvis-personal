@@ -179,6 +179,12 @@ test("two customer processes and the Creator own separate data and execution bou
   assert.equal((await alice.api("personal-skills", { operation: "approve", id: skillId, expected: 1 }, a)).status, 200);
   const execution = (await alice.api("personal-skills", { operation: "execute", id: skillId, expected: 1 }, a)).data.result;
   assert.match(execution.items[0].text, /ترجیح/);
+  const toolAttempt = { operation: "tool-prepare", id: skillId, expected: 1, projectId: project.id,
+    tool: "evidence_count", spendMicros: 0 };
+  assert.equal((await alice.api("personal-skills", toolAttempt, a)).data.error, "skill_tool_denied");
+  assert.equal((await creator("personal-skills", toolAttempt, c)).data.error, "skill_tool_denied");
+  assert.deepEqual((await bob.api("personal-skills", { operation: "tool-audit" }, b)).data.audit, []);
+  assert.equal((await alice.api("personal-skills", { operation: "tool-audit" }, a)).data.audit[0].state, "denied");
   const runFeedback = { operation: "run-feedback", id: skillId, runId: execution.run.id,
     expected: execution.run.updated, outcome: "helpful", text: "بازخورد خصوصی" };
   assert.equal((await alice.api("personal-skills", runFeedback, a)).status, 200);

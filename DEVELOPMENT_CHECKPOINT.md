@@ -1,6 +1,6 @@
 # SHADVERSE JARVIS development checkpoint
 
-Branch `feature/shadverse-product-recovery`. Reviewed Phase III base `71b5296f54c3cfef71b9eaaf4aa5ee10d39c2cd4`. The remote matched this revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
+Branch `feature/shadverse-product-recovery`. Reviewed Phase IV base `992ad54e7eaded8d7d44afba96fef903c1bfe358`. The remote matched this revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
 
 ## Completed scope and decisions
 
@@ -15,7 +15,13 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase III base `71b5296f54
 - New read-only briefs have private run IDs, timestamps, version references, editable per-run outcomes, and an optional paginated timeline. Version comparisons and improvement proposals include reported outcomes. Edited guidance requires a new explicit approval.
 - The Persian browser readiness check now adds microphone permission reporting, iPhone Safari steps and a text fallback. Physical-device verification and end-to-end acceptance remain pending.
 
+- Phase IV adds owner retention with isolated cleanup and distinct expired totals. Scoped replacement evidence and per-run improvement proposals create inactive versions.
+- Added authenticated tenant/session-bound tool preflight, single-use confirmation, audit and cancellation. The server supplies no executor and denies every tool execution; a deterministic count adapter is possible only via explicit local test injection.
+
 ## Verification and open gates
+
+Phase IV passed the complete product suite of 57 cases with no failures or skips, including Nginx and two isolated tenant processes. The initial focused mobile run timed out on the replacement checkbox because the associated RTL label intercepted its pointer target. Retesting through the actual label verified the checked state and saved the inactive draft. The updated lifecycle suite independently passed retention, exact-version denial, consent withdrawal, loss of session during the mock, cancellation and rollback. The product service denied tool execution even for an approved version and the test allowlisted tool.
+
 
 Phase III completed the full local regression with 41 passes and no failures or skips. On the first full run, 40 of 41 passed. The Vision fixture observed the cancellation HTTP response before the upstream socket-close notification. The isolated rerun passed. The corrected fixture waits for both events, with no Vision runtime changes. The full Nginx and ingress group passed three times in isolation (four cases per run) and in the full regression without the Phase II startup refusal recurring.
 
@@ -24,7 +30,7 @@ The Phase II product build passed. The 39-case regression run passed 38 cases an
 
 ```bash
 node build.mjs
-NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/{evidence-history,adaptive-intelligence,personal-skills,customer-runtime,auth,access-boundary,actions,workflows,memory,workspace-integration,assistant,models,gateway-catalog,persian-voice,vision,reports,credits,documents,research,meeting-audio,release,nginx-candidate}.test.mjs
+NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/*.test.mjs
 ```
 
 - Local synthetic evidence covers lifecycle, owner/tenant isolation, consent revocation, version conflicts, safe import, restart persistence, copied recovery and Persian mobile workspace. See [personal skill tests](deploy/shadverse/product/tests/personal-skills.test.mjs) and [separate customer runtimes](deploy/shadverse/product/tests/customer-runtime.test.mjs).
@@ -34,4 +40,4 @@ NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/{evidence-history,adapt
 
 ## Exact next slice
 
-Continue from `personal-skills.mjs`, `skill-runs.mjs` and the private profile review. Add optional owner-controlled run-history retention and a scoped review of invalidated skill sources to guide reconstruction of the current version. Preserve independent provider admission. A separate authorized session is still required for physical iPhone/real Persian inference acceptance.
+Continue from `skill-tool-boundary.mjs` and the installed-skill inventory. Before any real tool connector, require independent review of isolated runtime identity and credential custody, verified adapter/version and parameter pins, deny-all egress by default, enforceable resource limits and interruption, and tenant-safe audit. Then obtain separate live authorization for one nonmutating tool. Keep OpenClaw, provider and physical iPhone acceptance as separate gates.

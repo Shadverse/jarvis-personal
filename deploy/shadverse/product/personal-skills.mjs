@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { adaptiveIntent, adaptiveTokens, analyzeAdaptive, normalizeAdaptive } from "./adaptive-analysis.mjs";
+import { openSkillToolBoundary } from "./skill-tool-boundary.mjs";
 import { openSkillRuns, skillOutcomes } from "./skill-runs.mjs";
 import { openUserIntelligence } from "./user-intelligence.mjs";
 import { validConversationId } from "./conversations.mjs";
@@ -37,7 +38,7 @@ const fields = (body, ...keys) => Object.keys(body).length === keys.length &&
   keys.every((key) => Object.hasOwn(body, key));
 const digest = (row) => createHash("sha256").update(JSON.stringify(row)).digest("hex");
 
-export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAdaptive } = {}) {
+export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAdaptive, tenant = "creator", mock } = {}) {
   // These tables are additive and do not participate in the upstream Gateway skill loader.
   db.exec(`
     CREATE TABLE IF NOT EXISTS personal_skills (
@@ -131,6 +132,15 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
   const sources = Object.fromEntries(Object.entries(sourceQueries).map(([kind, sql]) => [kind, {
     recent: db.prepare(sql + " AND instr(lower(" + searchableText[kind] + "),lower(?))>0 ORDER BY recorded DESC,1 DESC LIMIT 12"),
     one: db.prepare(sql + " AND " + targetedId[kind] + "=?"),
+    ...(kind === "feedback" ? {} : {
+      scoped: db.prepare(sql + " AND " + ({
+        note: "project_id", conversation: "project_id", task: "p.id", workflow: "w.project", workflow_run: "w.project",
+      })[kind] + " IS ? AND instr(lower(" + searchableText[kind] + "),lower(?))>0" +
+        " AND NOT EXISTS(SELECT 1 FROM personal_evidence_revocations r WHERE r.owner=" + ({
+          note: "personal_notes.owner", conversation: "conversation_turns.owner", task: "p.owner", workflow: "w.owner", workflow_run: "n.owner",
+        })[kind] + " AND r.kind='" + kind + "' AND r.source=CAST(" + targetedId[kind] + " AS TEXT))" +
+        " ORDER BY recorded DESC,1 DESC LIMIT 12"),
+    }),
   }]));
   const find = db.prepare("SELECT * FROM personal_skills WHERE owner=? AND id=?");
   const versions = db.prepare(`SELECT v.*,f.text AS feedback,o.outcome
@@ -290,7 +300,38 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
     }
     return output.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, 5);
   }
+  const tool = openSkillToolBoundary(db, { tenant, clock, mock, verify(owner, id, expected, project, permission) {
+    if (!readScope(owner, project)) return null;
+    const skill = find.get(owner, id);
+    if (!skill || skill.latest !== expected || skill.approved !== expected) return null;
+    const row = version.get(owner, id, expected);
+    if (expiry(owner, skill, row) <= clock()) return null;
+    const manifest = JSON.parse(row.manifest);
+    const refs = JSON.parse(row.evidence);
+    if (!manifest.permissions.includes(permission) || !inScope(owner, refs, project)) return null;
+    const evidence = resolveEvidence(owner, refs, manifest, true);
+    return evidence ? { evidenceCount: evidence.length } : null;
+  } });
+
+  function appendRevision(owner, skill, row, manifest, evidence, operation, restoredFrom = null) {
+    if (skill.latest >= 30) return { status: 409, error: "skill_cap" };
+    const next = skill.latest + 1;
+    const pins = evidence.map(({ kind, id, recorded, digest }) => ({ kind, id, recorded, digest }));
+    advance.run(next, owner, skill.id);
+    save.run(owner, skill.id, next, row.recipe, JSON.stringify(manifest), row.title, JSON.stringify(pins),
+      clock(), operation, restoredFrom);
+    return detail(owner, skill.id);
+  }
+
+  const improvement = (summary) => summary.needsRevision + summary.unsuccessful > 0 ? {
+    needsRevision: summary.needsRevision, unsuccessful: summary.unsuccessful, rated: summary.rated,
+    guidance: ["خلاصه را با یک جمع‌بندی کوتاه شروع کنید، شواهد را جدا کنید و یک گام بعدی روشن بنویسید.",
+      "Start with a brief summary, separate the evidence, and name one clear next step."],
+  } : null;
+
   const service = {
+    tool,
+    cleanup() { transaction(() => runs.pruneDue(clock())); },
     list(owner) {
       return { skills: all.all(owner).map((entry) => ({
         ...entry, expired: entry.approved !== null &&
@@ -308,6 +349,52 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
     change(owner, body, paused) {
       if (!body || typeof body !== "object" || Array.isArray(body)) return invalid;
       const { operation, id, expected } = body;
+      if (operation === "retention" || operation === "set-retention") {
+        const exact = operation === "retention" ? fields(body, "operation")
+          : fields(body, "operation", "days", "expected", "acknowledged");
+        if (!exact) return invalid;
+        return operation === "retention" ? runs.retention(owner)
+          : transaction(() => runs.setRetention(owner, body, clock()));
+      }
+      if (["evidence-review", "rebuild-evidence", "improvement", "draft-improvement"].includes(operation)) {
+        if (!validConversationId(id) || !Number.isSafeInteger(expected)) return invalid;
+        const review = operation === "evidence-review", rebuild = operation === "rebuild-evidence";
+        if (!fields(body, "operation", "id", "expected", ...(review || rebuild ? ["projectId"] : []),
+            ...(review ? ["query"] : []), ...(rebuild ? ["evidence"] : []),
+            ...(operation === "draft-improvement" ? ["language"] : []))) return invalid;
+        if ((review || rebuild) && !readScope(owner, body.projectId)) return missing;
+        if (review && (typeof body.query !== "string" || body.query.length > 120)) return invalid;
+        if (operation === "draft-improvement" && !["fa", "en"].includes(body.language)) return invalid;
+        return transaction(() => {
+          const skill = find.get(owner, id);
+          if (!skill) return missing;
+          if (skill.latest !== expected) return conflict;
+          const row = version.get(owner, id, expected);
+          const refs = JSON.parse(row.evidence), manifest = JSON.parse(row.manifest);
+          if (review) {
+            const candidates = manifest.kinds.filter((kind) => Object.hasOwn(evidenceScope, kind))
+              .flatMap((kind) => sources[kind].scoped.all(owner, body.projectId, body.query.trim()).map((item) => ({
+                kind, id: item.id, recorded: item.recorded, revision: digest(item), preview: item.text.slice(0, 180),
+              })));
+            return { status: 200, review: { evidence: refs.map((ref) =>
+              inspectSource(owner, body.projectId, { ...ref, revision: ref.digest })), candidates } };
+          }
+          if (rebuild) {
+            const verified = resolveEvidence(owner, body.evidence, manifest);
+            if (!verified || !inScope(owner, verified, body.projectId)) return stale;
+            return appendRevision(owner, skill, row, manifest, verified, operation);
+          }
+          runs.prune(owner, clock());
+          const advice = improvement(runs.summary(owner, id, expected, row.runs));
+          if (operation === "improvement") return { status: 200, improvement: advice };
+          if (!advice) return conflict;
+          const guidance = advice.guidance[body.language === "fa" ? 0 : 1];
+          if (manifest.guidance === guidance) return conflict;
+          const verified = resolveEvidence(owner, refs, manifest, true);
+          if (!verified) return stale;
+          return appendRevision(owner, skill, row, { ...manifest, guidance }, verified, operation);
+        });
+      }
       if (["analyze", "propose", "infer", "profile", "profile-change", "profile-evidence", "profile-revoke-source", "recommend"].includes(operation)) {
         const project = body.projectId ?? null;
         if (!readScope(owner, project)) return { status: 404, error: "skill_missing" };
@@ -321,6 +408,7 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         const intent = request.trim() ? adaptiveIntent(request) : "discover";
         if (!intent || !Array.isArray(chosen) || !chosen.length || chosen.length > 3 ||
             new Set(chosen).size !== chosen.length || !chosen.every((key) => typeof key === "string" && Object.hasOwn(scoped, key))) return invalid;
+        transaction(() => runs.prune(owner, clock()));
         const proposals = retrospective(owner, project, [...chosen].sort(), intent);
         if (operation === "analyze") return { status: 200, proposals };
         const selected = proposals.find((proposal) => proposal.id === body.proposal);
@@ -342,13 +430,17 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
           : fields(body, "operation", "id", "runId", "expected", "outcome", "text");
         if (!exact || !validConversationId(id)) return invalid;
         if (!find.get(owner, id)) return missing;
-        return operation === "timeline" ? runs.history(owner, id, body.cursor)
-          : transaction(() => runs.feedback(owner, id, body, clock()));
+        return transaction(() => {
+          const now = clock();
+          runs.prune(owner, now);
+          return operation === "timeline" ? runs.history(owner, id, body.cursor) : runs.feedback(owner, id, body, now);
+        });
       }
       if (operation === "compare") {
         if (!validConversationId(id) || !Number.isSafeInteger(expected) || !Number.isSafeInteger(body.target)) return invalid;
         const before = version.get(owner, id, body.target), after = version.get(owner, id, expected);
         if (!before || !after) return missing;
+        transaction(() => runs.prune(owner, clock()));
         const left = new Map(JSON.parse(before.evidence).map((pin) => [refKey(pin), pin]));
         const right = new Map(JSON.parse(after.evidence).map((pin) => [refKey(pin), pin]));
         const count = (keys, match) => [...keys].filter(([key, pin]) => match(key, pin)).length;
@@ -436,6 +528,7 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         }
         if (operation === "execute") {
           const now = clock();
+          runs.prune(owner, now);
           const record = runs.record(owner, id, expected, now);
           run.run(now, owner, id, expected);
           return { status: 200, result: { version: expected, run: record, ...manifest,
