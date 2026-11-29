@@ -21,6 +21,8 @@ for (const asset of [
   "app.webmanifest",
   "index.html",
   "OpenClaw-LICENSE.txt",
+  "Orbit-OS-LICENSE.txt",
+  "Nexus-LICENSE.txt",
   "identity/MakeHuman-CC0.txt",
   "identity/VOICE-NOTICES.txt",
 ])
@@ -78,6 +80,9 @@ const fontLicenses = (
   )
 ).join("\n");
 const voiceLicense = await readFile("web/identity/VOICE-NOTICES.txt", "utf8");
+const sourceLicenses = await Promise.all(["Orbit-OS-LICENSE.txt", "Nexus-LICENSE.txt"].map((name) =>
+  readFile("web/" + name, "utf8"),
+));
 const html = (await readFile("web/index.html", "utf8"))
   .replace("<html lang", "<html data-standalone lang")
   .replace('<link rel="stylesheet" href="./style.css">', () => "<style>" + css + "</style>");
@@ -103,6 +108,8 @@ await writeFile(
         fontLicenses +
         "</script><script type='text/plain' id='voice-license'>" +
         voiceLicense +
+        "</script><script type='text/plain' id='source-ui-licenses'>" +
+        sourceLicenses.join("\n") +
         "</script></head>",
     )
     .replace('<link rel="manifest" href="./app.webmanifest">', "")

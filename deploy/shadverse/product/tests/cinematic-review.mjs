@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { addUser, openStore } from "../auth.mjs";
 import { openActions } from "../actions.mjs";
+import { openConversations } from "../conversations.mjs";
 
 const output = resolve(process.argv[2] ?? "review/cinematic-local");
 await mkdir(output, { recursive: true });
@@ -22,7 +23,15 @@ const actions = openActions(db);
 for (const name of ["گزارش پژوهش هفتگی", "آماده‌سازی جلسهٔ پروژه"]) {
   const { project } = actions.execute(owner, { action: "project.create", input: { name } });
   actions.execute(owner, { action: "task.create", input: { projectId: project.id, title: "مرور نکات و تنظیم برنامه" } });
+  const finished = actions.execute(owner, { action: "task.create", input: { projectId: project.id, title: "جمع‌آوری منابع" } });
+  actions.execute(owner, { action: "task.setCompleted", input: { projectId: project.id, taskId: finished.tasks.find(
+    (task) => task.title === "جمع‌آوری منابع").id, completed: true } });
 }
+const conversations = openConversations(db);
+conversations.record(owner, "برای جلسهٔ مرور پروژه چه چیزهایی آماده کنیم؟",
+  "دستور جلسه، آخرین وضعیت وظایف و تصمیم‌هایی را که نیاز به پیگیری دارند آماده کنید.");
+conversations.record(owner, "سرفصل‌های گزارش هفتگی را هم فهرست کن.",
+  "پیشرفت هفته، موانع، تصمیم‌ها و برنامهٔ هفتهٔ آینده.");
 db.close();
 const reservation = createServer().listen(0, "127.0.0.1");
 await once(reservation, "listening");
@@ -92,12 +101,20 @@ try {
     if (width === 1440) await snapshot(page, "02-persian-gate");
     if (width === 390) await snapshot(page, "10-mobile-login");
     await login(page);
+    await page.locator(".turn.assistant").last().waitFor();
     await page.locator("#draft").fill("برای جلسهٔ آینده یک دستور کار کوتاه آماده کن. SHADVERSE 2026");
     const direction = await page.locator("#draft").evaluate((node) => getComputedStyle(node).direction);
     assert.equal(direction, "rtl");
     await clean(page, width + " assistant");
-    if (width === 1440) await snapshot(page, "03-assistant");
+    await page.locator(".orbit-chat-canvas").waitFor();
+    assert.equal(await page.locator(".orbit-conversations").count(), 1);
+    if (width === 1440) {
+      assert.equal(await page.locator(".orbit-shell .rail").evaluate((rail) => rail.getBoundingClientRect().width), 72);
+      await snapshot(page, "03-assistant");
+    }
     if (width === 390) {
+      const dock = await page.locator(".orbit-shell .rail").boundingBox();
+      assert.ok(dock && dock.y + dock.height >= height - 18, "mobile dock remains at the viewport bottom");
       await snapshot(page, "09-mobile-assistant");
       await page.locator(".mobilemenu").click();
       await snapshot(page, "11-mobile-navigation");
@@ -130,10 +147,17 @@ try {
       await navigate(page, "workspace");
       await page.locator('[data-action="tab-projects"]').click();
       await page.locator("#results").getByText("گزارش پژوهش هفتگی", { exact: true }).waitFor();
+      await page.locator('[data-action^="project-tasks-"]').first().click();
+      await page.locator(".orbit-kanban-lane").last().getByText("جمع‌آوری منابع").waitFor();
       await snapshot(page, "06-workspace");
       await navigate(page, "admin");
-      await page.locator("#admin-overview").waitFor();
+      await page.locator(".nexus-stat").first().waitFor();
       await snapshot(page, "07-creator");
+    }
+    if (width === 390) {
+      await navigate(page, "admin");
+      await page.locator(".nexus-account-table").waitFor();
+      await snapshot(page, "12-mobile-creator");
     }
     assert.deepEqual(errors, [], width + " browser errors");
     evidence.push(width + "px guest, Persian Gate, contextual dialog, assistant and plan comparison");

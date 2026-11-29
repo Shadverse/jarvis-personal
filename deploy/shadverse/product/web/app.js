@@ -322,12 +322,13 @@ const guideUI = createGuideUI({
 });
 const orbitArtwork = () => `<div class="orbit-art" aria-hidden="true"><span></span><i></i><b></b></div>`;
 const guestIcons = { chat: "chat", voice: "wave", vision: "eye", projects: "layers", meetings: "clock", studio: "core", plans: "plan", guide: "search" };
+// ORBIT OS AppShell, Sidebar and Topbar, adapted to the actual capability actions.
 function guest() {
   const modules = guestModules();
   const current = modules[guestModule];
-  return `<div class="shell guest-shell"><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+  return `<div class="shell orbit-shell guest-shell"><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
       <nav class="navgroup" aria-label="${t("بخش‌های جارویس", "JARVIS sections")}">${Object.entries(modules).map(([key, module]) =>
-        `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""}>${icon(guestIcons[key])}${module.name}</button>`
+        `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""} aria-label="${safe(module.name)}">${icon(guestIcons[key])}<span class="orbit-label">${safe(module.name)}</span></button>`
       ).join("")}</nav>
     </aside><button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button>
     <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div>
@@ -337,10 +338,11 @@ function guest() {
         <h1>${guestModule === "chat" ? t("جارویس شادوِرس", "SHADVERSE JARVIS") : current.name}</h1>
         <p class="sub">${current.description}</p>
         ${current.destination ? button("guest-continue", t("ورود برای ادامه", "Sign in to continue") + icon("arrow"), "primary") : ""}
-      </div>${orbitArtwork()}</section>
+      </div></section>
       <section class="guest-index" aria-labelledby="guest-capabilities"><h2 id="guest-capabilities">${t("قابلیت‌ها", "Capabilities")}</h2>
       <div class="guest-tiles">${["projects", "voice", "vision", "meetings", "studio", "guide"].map((id) =>
-        button("guest-tile-" + id, icon(guestIcons[id]) + "<span>" + modules[id].name + "</span>", "guest-tile glass")).join("")}</div>
+        button("guest-tile-" + id, icon(guestIcons[id]) + "<span><strong>" + safe(modules[id].name) +
+          "</strong><small>" + safe(modules[id].description) + "</small></span>", "guest-tile glass")).join("")}</div>
       </section>`}${!authIntent ? notice() : ""}</div>
       <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer>
     </main>${authIntent ? gatePanel(true) : ""}</div>`;
@@ -362,7 +364,7 @@ const meetingUI = createMeetingUI({
 });
 function nav(k) {
   const selected = k === page;
-  return `<button type="button" class="navbtn${selected ? " selected" : ""}" data-action="${k}"${selected ? ' aria-current="page"' : ""}>${icon(glyph[k])}${label(k)}</button>`;
+  return `<button type="button" class="navbtn${selected ? " selected" : ""}" data-action="${k}"${selected ? ' aria-current="page"' : ""} aria-label="${safe(label(k))}">${icon(glyph[k])}<span class="orbit-label">${label(k)}</span></button>`;
 }
 const starters = () => ({
   summarize: [
@@ -425,11 +427,12 @@ function modelControls() {
     </select></label>` : ""}
   </div>`;
 }
+// ORBIT OS ConversationSidebar. All list, search and mutation actions remain JARVIS actions.
 function conversationCatalog() {
   if (!(session?.customer || session?.role === "creator") || review) return "";
   const list = conversationThreads;
   const selected = currentThread;
-  return `<section class="surface stack" aria-labelledby="conversation-catalog-title">
+  return `<section class="surface stack orbit-conversations" aria-labelledby="conversation-catalog-title">
     <h2 id="conversation-catalog-title">${t("گفتگوها", "Conversations")}</h2>
     <p aria-live="polite">${t("گفتگوی فعال", "Active conversation")} · <bdi>${safe(selected?.title ?? t("تاریخچهٔ پیشین", "Previous history"))}</bdi></p>
     ${!list ? button("thread-load", t("نمایش گفتگوها", "Show conversations"), "outline", catalogBusy) : `
@@ -460,16 +463,21 @@ function conversationCatalog() {
 }
 function home() {
   const connected = !review && session?.chatAvailable;
-  return `<div class="studio"><section class="greeting surface"><div class="assistant-welcome">${emblem()}<h1>${t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1><div class="starters">${Object.entries(
-    starters(),
-  )
-    .map(([key, [caption]]) => button("prompt-" + key, caption, "starter"))
-    .join("")}</div></div>${orbitArtwork()}</section>
- ${conversationCatalog()}<section class="composearea" aria-label="${t("گفت‌وگو", "Conversation")}">
+  // ORBIT OS ChatCanvas: independent message scroll area and a docked composer.
+  const catalog = conversationCatalog();
+  return `<div class="studio orbit-chat${catalog ? "" : " orbit-chat-simple"}">
+  ${catalog}<section class="composearea orbit-chat-canvas" aria-label="${t("گفت‌وگو", "Conversation")}">
+  <div class="orbit-message-scroll">
+  ${turns.length || partialReply ? "" : `<section class="greeting orbit-empty-chat"><div class="assistant-welcome">${emblem()}
+    <h1>${t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1><div class="starters">${Object.entries(starters())
+      .map(([key, [caption]]) => button("prompt-" + key, caption, "starter")).join("")}</div></div></section>`}
+
  ${historyBefore !== null || historyError ? button("conversation-history", t("بارگیری پیام‌های پیشین", "Load earlier messages")) : ""}
  ${historyError ? `<p role="status">${safe(historyError)}</p>` : ""}
  ${turns.length ? `<ol class="thread" aria-label="${t("پیام‌های گفت‌وگو", "Conversation messages")}">${turns.map(({ message, reply }) => `<li class="turn human"><strong>${t("شما", "You")}</strong><p dir="auto">${safe(message)}</p></li><li class="turn assistant"><strong>${productName()}</strong><p dir="auto">${safe(reply)}</p></li>`).join("")}</ol>` : ""}
- <div class="thread" ${partialReply ? "" : "hidden"} id="stream-reply"><div class="${partialReply ? "turn assistant" : "assistant"}"><p>${safe(partialReply)}</p></div></div>
+ <div class="thread" ${partialReply ? "" : "hidden"} id="stream-reply"><div class="${partialReply ? "turn assistant" : "assistant"}"><p>${safe(partialReply)}</p></div></div></div>
+ <div class="orbit-chat-input">${turns.length ? `<div class="starters">${Object.entries(starters())
+  .map(([key, [caption]]) => button("prompt-" + key, caption, "starter")).join("")}</div>` : ""}
  <form id="conversation" class="composer glass"><textarea id="draft" dir="auto" maxlength="4000" aria-label="${t("پیام", "Message")}" placeholder="${t("برای جارویس شادوِرس بنویسید…", "Write your message…")}">${safe(draft)}</textarea>
  ${connected && guideDraft ? `<div class="controls"><p><bdi>${safe(guideDraft)}</bdi></p>
  ${button("guide-use-draft", t("جایگزینی پیش‌نویس با این پرسش", "Replace draft with this question"))}</div>` : ""}
@@ -484,8 +492,10 @@ function home() {
  ${connected && !sending && retryMessage === draft.trim()
    ? button("chat-retry", t("تلاش دوباره برای همین پیام", "Retry this message")) : ""}
  ${textLatency?.firstTextMs != null ? `<p class="sub">${t("زمان تا نخستین متن", "Time to first text")} · ${textLatency.firstTextMs} ms</p>` : ""}
- <p class="status" role="status" aria-live="polite">${sending ? t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…") : safe(chatFeedback || (connected ? "" : offline()))}</p></section>
- <section class="library"><h2>${label("workspace")}</h2><div class="shortcuts glass">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, icon(glyph[k]) + "<span>" + label(k) + "</span>", "shortcut")).join("")}</div></section></div>`;
+ <p class="status" role="status" aria-live="polite">${sending ? t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…") : safe(chatFeedback || (connected ? "" : offline()))}</p></div></section>
+ <aside class="library orbit-chat-context surface stack"><h2>${t("زمینهٔ گفتگو", "Conversation context")}</h2>
+ <p class="sub"><bdi>${safe(currentThread?.projectId ? projectName(currentThread.projectId) : activeProject || t("فضای شخصی", "Personal workspace"))}</bdi></p>
+ <div class="shortcuts">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, icon(glyph[k]) + "<span>" + label(k) + "</span>", "shortcut")).join("")}</div></aside></div>`;
 }
 function title(k) {
   return `<div class="pagetitle"><h1>${label(k)}</h1></div>`;
@@ -671,7 +681,8 @@ function remindersSection() {
 function projectTasks() {
   if (!privateProjects() || !taskView) return "";
   const { name, tasks, busy, error, input, editId, reminderId, reminderInput } = taskView;
-  const rows = tasks.map((task) => {
+  // ORBIT OS KanbanBoard column, count and scroll stack. JARVIS has two task states.
+  const renderTask = (task) => {
     const completed = task.completed !== null;
     return `<div class="work-row"><bdi>${safe(task.title)}</bdi>
       ${button("task-edit-" + task.id, t("ویرایش عنوان", "Edit title"), "outline", busy)}
@@ -685,7 +696,8 @@ function projectTasks() {
       <label class="field"><input id="reminder-due" type="datetime-local" value="${safe(reminderInput)}" aria-label="${t("زمان محلی یادآور", "Reminder local time")}"></label>
       ${button("reminder-save", t("ذخیرهٔ یادآور", "Save reminder"), "outline", busy)}
       ${button("reminder-close", t("انصراف", "Close reminder editor"))}</div>`}`;
-  }).join("");
+  };
+  const lanes = [[false, t("باز", "Open")], [true, t("انجام‌شده", "Completed")]];
   return `<section class="surface stack" aria-busy="${busy}">
     <h3>${t("وظایف پروژه", "Project tasks")} · <bdi>${safe(name)}</bdi></h3>
     ${session.chatAvailable && (session.customer || session.role === "creator") ? button("task-project-chat", t("گفت‌وگوی پروژه", "Project conversation"), "outline", sending) : ""}
@@ -694,7 +706,11 @@ function projectTasks() {
     ${button("task-add", editId ? t("ذخیرهٔ عنوان", "Save title") : t("افزودن وظیفه", "Add task"), "outline", busy)}
     ${editId ? button("task-edit-cancel", t("انصراف", "Cancel"), "outline", busy) : ""}</div>
     ${error ? `<p role="status">${safe(error)}</p>` : ""}
-    ${rows || (!busy && !error ? `<p class="empty">${t("هنوز وظیفه‌ای ثبت نشده است.", "No tasks yet.")}</p>` : "")}</section>`;
+    <div class="orbit-kanban">${lanes.map(([done, caption]) => {
+      const items = tasks.filter((task) => (task.completed !== null) === done);
+      return `<section class="orbit-kanban-lane"><header><h4>${caption}</h4><bdi>${items.length}</bdi></header>
+        <div class="orbit-kanban-stack">${items.map(renderTask).join("") || (!busy && !error ? `<p class="empty">${t("وظیفه‌ای در این وضعیت نیست.", "No tasks in this status.")}</p>` : "")}</div></section>`;
+    }).join("")}</div></section>`;
 }
 function workflowPanel() {
   if (!privateProjects()) return "";
@@ -801,7 +817,10 @@ function space() {
   const editing = workspaceMemory() && visibleNotes().find((note) => note.id === editingNote);
   return (
     title("workspace") +
-    `<section class="surface stack">${workspaceSearchPanel()}<div class="seg">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, label(k), tab === k ? "on" : "")).join("")}</div>
+    `<div class="orbit-workspace">
+ <aside class="surface stack orbit-spaces"><h2>${label("workspace")}</h2><div class="seg">${["history", "projects", "memory", "files", "gallery"].map((k) =>
+   button("tab-" + k, icon(glyph[k]) + label(k), tab === k ? "on" : "")).join("")}</div></aside>
+ <div class="orbit-workspace-content">${projectTasks()}<section class="surface stack">
  <h2>${label(tab)}</h2><p class="sub">${privateProjects() ? t("پروژه‌های خصوصی در حساب شما ذخیره می‌شوند.", "Private projects stay in your account.") : workspaceMemory()
    ? t("تنها یادداشت‌هایی که خودتان ذخیره می‌کنید در حساب شما می‌مانند.", "Only notes you save explicitly stay in your account.")
    : workspaceDocuments()
@@ -821,7 +840,9 @@ function space() {
    ${button("document-upload", icon("attach") + t("ذخیرهٔ فایل خصوصی", "Save private file"))}`}
    ${documentPanel()}`
    : ["files", "gallery"].includes(tab) ? `<input type="file" id="workspace-file" multiple hidden ${tab === "gallery" ? 'accept="image/png,image/jpeg,image/webp"' : ""}>${button("pick-file", icon("attach") + t("انتخاب فایل محلی", "Choose local file"))}` : ""}
- <div id="results">${listItems()}</div></section>${remindersSection()}${projectTasks()}${workflowPanel()}`
+ <div id="results">${listItems()}</div></section></div>
+ <aside class="orbit-workspace-context"><section class="surface stack">${workspaceSearchPanel()}</section>
+ ${remindersSection()}${workflowPanel()}</aside></div>`
   );
 }
 function workspaceConnector() {
@@ -1105,7 +1126,9 @@ function adminOverview() {
   ];
   return `<section id="admin-overview" class="surface stack"><h2>${t("نمای کلی", "Overview")}</h2>
     <p>${t("داده‌های اندازه‌گیری‌شدهٔ همین محیط. طرح‌ها در حالت آزمایشی‌اند.", "Measured data from this instance. Plans are in test mode.")}</p>
-    <dl>${summaries.map(([label,value]) => `<dt>${label}</dt><dd><bdi>${safe(String(value))}</bdi></dd>`).join("")}</dl>
+    <dl class="nexus-stats">${summaries.map(([label,value], index) => `<div class="surface nexus-stat">
+      <dt class="nexus-stat-head">${label}<span aria-hidden="true">${icon(["user", "shield", "key", "clock", "plan", "clock", "folder", "file", "search", "wave"][index])}</span></dt>
+      <dd><bdi>${safe(String(value))}</bdi></dd></div>`).join("")}</dl>
     <p>${t("هزینهٔ واقعی ارائه‌دهنده و درآمد ناموجودند.", "Actual provider spend and revenue are unavailable.")}</p></section>
     <section id="admin-plans" class="surface stack"><h2>${t("طرح‌های اشتراک", "Subscription plans")}</h2>
       ${Object.entries(plans).map(([id, limits]) => `<p><bdi>${safe(id.toUpperCase())}</bdi> ·
@@ -1220,18 +1243,23 @@ function admin() {
       ${route.requestsRemaining !== null ? `<span>${t("سهمیهٔ محلی باقی‌مانده", "Remaining local request quota")} · <bdi>${route.requestsRemaining}</bdi></span>` : ""}
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
   return (
-    title("admin") + (commandCenter ? `<div class="controls" role="group" aria-label="${t("بخش‌های مدیریت", "Administration sections")}">
-      ${sections.map(([id, label]) => button("admin-section-" + id, label, "outline")).join("")}</div>` : "") +
+    `<div class="nexus-dashboard">${commandCenter ? `<aside class="nexus-rail"><h2>${label("admin")}</h2>
+      <div role="group" aria-label="${t("بخش‌های مدیریت", "Administration sections")}">
+      ${sections.map(([id, caption], i) => button("admin-section-" + id, icon(["core","user","plan","key","wave","shield","memory","clock"][i]) + caption)).join("")}</div></aside>` : ""}
+      <div class="nexus-content">${title("admin")}` +
     adminOverview() + `<section id="admin-users" class="surface stack"><h2>${t("کاربران", "Users")}</h2>
       ${users ? `<form id="admin-account-search" class="controls"><label>${t("جست‌وجوی حساب", "Search accounts")}
         <input type="search" name="query" maxlength="48" value="${safe(accountQuery)}"></label>
         <button type="submit" class="outline">${t("جست‌وجو", "Search")}</button></form>` : ""}
-      ${(users ?? []).map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi>
-        <span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")} · ${states[u.state]}</span>
-        <span>${t("ثبت‌نام", "Registered")} <bdi>${accountDate(u.created)}</bdi> ·
+      <div class="nexus-table-scroll"><table class="nexus-account-table">
+      <thead><tr><th scope="col">${t("حساب", "Account")}</th><th scope="col">${t("نقش و وضعیت", "Role and status")}</th>
+      <th scope="col">${t("عضویت", "Membership")}</th><th scope="col">${t("عملیات", "Actions")}</th></tr></thead>
+      <tbody>${(users ?? []).map((u) => `<tr class="auditrow"><th scope="row"><bdi>${safe(u.name)}</bdi></th>
+        <td><span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")} · ${states[u.state]}</span></td>
+        <td><span>${t("ثبت‌نام", "Registered")} <bdi>${accountDate(u.created)}</bdi> ·
           ${t("نشست فعال", "Active sessions")} ${u.sessions} ·
-          <bdi>${safe(u.plan ?? "—")}${u.expires ? " · " + accountDate(u.expires) : ""}</bdi></span>
-        ${u.role === "member" && u.state !== "revoked" ? `<div class="controls">
+          <bdi>${safe(u.plan ?? "—")}${u.expires ? " · " + accountDate(u.expires) : ""}</bdi></span></td>
+        <td>${u.role === "member" && u.state !== "revoked" ? `<div class="controls">
           ${button("revoke-member-" + u.name, t("ابطال نشست‌ها", "Revoke sessions"))}
           ${button("guardian-" + (u.state === "suspended" ? "restore-" : "suspend-") + u.name,
             u.state === "suspended" ? t("رفع تعلیق", "Restore") : t("تعلیق حساب", "Suspend account"))}
@@ -1241,7 +1269,7 @@ function admin() {
             <input type="hidden" name="account" value="${safe(u.name)}">
             <input type="hidden" name="verified" value="yes">
             <button class="outline" type="submit">${t("دریافت کد بازیابی", "Download recovery code")}</button>
-          </form></div>` : ""}</div>`).join("")}
+          </form></div>` : ""}</td></tr>`).join("")}</tbody></table></div>
         ${commandCenter?.next ? button("admin-accounts-next", t("صفحهٔ بعد", "Next page"), "outline") : ""}
         ${accountAfter ? button("admin-accounts-first", t("صفحهٔ اول", "First page"), "outline") : ""}
     </section>` + adminCodes() + adminOperations() +
@@ -1249,15 +1277,16 @@ function admin() {
     <section id="admin-security" class="surface stack">${adminSkills()}${guardianControls()}</section>
     <section id="admin-audit" class="surface stack"><h2>${t("ممیزی و عملیات", "Audit and operations")}</h2>
       ${sessionAudit}${(commandCenter?.audit ?? []).map((row) => `<p><bdi>${safe(row.actor)} · ${safe(row.operation)}
-        · ${safe(row.target ?? "—")} · ${accountDate(row.recorded)}</bdi></p>`).join("")}</section>` + deviceUI.admin() + bootstrapUI.view()
+        · ${safe(row.target ?? "—")} · ${accountDate(row.recorded)}</bdi></p>`).join("")}</section>` + deviceUI.admin() + bootstrapUI.view() + "</div></div>"
   );
 }
 function shell() {
   const creator = session?.sessionAdmin || review;
-  return `<div class="shell${page === "voice" ? " voice-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+  return `<div class="shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
  <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
  <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${!review ? nav("guide") : ""}${creator ? nav("admin") : ""}</nav>
- <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span>${button("logout", icon("logout") + t("خروج", "Sign out"), "navbtn")}</div></aside>
+ <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span><button type="button" class="navbtn" data-action="logout" aria-label="${t("خروج", "Sign out")}">
+   ${icon("logout")}<span class="orbit-label">${t("خروج", "Sign out")}</span></button></div></aside>
  <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><strong class="topname">${productName()}</strong><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
  <div class="page">${{ main: home, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, meetings: meetingUI.view, plans, admin, guide: guideUI.view }[page]()}${notice()}</div>
  <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main></div>`;
