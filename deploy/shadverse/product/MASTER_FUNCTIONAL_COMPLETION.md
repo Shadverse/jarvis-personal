@@ -11,9 +11,21 @@ This is a local review candidate based on Phase V commit `ea69098b1bf4de9c9f3ea4
 | X · Creative Studio | Private report jobs, downloadable assets with verified digests, owner-isolated history and adapter admission | Image, video and audio generation, image/video editing and a media project workspace remain unavailable. A provider listing or contract fixture does not supply media capability. |
 | XI · Commercial | FREE/PRO/ULTRA test admission, account-bound codes, term reporting, credit limits, administration, backup and recovery | Live provisioning, subscription-based provider routing for real tenants, billing, settlement and actual revenue remain gated. |
 | XII · Integration and quality | Product regression, isolated tenant services, real local Nginx, copied recovery, offline archive integrity and pinned source build | Live perimeter, encrypted host storage, an operator rollback drill and physical browser acceptance are pending. |
-| XIII · Visual review | Existing Persian-first glass layout and renderer retained for Creator comparison | Visual approval remains pending. See the phase checkpoint for actual preview evidence. |
+| XIII · Visual review | Existing Persian-first glass layout and renderer retained for Creator comparison | Chromium passed at five widths, with motion and reduced-motion fallback. Creator visual approval remains pending. [Actual browser captures](review/master-functional-preview/README.md) |
 
 No capability received verified-live status in this review. Fixture accounts and upstream responses remain synthetic. No paid service, deployment, provider grant, raw organizational data or user hardware was used.
+
+## Verified implementation commits
+
+| Phase | Commit |
+| --- | --- |
+| VI | `1e90413db255b30be8675304f66a6a9c47a3637c` |
+| VII | `9ef73f2f631a72536aef93f4a449c3bf2b156a34` |
+| VIII | `50952eb5475abb2bd4058c6e9ed6709e190fcd4d` |
+| IX | `8e4c75d3b16364060c5ee704d5208298203d4cef` |
+| X | `645e4ef6c716087c83adc017181f9099e7a57607` |
+| XI | `8bf59fb70dec6fb1039b3fd23f648114975b0932` |
+| XII | `b9699643420e7363fa55d72e82d09facb4764b51` |
 
 ## Local verification
 

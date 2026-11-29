@@ -1,6 +1,6 @@
 # SHADVERSE JARVIS development checkpoint
 
-Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681e9faa845a6dce246e7fa9f15f2cc`. The remote matched this revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
+Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681e9faa845a6dce246e7fa9f15f2cc`. Phase VI continued from verified Phase V head `ea69098b1bf4de9c9f3ea4e14c5d2ae76fb1e9fd`. The remote matched each starting revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
 
 ## Completed scope and decisions
 
@@ -33,6 +33,8 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681
 - Phase XI reports active monthly and annual test assignments per tier, excluding expired and suspended memberships. Historical assignment counts and unavailable real revenue remain distinct. The build and five account, credit, reporting and isolation cases passed.
 
 - Phase XII passed the complete product regression of 61 tests on Node v24.22.3. The package built twice with the same SHA-256 and rebuilt from its extracted archive with bundled-source provenance. See the [functional completion matrix](deploy/shadverse/product/MASTER_FUNCTIONAL_COMPLETION.md).
+
+- Phase XIII produced real Chromium review captures from a synthetic account. The visual harness passed at five widths and exercised WebGL animation states, bundled-audio response, Canvas 2D and reduced motion. Creator visual approval is pending. [Visual review](deploy/shadverse/product/review/master-functional-preview/README.md)
 
 ## Verification and open gates
 
