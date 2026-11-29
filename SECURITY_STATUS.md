@@ -77,3 +77,8 @@ The meeting pipeline admits only complete validated audio into a non-dispatching
 - Registration and plan grants are single use. The plan grant is bound to an existing member and stores a digest with separate nonsecret reference. Reissue replaces the current outstanding grant. Revocation clears sessions, pending recovery and outstanding plan grants. Restored copies retain accepted grants and history, with outstanding codes invalidated.
 - Reports read account metadata and aggregate usage in the Creator instance. They omit prompts, sources, recordings, document bytes and credential data. Actual provider spend, revenue, unverified backup and update state are unavailable.
 - Guardian cancellation uses the existing abort boundaries. Dedicated vision and research pauses discard in-memory reviews. Foreground browser voice checks admission at entry and polls while a turn is active. Customer policies and runtime credentials remain isolated.
+
+
+### F06 ingress and credential handling
+
+Browser login, activation and recovery use same-origin native POST with no credentials in redirect parameters. Operator recovery codes are only delivered through private native downloads or the existing TTY command. Protected product socket ownership gates trusted client-IP handling. A TCP peer cannot set its own auth bucket. Account authorization remains independent of IP. Nginx enforcement, OS isolation and real network acceptance remain pending. [F06 live security gate](F06_LIVE_SECURITY_GATE.md)

@@ -18,17 +18,22 @@ const app = document.querySelector("#app");
 const standalone =
   location.protocol === "file:" || document.documentElement.hasAttribute("data-standalone");
 const entryPage = standalone || ["/login", "/review"].includes(location.pathname) ? "login" : "guest";
+const entryParams = new URLSearchParams(location.search);
+const resumeView = ["main", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor"]
+  .find((view) => view === entryParams.get("view"));
+const resumeCapability = resumeView === "guide" && Object.hasOwn(capabilities, entryParams.get("capability") ?? "") ? entryParams.get("capability") : null;
+const gateResult = entryParams.get("result");
 const guideEntry = !standalone && location.pathname === "/guide";
 let guestModule = guideEntry ? "guide" : "chat",
-  authIntent = null,
-  authCapability = null,
+  authIntent = entryPage === "guest" && gateResult ? "signin" : null,
+  authCapability = entryPage === "guest" && gateResult ? resumeCapability : null,
   authInFlight = false;
-let lang = "fa",
+let lang = entryParams.get("lang") === "en" ? "en" : "fa",
   page = entryPage,
   review = false,
   session = null,
-  activation = false,
-  recovery = false,
+  activation = entryParams.get("flow") === "activate",
+  recovery = entryParams.get("flow") === "recover",
   drawer = false,
   feedback = "",
   reveal = false;
@@ -283,10 +288,14 @@ function gatePanel(contextual = false) {
     ? `<p class="sub">${t("برای ادامه وارد شوید", "Sign in to continue")} · ${safe(authCapability ? guideUI.copy(authCapability)[0] : guestModules()[authIntent].name)}</p>`
     : "";
   return `<${section} class="gateform glass" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="identity">${emblem()}<strong>${productName()}</strong></div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${recovery ? t("کد یک‌بارمصرف را از اپراتور پس از احراز هویت دریافت کنید.", "Obtain a single-use code from your operator after identity verification.") : activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
- <form id="auth">
+ <form id="auth" method="post" action="/api/${recovery ? "recover" : activation ? "activate" : "login"}">
+ <input type="hidden" name="entry" value="${entryPage}">
+ <input type="hidden" name="destination" value="${authCapability ? "guide" : guestModules()[authIntent]?.destination ?? (authIntent === "signin" && !gateResult ? (guideEntry ? "guide" : "main") : resumeView) ?? (guideEntry ? "guide" : "main")}">
+ <input type="hidden" name="capability" value="${safe(authCapability ?? resumeCapability ?? "")}">
+ <input type="hidden" name="language" value="${lang}">
  ${field("name", t("نام کاربری", "Username"), "text", "user", "username", "jarvis.user")}
  ${field("password", recovery ? t("رمز عبور جدید", "New password") : t("رمز عبور", "Password"), reveal ? "text" : "password", "lock", activation || recovery ? "new-password" : "current-password", "••••••••••••")}
- ${activation || recovery ? field("code", recovery ? t("کد بازیابی", "Recovery code") : t("کد ثبت‌نام", "Registration code"), "text", "key", "off", "•••• ••••")
+ ${activation || recovery ? field("code", recovery ? t("کد بازیابی", "Recovery code") : t("کد ثبت‌نام", "Registration code"), "password", "key", "off", "•••• ••••")
   : `<label><input type="checkbox" name="remember"> ${t("من را در این دستگاه خصوصی به خاطر بسپار (۷ روز)", "Remember me on this private device (7 days)")}</label>`}
  ${notice()}<button class="primary" type="submit">${recovery ? t("تغییر رمز عبور", "Reset password") : activation ? t("فعال‌سازی", "Activate") : t("ورود به جارویس شادوِرس", "Sign in to SHADVERSE JARVIS")}</button></form>
  <div class="gateactions">${activation || recovery ? button("auth-back", t("بازگشت به ورود", "Back to sign in"), "textbtn")
@@ -1211,7 +1220,12 @@ function admin() {
           ${button("guardian-" + (u.state === "suspended" ? "restore-" : "suspend-") + u.name,
             u.state === "suspended" ? t("رفع تعلیق", "Restore") : t("تعلیق حساب", "Suspend account"))}
           ${button("guardian-revoke-" + u.name, t("ابطال دائمی حساب", "Permanently revoke account"))}
-          ${button("recover-member-" + u.name, t("صدور کد بازیابی", "Issue recovery code"))}</div>` : ""}</div>`).join("")}
+          <form class="operator-recovery" method="post" action="/api/admin/recovery">
+            <input type="hidden" name="csrf" value="${safe(session.csrf)}">
+            <input type="hidden" name="account" value="${safe(u.name)}">
+            <input type="hidden" name="verified" value="yes">
+            <button class="outline" type="submit">${t("دریافت کد بازیابی", "Download recovery code")}</button>
+          </form></div>` : ""}</div>`).join("")}
         ${commandCenter?.next ? button("admin-accounts-next", t("صفحهٔ بعد", "Next page"), "outline") : ""}
         ${accountAfter ? button("admin-accounts-first", t("صفحهٔ اول", "First page"), "outline") : ""}
     </section>` + adminCodes() + adminOperations() +
@@ -1634,8 +1648,19 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
   }
 }
 app.addEventListener("submit", async (event) => {
-  event.preventDefault();
   const form = event.target;
+  if (form.id === "auth" && !standalone) {
+    if (authInFlight) event.preventDefault();
+    authInFlight = true;
+    form.querySelector("[type=submit]").disabled = true;
+    return;
+  }
+  if (form.matches(".operator-recovery")) {
+    if (!confirm(t("هویت مالک حساب را بررسی کرده‌اید و کد خصوصی تحویل می‌شود؟", "Have you verified the account holder and will you deliver the code privately?")))
+      event.preventDefault();
+    return;
+  }
+  event.preventDefault();
   if (form.id === "workspace-search" && session && !review && page === "workspace") {
     const query = new FormData(form).get("query").trim();
     if (!query || workspaceSearch?.busy) return;
@@ -1788,37 +1813,10 @@ app.addEventListener("submit", async (event) => {
     await updateStudio({ ...payload, requestId: studioRequest.id });
     return;
   }
-  if (form.id !== "auth") return;
-  if (standalone) {
+  if (form.id === "auth") {
     feedback = t("برای ورود، پیش‌نمایش سرور را باز کنید.", "Open the server preview to sign in.");
     render();
-    return;
   }
-  if (authInFlight) return;
-  const data = Object.fromEntries(new FormData(form));
-  authInFlight = true;
-  const route = recovery ? "recover" : activation ? "activate" : "login";
-  if (route === "login") data.remember = form.elements.remember.checked;
-  form.querySelector("[type=submit]").disabled = true;
-  try {
-    const result = await api(route, data);
-    if (route === "login") {
-      showSession(result);
-      return;
-    }
-    activation = recovery = false;
-    reveal = false;
-    feedback = route === "recover" ? t("رمز تغییر کرد و نشست‌های قبلی پایان یافتند. دوباره وارد شوید.",
-      "Password changed and existing sessions revoked. Sign in again.")
-      : t("حساب فعال شد. اکنون وارد شوید.", "Account activated. Sign in to continue.");
-  } catch (err) {
-    feedback = errorText(err.message);
-  } finally {
-    authInFlight = false;
-  }
-  render();
-  const name = app.querySelector("#auth [name=name]");
-  if (name) name.value = data.name;
 });
 async function updateConnector(operation, connector = "shadverse-workspace") {
   if (connectorBusy) return;
@@ -2217,14 +2215,10 @@ app.addEventListener("click", async (event) => {
       await refreshAdmin(accountQuery, action === "admin-accounts-next" ? commandCenter.next : "");
       return;
     }
-    if (action.startsWith("recover-member-") || action.startsWith("plan-revoke-")) {
-      const recovery = action.startsWith("recover-member-");
-      if (!confirm(recovery
-        ? t("هویت مالک حساب را بررسی کرده‌اید و کد خصوصی تحویل می‌شود؟", "Have you verified the account holder and will you deliver the code privately?")
-        : t("کد این طرح باطل شود؟", "Revoke this plan code?"))) return;
+    if (action.startsWith("plan-revoke-")) {
+      if (!confirm(t("کد این طرح باطل شود؟", "Revoke this plan code?"))) return;
       control.disabled = true;
-      await changeAdmin(recovery ? { operation: "recovery_issue", account: action.slice(15), verified: true }
-        : { operation: "plan_revoke", ref: action.slice(12) });
+      await changeAdmin({ operation: "plan_revoke", ref: action.slice(12) });
       return;
     }
   }
@@ -2908,6 +2902,9 @@ app.addEventListener("click", async (event) => {
     }
   }
   render();
+  if (event.isTrusted && session && action === page && history.state?.jarvisView !== page) {
+    history.pushState({ jarvisView: page }, "", location.href);
+  }
   if (action === "guide") {
     app.querySelector("#guide-title")?.focus();
     void guideUI.refresh();
@@ -3101,8 +3098,8 @@ function useGuideDraft() {
 }
 function showSession(user) {
   if (session) return;
-  const destination = guestModules()[authIntent]?.destination ?? (guideEntry ? "guide" : "main");
-  const capability = authCapability;
+  const destination = authCapability ? "guide" : guestModules()[authIntent]?.destination ?? resumeView ?? (guideEntry ? "guide" : "main");
+  const capability = authCapability ?? resumeCapability;
   clearWorkspace();
   session = user;
   review = false;
@@ -3113,11 +3110,12 @@ function showSession(user) {
   drawer = false;
   feedback = "";
   const canOpen = destination === "meetings"
-    ? user.role === "creator" || user.customer
-    : !["vision", "studio"].includes(destination) || user.role === "creator";
+    ? user.role === "creator" || user.customer || user.membership?.limits.meetings
+    : !["vision", "studio", "research"].includes(destination) || user.role === "creator";
   page = canOpen ? destination : "main";
   if (page !== destination) feedback = t("این بخش به دسترسی Creator نیاز دارد.", "This section requires Creator access.");
   if (page === "workspace") tab = "projects";
+  history.replaceState({ jarvisView: page }, "", location.href);
   if (page === "guide" && capability) guideUI.select(capability);
   render();
   if (page === "guide") {
@@ -3127,9 +3125,19 @@ function showSession(user) {
   if (privateProjects()) void updateProjects();
   else if (page === "studio") void updateStudio();
   else if (page === "research") void research.loadProjects();
-  else if (page === "meetings" && (user.role === "creator" || user.entitlement?.limits.meetings))
+  else if (page === "meetings" && meetingsAllowed())
     void meetingUI.load();
   else if (page === "main") void loadConversation();
+}
+if (!standalone && gateResult) {
+  feedback = gateResult === "recovered" ? t("رمز تغییر کرد و نشست‌های قبلی پایان یافتند. دوباره وارد شوید.",
+    "Password changed and existing sessions revoked. Sign in again.") : gateResult === "activated"
+    ? t("حساب فعال شد. اکنون وارد شوید.", "Account activated. Sign in to continue.")
+    : errorText(gateResult);
+  const current = new URL(location.href);
+  current.searchParams.delete("result");
+  current.searchParams.delete("flow");
+  history.replaceState(null, "", current);
 }
 if (standalone && location.hash === "#voice") {
   review = true;
@@ -3160,7 +3168,30 @@ function suspendAudio() {
     syncVoice();
   }
 }
-window.addEventListener("pagehide", suspendAudio);
+window.addEventListener("pagehide", () => {
+  suspendAudio();
+  app.querySelector("#auth")?.reset();
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
+window.addEventListener("popstate", async (event) => {
+  if (!session || review) return;
+  const requester = session;
+  const view = event.state?.jarvisView;
+  if (typeof view !== "string" || !Object.hasOwn({ main: 1, workspace: 1, voice: 1, vision: 1, research: 1,
+    studio: 1, meetings: 1, guide: 1, plans: 1, monitor: 1, admin: 1 }, view)) return;
+  stopAudio();
+  textRun?.abort();
+  try {
+    const current = await api("session");
+    if (requester !== session || history.state?.jarvisView !== view) return;
+    Object.assign(requester, current);
+    app.querySelector('nav [data-action="' + view + '"]')?.click();
+  } catch (error) {
+    if (requester === session && error.message === "auth") returnToGate();
+  }
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) suspendAudio();
 });

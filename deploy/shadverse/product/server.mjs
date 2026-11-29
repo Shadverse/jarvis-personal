@@ -25,11 +25,11 @@ import {
   revokeMemberSessions,
 } from "./auth.mjs";
 import { bootstrapBodyLimit, openBootstrap } from "./bootstrap.mjs";
-import { guideAvailability, guideVersion } from "./capabilities.mjs";
+import { capabilities, guideAvailability, guideVersion } from "./capabilities.mjs";
 import { readGatewayChatStream } from "./chat-stream.mjs";
 import { openConversations, validConversationId } from "./conversations.mjs";
 import { loadCustomerGateway } from "./customer-gateway.mjs";
-import { customerRuntime } from "./customer-runtime.mjs";
+import { customerRuntime, verifiedProductSocket } from "./customer-runtime.mjs";
 import { loadDeviceActionBackend } from "./device-action-backend.mjs";
 import { openDeviceActions } from "./device-actions.mjs";
 import { loadDeviceInventory, openDeviceGrants } from "./devices.mjs";
@@ -62,6 +62,8 @@ import { openWorkspaceSearch } from "./workspace-search.mjs";
 import { openWorkflows } from "./workflows.mjs";
 process.umask(0o077);
 const customer = customerRuntime();
+const creatorSocket = customer || !process.env.JARVIS_PRODUCT_SOCKET ? null : verifiedProductSocket(process.env.JARVIS_PRODUCT_SOCKET);
+const productSocket = customer?.socket ?? creatorSocket;
 const db = openStore(process.env.JARVIS_STATE, customer);
 const guardian = customer ? null : openGuardian(db);
 const entitlements = customer ? openEntitlements(db) : null;
@@ -279,6 +281,19 @@ const types = {
 };
 const cookie = (value, age) =>
   `__Host-jarvis=${value}; Path=/; HttpOnly; Secure; SameSite=Strict${age === undefined ? "" : `; Max-Age=${age}`}`;
+function authRedirect(res, path, result, fields = {}) {
+  const destinations = ["main", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor"];
+  const destination = destinations.includes(fields.destination) ? fields.destination : null;
+  const params = new URLSearchParams();
+  if (destination) params.set("view", destination);
+  if (destination === "guide" && Object.hasOwn(capabilities, fields.capability ?? ""))
+    params.set("capability", fields.capability);
+  if (fields.language === "en") params.set("lang", "en");
+  if (result) params.set("result", result);
+  if (result && !["activated", "recovered"].includes(result)) params.set("flow", path === "/api/login" ? "login" : path.slice(5));
+  res.writeHead(303, { Location: (fields.entry === "guest" ? "/" : "/login") + (params.size ? "?" + params : "") });
+  return res.end();
+}
 function documentErrorStatus(error) {
   if (error === "file_missing" || error === "project_missing") return 404;
   if (error === "file_cap") return 409;
@@ -334,7 +349,7 @@ runLocalWorkflows();
 setInterval(runLocalWorkflows, 15_000).unref();
 let pending = 0;
 let chatPending = false;
-const trustLocalProxy = !customer && process.env.JARVIS_TRUST_LOCAL_PROXY_IP === "1";
+const trustPrivateProxy = Boolean(productSocket && process.env.JARVIS_TRUST_LOCAL_PROXY_IP === "1");
 const server = createServer(async (req, res) => {
   const json = (status, data) => {
     res.writeHead(status, { "Content-Type": "application/json" });
@@ -353,8 +368,10 @@ const server = createServer(async (req, res) => {
     "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
   );
   try {
+    if (!req.url.startsWith("/") || req.url.startsWith("//") || req.url.includes("\\"))
+      return json(403, { error: "origin" });
     const url = new URL(req.url, origin);
-    if (req.headers.host !== origin.host || url.origin !== origin.origin)
+    if (req.headersDistinct.host?.length !== 1 || req.headers.host !== origin.host || url.origin !== origin.origin)
       return json(403, { error: "origin" });
     const path = url.pathname;
     if (!path.startsWith("/api/")) {
@@ -372,6 +389,7 @@ const server = createServer(async (req, res) => {
       } catch {
         return json(404, { error: "missing" });
       }
+      if (target === resolve(root, "index.html")) res.setHeader("Referrer-Policy", "same-origin");
       res.writeHead(200, { "Content-Type": types[extname(target)] });
       return res.end(content);
     }
@@ -612,7 +630,12 @@ const server = createServer(async (req, res) => {
       return json(404, { error: "missing" });
     }
     if (req.method !== "POST") return json(405, { error: "method" });
-    if (req.headers.origin !== origin.origin || req.headers["content-type"] !== "application/json")
+    const authentication = ["/api/login", "/api/activate", "/api/recover"].includes(path);
+    const mime = req.headers["content-type"];
+    const formEncoded = /^application\/x-www-form-urlencoded(?:;\s*charset=utf-8)?$/iu.test(mime ?? "");
+    const htmlAuth = authentication && formEncoded;
+    const recoveryDownload = path === "/api/admin/recovery" && formEncoded;
+    if (req.headers.origin !== origin.origin || (!htmlAuth && !recoveryDownload && mime !== "application/json"))
       return json(403, { error: "origin" });
     const chat = path === "/api/chat";
     const manageConversations = path === "/api/conversations";
@@ -633,7 +656,7 @@ const server = createServer(async (req, res) => {
     const manageDevices = path === "/api/devices";
     const executeDevice = path === "/api/device-actions";
     const redeemSubscription = path === "/api/subscription";
-    const manageAccounts = path === "/api/admin";
+    const manageAccounts = path === "/api/admin" || recoveryDownload;
     const manageGuardian = path === "/api/guardian";
     const reviewSkills = path === "/api/skills/review";
     const manageBootstrap = path === "/api/creator/bootstrap";
@@ -669,7 +692,7 @@ const server = createServer(async (req, res) => {
         if (path === "/api/logout") res.setHeader("Set-Cookie", cookie("", 0));
         return json(401, { error: "auth" });
       }
-      if (req.headers["x-csrf-token"] !== session.csrf) return json(403, { error: "csrf" });
+      if (!recoveryDownload && req.headers["x-csrf-token"] !== session.csrf) return json(403, { error: "csrf" });
       if (manageGuardian && (!guardian || !canRevokeMembers(session)))
         return json(403, { error: "forbidden" });
       if ((manageAccounts || manageModels) && !canRevokeMembers(session)) return json(403, { error: "forbidden" });
@@ -687,13 +710,14 @@ const server = createServer(async (req, res) => {
       if ((chat || previewMemory) && !(customer ? canUseCustomerIntelligence(session) : canChat(session)))
         return json(403, { error: "forbidden" });
     } else {
-      if (!["/api/login", "/api/activate", "/api/recover"].includes(path)) return json(404, { error: "missing" });
+      if (!authentication) return json(404, { error: "missing" });
       const remote = req.socket.remoteAddress;
       const forwarded = req.headers["x-jarvis-client-ip"];
-      const client = trustLocalProxy && remote === "127.0.0.1" && typeof forwarded === "string" && isIP(forwarded)
-        ? forwarded : remote;
+      const clients = req.headersDistinct["x-jarvis-client-ip"];
+      const client = trustPrivateProxy && remote === undefined && clients?.length === 1 && isIP(forwarded)
+        ? forwarded : remote ?? "unix";
       if (pending >= 4 || rateLimit(db, "ip/" + client, 40))
-        return json(429, { error: "limit" });
+        return htmlAuth ? authRedirect(res, path, "limit") : json(429, { error: "limit" });
     }
     let safety = executeDevice ? guardian?.signal("device_actions") : undefined;
     if (guardian && (chat || visionRequest || researchRequest)) {
@@ -713,17 +737,30 @@ const server = createServer(async (req, res) => {
           : chat || previewMemory
             ? 24576
             : manageMemory ? memoryImportLimit : 4096;
+    if (Number(req.headers["content-length"]) > maxBody)
+      return json(413, { error: "invalid" });
     for await (const chunk of req) {
       length += chunk.length;
       if (length > maxBody) return json(413, { error: "invalid" });
       chunks.push(chunk);
     }
+    const bytes = Buffer.concat(chunks);
     let body;
-    try {
-      body = JSON.parse(Buffer.concat(chunks));
+    if (htmlAuth || recoveryDownload) {
+      const fields = new URLSearchParams(bytes.toString("utf8"));
+      const names = new Set(fields.keys());
+      const allowed = recoveryDownload ? ["csrf", "account", "verified"] :
+        ["name", "password", "destination", "capability", "language", "entry", path === "/api/login" ? "remember" : "code"];
+      if (names.size !== [...fields].length || [...names].some((name) => !allowed.includes(name)))
+        return recoveryDownload ? json(400, { error: "invalid" }) : authRedirect(res, path, "invalid");
+      body = Object.fromEntries(fields);
+      if (path === "/api/login") body.remember = body.remember === "on";
+    } else try {
+      body = JSON.parse(bytes);
     } catch {
       return json(400, { error: "invalid" });
     }
+    if (recoveryDownload && body.csrf !== session.csrf) return json(403, { error: "csrf" });
     if (chat && body?.channel !== undefined) {
       if (body.channel !== "voice" || customer) return json(403, { error: "forbidden" });
       safety = AbortSignal.any([safety, guardian.signal("voice")]);
@@ -760,8 +797,19 @@ const server = createServer(async (req, res) => {
     }
     if (safety?.aborted) return json(503, { error: "feature_paused" });
     if (manageAccounts) {
+      if (recoveryDownload) {
+        if (body.verified !== "yes" || !validName(body.account)) return json(400, { error: "invalid" });
+        if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
+        if (rateLimit(db, "commercial-admin/" + session.userId, 20)) return json(429, { error: "limit" });
+        const code = issueRecovery(db, body.account, true);
+        if (!code) return json(404, { error: "member_missing" });
+        commandCenter.record(session.userId, "recovery_issue", body.account.toLowerCase());
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="jarvis-recovery-code.txt"' });
+        return res.end(code + "\n");
+      }
       const operation = body?.operation;
-      if (operation === "plan_issue" || operation === "plan_revoke" || operation === "recovery_issue") {
+      if (operation === "plan_issue" || operation === "plan_revoke") {
         if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
         if (rateLimit(db, "commercial-admin/" + session.userId, 20)) return json(429, { error: "limit" });
         if (operation === "plan_issue" && Object.keys(body).length === 5) {
@@ -774,13 +822,6 @@ const server = createServer(async (req, res) => {
           const { status, ...result } = planCodes.revoke(body.ref);
           if (status === 200) commandCenter.record(session.userId, operation, body.ref);
           return json(status, result);
-        }
-        if (operation === "recovery_issue" && Object.keys(body).length === 3 && body.verified === true &&
-            validName(body.account)) {
-          const code = issueRecovery(db, body.account, true);
-          if (!code) return json(404, { error: "member_missing" });
-          commandCenter.record(session.userId, operation, body.account.toLowerCase());
-          return json(201, { code });
         }
         return json(400, { error: "invalid" });
       }
@@ -1357,19 +1398,22 @@ const server = createServer(async (req, res) => {
         chatPending = false;
       }
     }
+    const authResult = (status, payload) => htmlAuth
+      ? authRedirect(res, path, payload.error ?? (path === "/api/login" ? "" : path === "/api/activate" ? "activated" : "recovered"), body)
+      : json(status, payload);
     if (entitlements && !entitlements.active())
-      return json(401, { error: "account_unavailable" });
+      return authResult(401, { error: "account_unavailable" });
     if (!validName(body?.name) || !validPassword(body.password))
-      return json(400, { error: "invalid" });
-    if (path === "/api/recover" && !validCode(body.code)) return json(400, { error: "recovery" });
+      return authResult(400, { error: "invalid" });
+    if (path === "/api/recover" && !validCode(body.code)) return authResult(400, { error: "recovery" });
     if (path === "/api/login" && body.remember !== undefined && typeof body.remember !== "boolean")
-      return json(400, { error: "invalid" });
+      return authResult(400, { error: "invalid" });
     if (customer && body.name.toLowerCase() !== customer.account)
-      return json(path === "/api/activate" ? 400 : 401, {
+      return authResult(path === "/api/activate" ? 400 : 401, {
         error: path === "/api/activate" ? "activation" : path === "/api/recover" ? "recovery" : "credentials",
       });
     if (rateLimit(db, (path === "/api/recover" ? "recover/" : "user/") + body.name.toLowerCase(), 8) || pending >= 4)
-      return json(429, { error: "limit" });
+      return authResult(429, { error: "limit" });
     pending++;
     try {
       if (path === "/api/activate") {
@@ -1377,25 +1421,25 @@ const server = createServer(async (req, res) => {
           !validCode(body.code) ||
           !(await addUser(db, body.name, body.password, "member", body.code))
         )
-          return json(400, { error: "activation" });
-        return json(201, { ok: true });
+          return authResult(400, { error: "activation" });
+        return authResult(201, { ok: true });
       }
       if (path === "/api/recover") {
         if (!(await recoverAccount(db, body.name, body.code, body.password, () => !entitlements || entitlements.active())))
-          return json(401, { error: "recovery" });
+          return authResult(401, { error: "recovery" });
         // Revoked sessions can no longer send requests, and active streams recheck their session.
-        return json(200, { ok: true });
+        return authResult(200, { ok: true });
       }
       const user = await login(db, body.name, body.password, body.remember === true);
-      if (!user) return json(401, { error: "credentials" });
+      if (!user) return authResult(401, { error: "credentials" });
       if (entitlements && !entitlements.active()) {
         const created = getSession(db, "__Host-jarvis=" + user.id);
         if (created) db.prepare("DELETE FROM sessions WHERE id=?").run(created.id);
-        return json(401, { error: "account_unavailable" });
+        return authResult(401, { error: "account_unavailable" });
       }
       if (session) db.prepare("DELETE FROM sessions WHERE id=?").run(session.id);
       res.setHeader("Set-Cookie", cookie(user.id, body.remember === true ? rememberedSessionAge : body.remember === false ? undefined : sessionAge));
-      return json(200, sessionInfo(user));
+      return authResult(200, sessionInfo(user));
     } finally {
       pending--;
     }
@@ -1404,10 +1448,13 @@ const server = createServer(async (req, res) => {
     return json(500, { error: "server" });
   }
 });
-if (customer) {
-  server.listen(customer.socket, async () => {
-    await chmod(customer.socket, 0o660);
-    console.log("SHADVERSE JARVIS customer runtime listening on private Unix socket");
+server.headersTimeout = 12_000;
+server.requestTimeout = 30_000;
+server.maxHeadersCount = 64;
+if (productSocket) {
+  server.listen(productSocket, async () => {
+    await chmod(productSocket, 0o660);
+    console.log("SHADVERSE JARVIS listening on private Unix socket");
   });
 } else {
   server.listen(port, "127.0.0.1", () =>

@@ -6,15 +6,18 @@ export function customerRuntime(env = process.env) {
   if (account === undefined && socket === undefined) return null;
   if (
     !/^[a-zA-Z0-9_.-]{3,48}$/u.test(account ?? "") ||
-    !isAbsolute(socket ?? "") ||
-    normalize(socket) !== socket ||
-    Buffer.byteLength(socket) > 107 ||
     !url
   )
     throw Error("Configure the customer account, Unix socket and HTTPS origin together.");
   const origin = new URL(url);
   if (origin.protocol !== "https:" || origin.href !== origin.origin + "/" || origin.port)
     throw Error("Use a dedicated HTTPS hostname at the default port for each customer.");
+  return { account: account.toLowerCase(), origin: origin.origin, socket: verifiedProductSocket(socket) };
+}
+
+export function verifiedProductSocket(socket) {
+  if (!isAbsolute(socket ?? "") || normalize(socket) !== socket || Buffer.byteLength(socket) > 107)
+    throw Error("Use a normalized absolute product socket path.");
   const parent = dirname(socket);
   const directory = lstatSync(parent);
   if (
@@ -24,7 +27,7 @@ export function customerRuntime(env = process.env) {
     directory.mode & 0o027
   )
     throw Error("Use a service-owned socket directory without group write or public access.");
-  return { account: account.toLowerCase(), origin: origin.origin, socket };
+  return socket;
 }
 
 // Bind a fresh database before constructing module stores. Carry the binding with every snapshot.

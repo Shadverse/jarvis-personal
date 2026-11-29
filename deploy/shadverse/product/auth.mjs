@@ -43,8 +43,9 @@ export function openStore(dir, customer = customerRuntime()) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(privateStateDirectory(dir), "gate.sqlite");
   const info = lstatSync(file, { throwIfNoEntry: false });
-  if (customer && info && (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid() || info.mode & 0o077))
-    throw Error("Use a private, unshared customer database.");
+  if (info && (!info.isFile() || info.nlink !== 1 || info.uid !== process.getuid() ||
+      info.mode & (customer ? 0o077 : 0o022)))
+    throw Error("Use a private, unshared product database.");
   const db = new DatabaseSync(file);
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; BEGIN IMMEDIATE;");

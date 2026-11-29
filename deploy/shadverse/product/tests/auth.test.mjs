@@ -272,11 +272,15 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       await page.locator("#auth [name=code]").fill(invite(db));
       await page.locator("#auth [type=submit]").click();
       await page.locator("#auth [name=code]").waitFor({ state: "detached" });
-      assert.equal(await page.locator("#auth [name=name]").inputValue(), "visitor");
+      await page.locator("#auth [name=name]").fill("visitor");
       await page.locator("#auth [name=password]").fill(password);
       await page.locator("#auth [type=submit]").click();
       await page.locator('[data-action="tab-projects"].on').waitFor();
       assert.equal(await page.locator('nav [data-action="admin"]').count(), 0);
+      await page.locator('nav [data-action="main"]').click();
+      await page.locator("#draft").waitFor();
+      await page.goBack();
+      await page.locator('[data-action="tab-projects"].on').waitFor();
       await page.locator("[data-action=logout]").click();
       const guestLogin = page.locator('[data-action="guest-signin"]');
       await guestLogin.click();

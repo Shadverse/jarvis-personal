@@ -143,10 +143,16 @@ test("verified recovery, remembered sessions and registration controls through P
   assert.equal((await post("guardian", { operation: "revoke", target: otherMember.name }, admin)).status, 200);
   assert.equal((await get("session", other)).status, 401);
   assert.equal((await post("guardian", { operation: "restore", target: otherMember.name }, admin)).status, 409);
-  const browserRecovery = { operation: "recovery_issue", account: member.name, verified: true };
-  const recovery = await post("admin", browserRecovery, admin);
-  assert.equal(recovery.status, 201);
-  assert.equal(JSON.stringify(await adminSnapshot()).includes((await recovery.json()).code), false);
+  const recovery = await fetch(origin + "/api/admin/recovery", {
+    method: "POST", headers: { Cookie: admin.Cookie, Origin: origin },
+    body: new URLSearchParams({ account: member.name, verified: "yes", csrf: admin["X-CSRF-Token"] }),
+  });
+  assert.equal(recovery.status, 200);
+  assert.match(recovery.headers.get("content-disposition"), /^attachment;/u);
+  assert.equal(recovery.headers.get("cache-control"), "no-store");
+  const downloaded = (await recovery.text()).trim();
+  assert.match(downloaded, /^[A-Za-z0-9_-]{43}$/u);
+  assert.equal(JSON.stringify(await adminSnapshot()).includes(downloaded), false);
   db.prepare("UPDATE sessions SET authenticated=0 WHERE csrf=?").run(admin["X-CSRF-Token"]);
   assert.equal((await post("admin", offer, admin)).status, 403);
   assert.equal((await post("guardian", { operation: "pause", target: "voice" }, admin)).status, 200);
@@ -190,6 +196,7 @@ test("verified recovery, remembered sessions and registration controls through P
     assert.equal(await page.locator("#auth [name=password]").getAttribute("type"), "text");
     await page.locator("#auth [type=submit]").click();
     await page.locator("#auth [name=remember]").check();
+    await page.locator("#auth [name=name]").fill(browserAccount);
     assert.equal(await page.locator("#auth [name=password]").inputValue(), "");
     await page.locator("#auth [name=password]").fill(password);
     await page.locator("#auth [type=submit]").click();
@@ -224,13 +231,10 @@ test("verified recovery, remembered sessions and registration controls through P
     await browser.close();
   }
 
-  // Exhaust one proxy client budget without using valid credentials or consuming scrypt capacity.
-  for (let attempt = 0; attempt < 40; attempt++) {
-    assert.equal((await post("login", {}, {
-      "X-Jarvis-Client-IP": "192.0.2.1",
-      "X-Forwarded-For": "203.0.113." + (attempt + 1),
-    })).status, 400);
-  }
-  assert.equal((await post("login", {}, { "X-Jarvis-Client-IP": "192.0.2.1" })).status, 429);
-  assert.equal((await post("login", {}, { "X-Jarvis-Client-IP": "192.0.2.2" })).status, 400);
+  // A TCP peer never supplies trusted identity, even with the legacy opt-in set.
+  let limited = false;
+  for (let attempt = 0; attempt < 41 && !limited; attempt++)
+    limited = (await post("login", {}, { "X-Jarvis-Client-IP": "192.0.2.1" })).status === 429;
+  assert.ok(limited);
+  assert.equal((await post("login", {}, { "X-Jarvis-Client-IP": "192.0.2.2" })).status, 429);
 });

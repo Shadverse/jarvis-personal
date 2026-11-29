@@ -1,17 +1,68 @@
-# Review only. Supply the approved certificate and private access policy before use.
+# F06 candidate. Include at the http level. Use only on the approved private
+# product ingress after operator validation. The private policy include is mandatory.
+limit_req_zone $binary_remote_addr zone=shadverse_jarvis_auth:1m rate=6r/m;
+
+upstream shadverse_jarvis_product {
+    server unix:/run/jarvis-creator/http.sock;
+}
+
 server {
     listen 443 ssl;
     server_name jarvis.shadverse.ir;
 
     ssl_certificate     /REVIEWED/tls/fullchain.pem;
     ssl_certificate_key /REVIEWED/tls/private-key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    include /REVIEWED/jarvis-private-access.conf;
+
+    # Accept only this host and its matching TLS name. Never redirect to a
+    # request-provided authority or rely on the shared default virtual host.
+    if ($ssl_server_name != jarvis.shadverse.ir) { return 421; }
+    if ($http_host !~ "^jarvis\.shadverse\.ir(:443)?$") { return 421; }
+
+    # Access logs are off for this vhost to avoid credential/form URLs and
+    # private object identifiers entering infrastructure access logs.
+    access_log off;
+    client_max_body_size 2m;
+    client_header_timeout 10s;
+    client_body_timeout 15s;
+    send_timeout 30s;
+    limit_req_status 429;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host jarvis.shadverse.ir;
+    proxy_set_header X-Jarvis-Client-IP $remote_addr;
+    proxy_set_header Forwarded "";
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header X-Forwarded-Host "";
+    proxy_set_header X-Forwarded-Proto "";
+    proxy_set_header X-Forwarded-Port "";
+    proxy_set_header X-Real-IP "";
+    proxy_set_header Authorization "";
+    proxy_set_header Connection "";
+    proxy_set_header Upgrade "";
+
+    proxy_buffering off;
+    proxy_request_buffering on;
+    proxy_connect_timeout 5s;
+    proxy_send_timeout 30s;
+    proxy_read_timeout 120s;
+    gzip off;
+
+    location ~* ^/(?:v1|tools|_openclaw|openclaw|gateway|control|ws)(?:/|$) {
+        return 404;
+    }
+
+    location ~ ^/api/(?:login|activate|recover)$ {
+        limit_req zone=shadverse_jarvis_auth burst=10 nodelay;
+        proxy_pass http://shadverse_jarvis_product;
+    }
 
     location / {
-        proxy_http_version 1.1;
-        proxy_pass http://127.0.0.1:3000;
-        proxy_set_header Host $host;
-        proxy_set_header Connection "";
-        proxy_buffering off;
-        proxy_read_timeout 150s;
+        proxy_pass http://shadverse_jarvis_product;
     }
 }
+
+# No cleartext listener is defined by this candidate. Keep the existing HTTP
+# policy. If the owner later approves a redirect, use a literal HTTPS authority
+# and redirect only GET/HEAD after checking the Host.

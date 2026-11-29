@@ -91,3 +91,13 @@ The visual handoff brief is ready for Creator review. Visual production and fina
 | Independent tenant provisioning | LIVE PENDING | Verify distinct service UIDs, filesystem and proxy isolation, independent credentials, and recovery on approved infrastructure. |
 | Payment and settlement | BLOCKED | Creator approval of a legally usable provider, account, jurisdiction, terms, data handling and settlement workflow before any payment or financial reporting. |
 | Provider eligibility and accounting | BLOCKED | Record official account eligibility, verified zero marginal cost, reviewed quotas and retention, isolation and live receipts. Test diagnostics and emergency stop with the approved runtime. |
+
+
+### F06 live security acceptance
+
+| Check | Status | Required evidence |
+| --- | --- | --- |
+| Private TLS ingress and OS-level isolation | LIVE PENDING | Exact vhost, validated certificate, sole product socket, genuine forwarded-client protection, distinct tenant UIDs, egress denial, and recovery proven on authorized infrastructure. |
+| Physical browsers across networks | LIVE PENDING | Windows, macOS, iPhone Safari and Android Chrome with device permissions, real network transitions and persistence verified while the approved staging perimeter remains active. |
+
+Use the operator pass/fail checklist. [F06 live security gate](F06_LIVE_SECURITY_GATE.md)

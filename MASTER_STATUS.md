@@ -480,3 +480,11 @@ F03 targeted regression passed 15 of 15 tests. The dedicated Research suite pass
 - Actual provider spend, revenue, independently verified backup status and pending signed updates report unavailable. Guardian can stop inference, voice, vision, research, Studio, meeting recording, device actions and skill review. The visual plan and NEXUS reference are unchanged.
 - Local build and 33 targeted regressions passed. Revised checks for backup, vision and research passed (5 cases). Final browser, customer-runtime and Persian-voice rechecks passed (3 cases). Coverage uses synthetic accounts, loopback or Unix-socket fixtures, Chromium and local SQLite.
 - F05 development remains 7/10, overall development 48/100, and accepted live readiness 0/100. Live commercial enrollment, independent deployment and settlement approval remain pending. F06 awaits a separate instruction.
+
+
+## F06 Security, Universal Access and Tenant Isolation
+
+- Persian Gate submits credential fields directly from the browser with fixed same-origin navigation. Creator-assisted recovery delivers a private attachment. Session renewal rotates the current cookie and CSRF value. Browser Back rechecks authorization, and restored browser pages reload.
+- The unapplied product-only Nginx candidate forwards to one protected Unix socket, replaces the client-IP header, strips forwarding headers, disables SSE buffering and rate-limits authentication. Existing TCP mode ignores client identity headers. The service rejects aliased state databases and enforces request size and receive time limits.
+- Final local run passed 27 checks. Chromium covered desktop and narrow touch/RTL flows. An isolated Nginx 1.26.3 process with a disposable certificate verified the candidate proxy, and separate Node processes with Unix sockets covered tenant and credential fixtures. No physical browser, shared host or provider was tested.
+- F06 remains 4/10 development. Overall development is 48/100 and accepted live operation remains 0/100. No changes were applied to staging or the private access policy. F07 awaits separate approval. [Live security gate](F06_LIVE_SECURITY_GATE.md)

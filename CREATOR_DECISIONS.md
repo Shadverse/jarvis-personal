@@ -50,3 +50,8 @@ The Creator approved **SHADVERSE Cinematic Glass UI** as the design direction fo
 ## F05 commercial controls
 
 Free, Pro and Ultra are approved for local test administration. Each commercial customer requires an independent runtime, state, and provider admission. Billing, settlement, production enrollment and live provisioning require separate authorization. Revenue stays unavailable until authorized settlement records exist. F06 needs a separate instruction.
+
+
+## F06 private access decision
+
+The current staging IP allowlist stays active. Separate Creator authorization is required before proxy changes, deployment, public ingress or tenant provisioning. F07 visual implementation remains a separate phase. [F06 live security gate](F06_LIVE_SECURITY_GATE.md)

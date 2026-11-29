@@ -1,6 +1,6 @@
 # Isolated customer runtime
 
-A commercial customer uses one dedicated JARVIS process, database and HTTPS hostname. An account on the existing Creator instance does not become a commercial tenant. Provision a fresh private state directory for each customer. The first open binds the database to the exact normalized member name and HTTPS origin. The server and operator CLI reject legacy data, a different tenant, or an attempt to open customer state as a Creator runtime.
+A commercial customer uses one dedicated JARVIS process, database and HTTPS hostname. An account on the existing Creator instance does not become a commercial tenant. Keep the tenant proxy limited to its own product socket. If the operator approves the forwarded client-IP opt-in, the proxy must replace the trusted header on its private Unix connection. Session authorization remains independent of client IP. [F06 live security gate](../../../F06_LIVE_SECURITY_GATE.md) Provision a fresh private state directory for each customer. The first open binds the database to the exact normalized member name and HTTPS origin. The server and operator CLI reject legacy data, a different tenant, or an attempt to open customer state as a Creator runtime.
 
 ## Local or future private staging configuration
 
