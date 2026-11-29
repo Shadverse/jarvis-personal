@@ -11,6 +11,7 @@ import { localPersianVoice, microphoneAvailable, recognizePersian, speakPersian 
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
 import { createDevicesUI } from "./devices.js";
+import { createPersonalSkillsUI } from "./personal-skills.js";
 import { createMeetingUI } from "./meetings.js";
 import { createResearchUI } from "./research.js";
 import { createVisionUI } from "./vision.js";
@@ -139,6 +140,7 @@ function stopAudio() {
   }
 }
 function clearWorkspace() {
+  personalSkillsUI.clear();
   registration = adminHealth = commandCenter = reportSnapshot = null;
   accountQuery = accountAfter = "";
   issuedInvite = "";
@@ -222,6 +224,7 @@ const names = () => ({
   memory: t("حافظه", "Memory"),
   files: t("فایل‌ها", "Files"),
   gallery: t("گالری", "Gallery"),
+  skills: t("مهارت‌ها", "Skills"),
 });
 const glyph = {
   main: "core",
@@ -240,6 +243,7 @@ const glyph = {
   memory: "memory",
   files: "file",
   gallery: "image",
+  skills: "layers",
 };
 const label = (k) => names()[k];
 const productName = () => t("جارویس شادوِرس", "SHADVERSE JARVIS");
@@ -820,15 +824,20 @@ function workspaceSearchPanel() {
       ${button("workspace-result-" + i, t("باز کردن", "Open"), "outline")}</div>`).join("")}</section>` : ""}
   ${workspaceSearch?.error ? `<p role="status">${safe(workspaceSearch.error)}</p>` : ""}`;
 }
+const personalSkillsUI = createPersonalSkillsUI({
+  t, safe, button, api, current: () => !review && session,
+  render: () => { if (page === "workspace" && tab === "skills") render(); },
+  errorText, authLost: () => returnToGate(),
+});
 function space() {
   const add = tab === "projects" || tab === "memory";
   const editing = workspaceMemory() && visibleNotes().find((note) => note.id === editingNote);
   return (
     title("workspace") +
     `<div class="orbit-workspace">
- <aside class="surface stack orbit-spaces"><h2>${label("workspace")}</h2><div class="seg">${["history", "projects", "memory", "files", "gallery"].map((k) =>
+ <aside class="surface stack orbit-spaces"><h2>${label("workspace")}</h2><div class="seg">${["history", "projects", "memory", "files", "gallery", ...(session && !review ? ["skills"] : [])].map((k) =>
    button("tab-" + k, icon(glyph[k]) + label(k), tab === k ? "on" : "")).join("")}</div></aside>
- <div class="orbit-workspace-content">${projectTasks()}<section class="surface stack">
+ <div class="orbit-workspace-content">${tab === "skills" && session && !review ? personalSkillsUI.view() : `${projectTasks()}<section class="surface stack">
  <h2>${label(tab)}</h2><p class="sub">${privateProjects() ? t("پروژه‌های خصوصی در حساب شما ذخیره می‌شوند.", "Private projects stay in your account.") : workspaceMemory()
    ? t("تنها یادداشت‌هایی که خودتان ذخیره می‌کنید در حساب شما می‌مانند.", "Only notes you save explicitly stay in your account.")
    : workspaceDocuments()
@@ -848,7 +857,7 @@ function space() {
    ${button("document-upload", icon("attach") + t("ذخیرهٔ فایل خصوصی", "Save private file"))}`}
    ${documentPanel()}`
    : ["files", "gallery"].includes(tab) ? `<input type="file" id="workspace-file" multiple hidden ${tab === "gallery" ? 'accept="image/png,image/jpeg,image/webp"' : ""}>${button("pick-file", icon("attach") + t("انتخاب فایل محلی", "Choose local file"))}` : ""}
- <div id="results">${listItems()}</div></section></div>
+ <div id="results">${listItems()}</div></section>`}</div>
  <aside class="orbit-workspace-context"><section class="surface stack">${workspaceSearchPanel()}</section>
  ${remindersSection()}${workflowPanel()}</aside></div>`
   );
@@ -1482,6 +1491,13 @@ async function api(path, body, signal, onDelta) {
 }
 function errorText(code) {
   const errors = {
+    skill_invalid: t("الگو، نام و شواهد انتخابی را بررسی کنید.", "Check the recipe, name and selected evidence."),
+    skill_evidence_stale: t("شواهد معتبر نیستند یا تغییر کرده‌اند. دوباره جست‌وجو کنید.", "Evidence is unavailable or changed. Search again."),
+    skill_version_conflict: t("نسخه تغییر کرده است. کتابخانه را تازه کنید.", "The version changed. Refresh the library."),
+    skill_no_runs: t("برای ثبت بازخورد ابتدا این نسخه را اجرا کنید.", "Run this version before recording feedback."),
+    skill_not_approved: t("ابتدا نسخهٔ فعلی را تأیید کنید.", "Approve the current version first."),
+    skill_cap: t("سقف مهارت‌ها یا نسخه‌ها پر شده است.", "The skill or version limit was reached."),
+    skill_missing: t("مهارت پیدا نشد.", "The skill was not found."),
     account_unavailable: t("حساب در حال حاضر فعال نیست.", "This account is currently inactive."),
     skills_unavailable: t("خواندن فهرست مهارت‌ها ممکن نشد.", "The skill inventory could not be read."),
     feature_paused: t("این قابلیت به‌طور موقت متوقف شده است.", "This feature is temporarily paused."),
@@ -1822,6 +1838,9 @@ app.addEventListener("submit", async (event) => {
     return;
   }
   event.preventDefault();
+  if (page === "workspace" && tab === "skills" && session && !review &&
+      ["personal-find", "personal-author", "personal-feedback"].includes(form.id))
+    return personalSkillsUI.submit(form, event.submitter);
   if (form.id === "admin-report-filter" && page === "admin" && session?.sessionAdmin) {
     if (reportSnapshot?.busy) return;
     const formData = new FormData(form);
@@ -2193,6 +2212,8 @@ app.addEventListener("click", async (event) => {
   if (!control) return;
   const action = control.dataset.action;
   feedback = "";
+  if (page === "workspace" && tab === "skills" && session && !review && action.startsWith("personal-"))
+    return personalSkillsUI.click(action);
   if (guideActive() && action.startsWith("guide-")) {
     if (authIntent) return;
     const match = /^guide-(try|ask)-([a-zA-Z]+)$/u.exec(action);
@@ -3126,6 +3147,7 @@ app.addEventListener("click", async (event) => {
   if (action === "meetings" && meetingsAllowed())
     void meetingUI.load();
   if (privateProjects() && (!projectsLoaded || ["workspace", "tab-projects"].includes(action))) void updateProjects();
+  if (page === "workspace" && tab === "skills") void personalSkillsUI.load();
   if (workspaceMemory() && loadedMemoryScope !== memoryScope()) void loadWorkspaceMemory();
   if (workspaceDocuments() && loadedDocumentScope !== memoryScope()) void updateDocuments();
 });

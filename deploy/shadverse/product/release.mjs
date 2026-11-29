@@ -165,6 +165,7 @@ async function copyPrivateState(source, destination, restore, { expectedSchema, 
           output.exec("UPDATE meeting_audio SET state='interrupted',session=NULL WHERE session IS NOT NULL");
         if (present.get("studio_jobs"))
           output.exec("UPDATE studio_jobs SET state='canceled' WHERE state IN ('queued','running')");
+        if (present.get("personal_skills")) output.exec("UPDATE personal_skills SET approved=NULL");
         if (present.get("executable_skill_reviews")) {
           output.prepare("UPDATE executable_skill_reviews SET revoked=? WHERE revoked IS NULL").run(Date.now());
         }

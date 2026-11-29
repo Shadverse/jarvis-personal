@@ -38,6 +38,7 @@ import { documentReport, reportTypes } from "./document-report.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
+import { openPersonalSkills } from "./personal-skills.mjs";
 import { openPlanCodes } from "./plan-codes.mjs";
 import { loadGateway, postResponses, probeResponses, readGatewayJson } from "./gateway.mjs";
 import { openCommandCenter } from "./command-center.mjs";
@@ -85,6 +86,7 @@ const workflows = openWorkflows(db, !customer);
 const actionIntents = openActionIntents(actions);
 const memory = openMemory(db, (owner) => limits(owner).notes);
 const integrations = openIntegrations(db);
+const personalSkills = openPersonalSkills(db);
 const port = Number(process.env.PORT || 3000);
 const origin = new URL(process.env.JARVIS_ORIGIN || `http://localhost:${port}`);
 if (
@@ -180,7 +182,7 @@ const creatorReports = customer ? null : openReports(db, process.env.JARVIS_STAT
 const customerRoutes = new Set([
   "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
   "/api/actions", "/api/subscription", "/api/workspace/search", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
-  "/api/devices", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
+  "/api/devices", "/api/personal-skills", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
 ]);
 if (customerGateway && models) {
   for (const path of ["/api/chat", "/api/memory/context", "/api/conversation/routing"]) customerRoutes.add(path);
@@ -449,6 +451,18 @@ const server = createServer(async (req, res) => {
         }
         return json(200, result);
       }
+      if (path === "/api/personal-skills") {
+        if (rateLimit(db, "personal-skills-read/" + session.userId, 60)) return json(429, { error: "limit" });
+        const id = url.searchParams.get("id");
+        if (url.searchParams.has("export")) {
+          const { status, ...result } = personalSkills.export(session.userId, id);
+          if (status === 200) res.setHeader("Content-Disposition", 'attachment; filename="jarvis-personal-skill.json"');
+          return json(status, result);
+        }
+        if (id === null) return json(200, personalSkills.list(session.userId));
+        const { status, ...result } = personalSkills.detail(session.userId, id);
+        return json(status, result);
+      }
       if (path === "/api/skills/review") {
         if (!canInspectSkills(session) || !skillApprovals) return json(403, { error: "forbidden" });
         const { status, ...result } = skillApprovals.view(session.userId);
@@ -682,6 +696,7 @@ const server = createServer(async (req, res) => {
     const manageAccounts = path === "/api/admin" || recoveryDownload;
     const manageGuardian = path === "/api/guardian";
     const reviewSkills = path === "/api/skills/review";
+    const managePersonalSkills = path === "/api/personal-skills";
     const manageBootstrap = path === "/api/creator/bootstrap";
     const manageIntegrations = path === "/api/integrations";
     if (
@@ -708,6 +723,7 @@ const server = createServer(async (req, res) => {
       redeemSubscription ||
       manageGuardian ||
       reviewSkills ||
+      managePersonalSkills ||
       manageIntegrations ||
       path === "/api/logout"
     ) {
@@ -799,6 +815,13 @@ const server = createServer(async (req, res) => {
       if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
       const current = planCodes.redeem(session.userId, body.code);
       return current ? json(200, { membership: customer ? entitlementView() : current, commercialMode: "test" }) : json(400, { error: "activation" });
+    }
+    if (managePersonalSkills) {
+      if (rateLimit(db, "personal-skills-write/" + session.userId, 35)) return json(429, { error: "limit" });
+      if (getSession(db, req.headers.cookie)?.id !== session.id || (entitlements && !entitlements.active()))
+        return json(401, { error: "auth" });
+      const { status, ...result } = personalSkills.change(session.userId, body, featurePaused("skill_review"));
+      return json(status, result);
     }
     if (reviewSkills) {
       if (!canInspectSkills(session) || !skillApprovals) return json(403, { error: "forbidden" });

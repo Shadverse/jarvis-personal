@@ -164,8 +164,21 @@ test("two customer processes and the Creator own separate data and execution bou
   const other = (await bob.api("actions", create, b)).data.projects[0];
   assert.notEqual(project.id, other.id);
   assert.equal((await bob.api("actions?project=" + project.id, undefined, b)).status, 404);
-  assert.equal((await alice.api("memory", { operation: "add", text: "یادداشت آزمایشی", projectId: project.id }, a)).status, 200);
+  assert.equal((await alice.api("memory", { operation: "add", text: "ترجیح آزمایشی", kind: "preference", contextAllowed: true, projectId: project.id }, a)).status, 200);
   assert.equal((await bob.api("memory?project=" + project.id, undefined, b)).status, 404);
+  const discover = await alice.api("personal-skills", { operation: "discover" }, a);
+  const [{ kind, id, revision }] = discover.data.evidence;
+  const privateSkill = await alice.api("personal-skills", { operation: "generate", recipe: "style",
+    evidence: [{ kind, id, revision }], title: "ترجیحات مالک" }, a);
+  assert.equal(privateSkill.status, 200);
+  const skillId = privateSkill.data.skill.id;
+  for (const [api, auth] of [[bob.api, b], [creator, c]]) {
+    assert.equal((await api("personal-skills?id=" + skillId, undefined, auth)).status, 404);
+    assert.equal((await api("personal-skills", { operation: "approve", id: skillId, expected: 1 }, auth)).status, 404);
+  }
+  assert.equal((await alice.api("personal-skills", { operation: "approve", id: skillId, expected: 1 }, a)).status, 200);
+  assert.match((await alice.api("personal-skills", { operation: "execute", id: skillId, expected: 1 }, a)).data.result.items[0].text, /ترجیح/);
+  assert.equal(calls, 1);
   const file = (await alice.api("documents", { operation: "add", name: "fixture.txt", content: "YWJj" }, a)).data.files[0];
   assert.equal((await bob.api("documents?id=" + file.id, undefined, b)).status, 404);
   assert.equal((await alice.api("documents?id=" + file.id, undefined, a)).data.toString(), "abc");

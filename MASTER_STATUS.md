@@ -507,3 +507,8 @@ F03 targeted regression passed 15 of 15 tests. The dedicated Research suite pass
 
 - Added credential-free OpenRouter and Vercel AI Gateway catalog discovery and fresh pricing checks to existing OpenClaw route admission. Paid, ambiguous, stale and unreviewed cloud listings stay closed. Provider quota exhaustion retains the draft and reservation and triggers no automatic retry.
 - Controlled staging remains pending. Workspace egress denied the HTTPS CONNECT before TLS, and this environment has no operator SSH identity. No provider, payment or staging setting was changed. [Operator procedure](deploy/shadverse/product/LIVE_ACTIVATION.md)
+
+## Master product audit and personalized skills
+
+- The [master specification](MASTER_PRODUCT_SPEC.md) classifies all product capabilities and preserves the existing Creator decisions. The [development checkpoint](DEVELOPMENT_CHECKPOINT.md) records exact continuation and the next local slice.
+- Creators and customers share the private skill lifecycle with owner-selected evidence, revisions, explicit approval, read-only execution, version feedback, template import/export and rollback. OpenClaw installed-skill inventory and all existing live gates remain separate. [Personal skills](deploy/shadverse/product/PERSONAL_SKILLS.md)
