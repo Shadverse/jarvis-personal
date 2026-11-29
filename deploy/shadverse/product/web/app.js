@@ -62,6 +62,7 @@ let tab = "history",
   providerDiagnostic = null,
   studioState = null,
   studioProviderKey = "",
+  studioAssetsOnly = false,
   studioPending = null,
   studioRequest = null,
   studioPoll = null,
@@ -157,6 +158,7 @@ function clearWorkspace() {
   meetingUI.clear();
   studioState = studioPending = studioRequest = null;
   studioProviderKey = "";
+  studioAssetsOnly = false;
   clearTimeout(studioPoll);
   modelChoices = null;
   routingChoice = null;
@@ -1035,6 +1037,7 @@ function studio() {
     completed: t("آمادهٔ دانلود", "Ready to download"), failed: t("ناموفق", "Failed"),
     canceled: t("لغوشده", "Canceled"),
   };
+  const jobs = (data?.jobs ?? []).filter(({ state }) => !studioAssetsOnly || state === "completed");
   return title("studio") + `<section class="surface stack">
     ${button("studio-refresh", t("به‌روزرسانی", "Refresh"), "outline", Boolean(studioPending))}
     ${data ? `<ul>${Object.entries(labels).map(([capability, label]) => `<li>${label} · ${providers.some((p) => p.capability === capability)
@@ -1059,8 +1062,14 @@ function studio() {
       ? t("ابتدا سندی در فضای کار ذخیره کنید.", "Save a document in Workspace first.")
       : t("گزارش‌ساز محلی پیکربندی نشده است.", "The local report worker is unavailable.")}</p>` : ""}
     ${data ? `<p class="sub">${t("تلاش‌های امروز", "Attempts today")} <bdi>${data.quota.used} / ${data.quota.dailyAttempts}</bdi></p>` : ""}
-    ${(data?.jobs ?? []).map((job) => `<div class="work-row"><bdi>${safe(job.format)} · ${status[job.state]}</bdi>
+    ${data ? `<label>${t("نمای استودیو", "Studio view")} <select id="studio-job-view">
+      <option value="jobs">${t("همهٔ کارها", "All jobs")}</option>
+      <option value="assets" ${studioAssetsOnly ? "selected" : ""}>${t("خروجی‌های آماده", "Completed assets")}</option>
+      </select></label>` : ""}
+    ${studioAssetsOnly && !jobs.length ? `<p>${t("خروجی آماده‌ای وجود ندارد.", "No completed assets.")}</p>` : ""}
+    ${jobs.map((job) => `<div class="work-row"><bdi>${safe(job.format)} · ${status[job.state]}</bdi>
       ${job.model ? `<bdi>${safe(job.provider)} · ${safe(job.model)}</bdi>` : ""}
+      ${job.sourceName ? `<bdi>${safe(job.sourceName)}</bdi>` : ""}
       ${job.prompt ? `<p dir="auto">${safe(job.prompt)}</p>` : ""}
       ${job.error ? `<p>${safe(errorText(job.error))}</p>` : ""}
       ${job.state === "completed" ? `<a class="outline" href="/api/studio?artifact=${encodeURIComponent(job.id)}">${t("دانلود", "Download")}</a>` : ""}
@@ -3310,6 +3319,12 @@ app.addEventListener("change", async (event) => {
     return;
   }
   if (event.target.id === "research-project") return research.selectProject(event.target.value);
+  if (event.target.id === "studio-job-view" && page === "studio") {
+    studioAssetsOnly = event.target.value === "assets";
+    render();
+    app.querySelector("#studio-job-view")?.focus();
+    return;
+  }
   if (event.target.id === "studio-provider" && page === "studio") {
     studioProviderKey = event.target.value;
     render();

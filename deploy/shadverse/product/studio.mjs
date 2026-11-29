@@ -59,7 +59,7 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS studio_owner_request ON studio_jobs(owner,request_id) WHERE request_id IS NOT NULL;
     UPDATE studio_jobs SET state='failed',error='studio_interrupted' WHERE state='running';`);
   const rows = db.prepare(`SELECT id,format,created,state,attempts,adapter,sha256,capability,provider,model,prompt,
-    started,finished,error,length(result) AS bytes FROM studio_jobs WHERE owner=? ORDER BY created DESC,id`);
+    started,finished,error,source AS sourceId,length(result) AS bytes FROM studio_jobs WHERE owner=? ORDER BY created DESC,id`);
   const byRequest = db.prepare(`SELECT * FROM studio_jobs WHERE owner=? AND request_id=?`);
   const get = db.prepare("SELECT * FROM studio_jobs WHERE owner=? AND id=?");
   const next = db.prepare("SELECT id,owner,source,format,rtl,adapter,capability,provider,model,prompt FROM studio_jobs WHERE state='queued' ORDER BY created,id LIMIT 1");
@@ -121,8 +121,13 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
   }
   function view(owner) {
     const window = Math.floor(Date.now() / day);
+    const sources = documents.list(owner);
+    const sourceNames = new Map(sources.map(({ id, name }) => [id, name]));
+    const jobs = rows.all(owner).map(({ sourceId, ...job }) => ({
+      ...job, sourceName: job.capability === report ? sourceNames.get(sourceId) ?? null : null,
+    }));
     return {
-      registry: catalog(), jobs: rows.all(owner), sources: documents.list(owner),
+      registry: catalog(), jobs, sources,
       quota: { dailyAttempts, used: usage.get(owner, window)?.attempts ?? 0, chargedMicros: 0,
         byAdapter: adapterUsage.all(owner, window) },
     };

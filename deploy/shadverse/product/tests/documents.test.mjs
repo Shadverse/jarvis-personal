@@ -239,7 +239,9 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     const queued = await post("/api/studio", jobInput, creator);
     assert.equal(queued.status, 202);
     const initial = await queued.json();
-    const { id } = initial.jobs[0];
+    const { id, sourceName } = initial.jobs[0];
+    assert.equal(sourceName, "آزمون استودیو.csv");
+    assert.equal(initial.jobs[0].sourceId, undefined);
     assert.equal(initial.quota.used, 1);
     assert.equal(initial.quota.chargedMicros, 0);
     let status;
