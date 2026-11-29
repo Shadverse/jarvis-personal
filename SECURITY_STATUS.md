@@ -62,3 +62,11 @@ All Creator routing strategies enforce the same verified-free eligibility and to
 Audio decoding is opt-in and confined in a separate Linux process. File, network and process creation denial is checked during startup. Validation is canceled when authorization is lost.
 
 The meeting pipeline admits only complete validated audio into a non-dispatching adapter contract. Consent withdrawal, expiry, delete, loss of session and emergency pause invalidate or abort local processing. Isolated tenants cannot access Creator Bootstrap, model routing or skill reviews. Restore never authorizes unfinished capture, Studio work or executable skill reviews.
+
+
+### F04 workspace and meeting boundaries
+
+- Workspace search is an authenticated, CSRF-protected, rate-limited local query. It returns bounded titles and identifiers from the caller's authorized account and project. It excludes document bodies and performs no external requests. Tenant databases remain separate.
+- File placement checks destination ownership. Existing owner-only preview, analysis and download checks still apply. The SQLite migration preserves legacy personal documents and existing backup behavior.
+- Transcript corrections require active retained consent and the current source revision. The same SQLite transaction revokes linked knowledge and marks dependent entries for review. Stale approvals and new publication after withdrawal are denied. Meeting image review permits owned personal images and owned images from the meeting's own project.
+- The adapter contract requires validated audio provenance, reviewed source revisions, bounded time ranges and anonymous speaker labels. Provider registration, real ASR, physical microphones and OS-level staging isolation remain pending.

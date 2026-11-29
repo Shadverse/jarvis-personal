@@ -35,6 +35,8 @@ export function openMeetings(db, actions, processor) {
     );
   `);
   const fields = db.prepare("PRAGMA table_info(meeting_entries)").all().map(({ name }) => name);
+  if (!fields.includes("revision")) db.exec("ALTER TABLE meeting_entries ADD COLUMN revision INTEGER NOT NULL DEFAULT 1");
+  if (!fields.includes("stale")) db.exec("ALTER TABLE meeting_entries ADD COLUMN stale INTEGER NOT NULL DEFAULT 0");
   if (!fields.includes("linked")) db.exec("ALTER TABLE meeting_entries ADD COLUMN linked INTEGER");
   if (!fields.includes("task")) db.exec("ALTER TABLE meeting_entries ADD COLUMN task TEXT REFERENCES project_tasks(id) ON DELETE SET NULL");
   if (!db.prepare("PRAGMA table_info(meetings)").all().some(({ name }) => name === "withdrawn"))
@@ -54,24 +56,30 @@ export function openMeetings(db, actions, processor) {
   const create = db.prepare(`INSERT INTO meetings (id,owner,project,title,mode,participants,state,created,expires)
     SELECT ?,?,?,?,?,?,'ready',?,? WHERE (SELECT count(*) FROM meetings WHERE owner=?)<12`);
   const entries = db.prepare(`SELECT e.id,e.seq,e.kind,e.text,e.elapsed,e.speaker,e.uncertain,e.assigned,e.due,
-      e.promoted,e.linked,e.task, (SELECT json_group_array(s.source) FROM meeting_entry_sources s WHERE s.entry=e.id) AS sources
+      e.promoted,e.linked,e.task,e.revision,e.stale, (SELECT json_group_array(s.source) FROM meeting_entry_sources s WHERE s.entry=e.id) AS sources
     FROM meeting_entries e WHERE e.meeting=? ORDER BY e.seq`);
   const source = db.prepare("SELECT seq FROM meeting_entries WHERE id=? AND meeting=? AND kind='transcript'");
   const linkSource = db.prepare("INSERT INTO meeting_entry_sources VALUES (?,?)");
-  const markKnowledge = db.prepare("UPDATE meeting_entries SET linked=? WHERE id=? AND meeting=? AND kind IN ('summary','decision')");
+  const markKnowledge = db.prepare("UPDATE meeting_entries SET linked=? WHERE id=? AND meeting=? AND kind IN ('summary','decision') AND stale=0");
   const knowledge = db.prepare(`SELECT 'meeting:' || e.id AS id, e.linked AS updated, 'knowledge' AS kind,
       substr(m.title || ' · ' || e.text,1,500) AS text, 1 AS contextAllowed
     FROM meeting_entries e JOIN meetings m ON m.id=e.meeting
     WHERE m.owner=? AND m.project=? AND m.state='closed' AND m.expires>? AND m.withdrawn IS NULL AND e.linked IS NOT NULL
     ORDER BY e.linked DESC, e.id LIMIT 100`);
   const taskLink = db.prepare("UPDATE meeting_entries SET task=? WHERE id=? AND meeting=?");
-  const promotedTask = db.prepare("SELECT task FROM meeting_entries WHERE id=? AND meeting=? AND promoted=1");
+  const promotedTask = db.prepare("SELECT task FROM meeting_entries WHERE id=? AND meeting=? AND promoted=1 AND stale=0");
   const latest = db.prepare("SELECT max(seq) AS seq,max(elapsed) AS elapsed FROM meeting_entries WHERE meeting=?");
   const append = db.prepare(`INSERT INTO meeting_entries (id,meeting,seq,kind,text,elapsed,speaker,uncertain,assigned,due)
     VALUES (?,?,?,?,?,?,?,?,?,?)`);
   const advance = db.prepare("UPDATE meetings SET state=?,consent=COALESCE(consent,?) WHERE id=?");
   const remove = db.prepare("DELETE FROM meetings WHERE id=? AND owner=?");
-  const claim = db.prepare("UPDATE meeting_entries SET promoted=1 WHERE id=? AND meeting=? AND kind='action' AND promoted=0 RETURNING text");
+  const claim = db.prepare("UPDATE meeting_entries SET promoted=1 WHERE id=? AND meeting=? AND kind='action' AND promoted=0 AND stale=0 RETURNING text");
+  const correct = db.prepare(`UPDATE meeting_entries SET text=?,speaker=?,uncertain=?,revision=revision+1
+    WHERE id=? AND meeting=? AND kind='transcript' AND revision=?`);
+  const invalidate = db.prepare(`UPDATE meeting_entries SET linked=NULL,stale=1,revision=revision+1 WHERE meeting=? AND id IN (
+    SELECT entry FROM meeting_entry_sources WHERE source=?)`);
+  const reviewSources = db.prepare(`UPDATE meeting_entries SET stale=0,revision=revision+1
+    WHERE id=? AND meeting=? AND stale=1 AND revision=?`);
   const formats = ["pdf", "docx"].filter((format) => processor?.write.includes(format));
 
   function view(owner, id, query = "", project = null) {
@@ -109,7 +117,8 @@ export function openMeetings(db, actions, processor) {
         const metadata = [entry.assigned, entry.due].filter(Boolean).join(" · ");
         const citations = entry.sources.map((id) => segments.get(id)).filter(Boolean)
           .map(({ seq, elapsed }) => `#${seq} @ ${elapsed / 1000}s`);
-        lines.push(`${labels[entry.kind]} · ${entry.text}${metadata ? " · " + metadata : ""}${citations.length ? " · " + citations.join(", ") : ""}`);
+        const review = entry.stale ? (rtl ? " · نیازمند بازبینی" : " · Needs source review") : "";
+        lines.push(`${labels[entry.kind]}${review} · ${entry.text}${metadata ? " · " + metadata : ""}${citations.length ? " · " + citations.join(", ") : ""}`);
       }
       const result = await renderReport(processor, format, item.meeting.title, lines, rtl, [], signal);
       if (!get.get(id, owner, Date.now())) return missing;
@@ -172,6 +181,28 @@ export function openMeetings(db, actions, processor) {
         }
         return view(owner, body.id);
       }
+      if (operation === "correct_transcript" || operation === "review_sources") {
+        if (typeof body.entry !== "string" || !Number.isSafeInteger(body.revision) || body.revision < 1) return invalid;
+        if (!meeting.consent || meeting.withdrawn) return conflict;
+        if (operation === "review_sources") {
+          if (Object.keys(body).length !== 4) return invalid;
+          return reviewSources.run(body.entry, body.id, body.revision).changes ? view(owner, body.id) : conflict;
+        }
+        const value = text(body.text, 1000);
+        if (Object.keys(body).length !== 7 || !value || typeof body.uncertain !== "boolean" ||
+            !Number.isInteger(body.speaker) || body.speaker < 1 || body.speaker > meeting.participants) return invalid;
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const changed = correct.run(value, body.speaker, Number(body.uncertain), body.entry, body.id, body.revision).changes;
+          if (changed) invalidate.run(body.id, body.entry);
+          db.exec("COMMIT");
+          if (!changed) return conflict;
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+        return view(owner, body.id);
+      }
       if (operation === "knowledge_link") {
         if (typeof body.entry !== "string" || typeof body.linked !== "boolean" || Object.keys(body).length !== 4)
           return invalid;
@@ -183,7 +214,7 @@ export function openMeetings(db, actions, processor) {
         if (typeof body.entry !== "string" || !Number.isSafeInteger(body.due) || Object.keys(body).length !== 4)
           return invalid;
         const task = promotedTask.get(body.entry, body.id)?.task;
-        if (!task || meeting.state !== "closed") return conflict;
+        if (!task || !meeting.consent || meeting.withdrawn || meeting.state !== "closed") return conflict;
         const result = actions.execute(owner, {
           action: "task.setReminder", input: { projectId: meeting.project, taskId: task, due: body.due },
         });
@@ -191,7 +222,7 @@ export function openMeetings(db, actions, processor) {
       }
       if (operation === "approve_task") {
         if (typeof body.entry !== "string" || Object.keys(body).length !== 3) return invalid;
-        if (meeting.state !== "closed") return conflict;
+        if (!meeting.consent || meeting.withdrawn || meeting.state !== "closed") return conflict;
         db.exec("BEGIN IMMEDIATE");
         try {
           const item = claim.get(body.entry, body.id);

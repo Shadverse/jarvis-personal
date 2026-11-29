@@ -7,6 +7,7 @@ test("meeting adapters require verified original scope, time ranges, source refe
   const audio = { validation: { status: "complete", durationMs: 4200 }, provenance: { take: "take", sha256: "a".repeat(64) } };
   const contract = processingContract("diarization", reviewedAudio, audio);
   assert.equal(contract.locale, "fa-IR");
+  assert.equal(processingContract("diarization", { ...reviewedAudio, participants: 2 }, audio).maxSpeakers, 2);
   assert.equal(contract.provider.state, "blocked_provider");
   assert.equal(processingContract("diarization", reviewedAudio, { ...audio, validation: { status: "recoverable_prefix" } }), null);
   assert.equal(processingContract("transcription", reviewedAudio, { ...audio, provenance: { ...audio.provenance, take: "wrong" } }), null);

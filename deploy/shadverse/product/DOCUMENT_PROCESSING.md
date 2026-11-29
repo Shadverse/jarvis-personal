@@ -1,6 +1,6 @@
 # Private document processing
 
-Workspace → Files stores original bytes by authenticated owner. TXT, Markdown and CSV work with the existing Node runtime. Upload is limited to 1 MiB per file, 50 files and 10 MiB per account. A submitted question ranks supporting passages locally. An empty question returns an extractive summary. Select a second owned document to compare source passages and column statistics side by side. Results identify pages, slides, paragraphs, sheets or row ranges as supported by the format.
+Workspace → Files stores original bytes by authenticated owner. The project selector switches between personal files and a specific owned project. The file preview can move a document between those collections, and comparison results link to each source download. Workspace search matches authorized filenames without reading file bodies. TXT, Markdown and CSV work with the existing Node runtime. Upload is limited to 1 MiB per file, 50 files and 10 MiB per account. A submitted question ranks supporting passages locally. An empty question returns an extractive summary. Select a second owned document to compare source passages and column statistics side by side. Results identify pages, slides, paragraphs, sheets or row ranges as supported by the format.
 
 ## Optional binary formats and reports
 
@@ -14,4 +14,4 @@ Reports are downloadable PDF, DOCX, XLSX and PPTX documents. Language selects RT
 
 Test with synthetic files, including a Persian CSV or XLSX, a text-bearing PDF, a DOCX, a deck, and an image. Confirm another account cannot preview, analyze or export any of them. Check literal display, totals, working Office and PDF readers, and the generated document's reading direction. Private photos can be explicitly handed off to the existing Vision preview by the Creator. Analysis there still requires the isolated vision route and separate Submit action.
 
-Scanned PDFs have no OCR here. Page, table, slide and text limits can omit content. Document questions surface supporting excerpts and comparisons, without an inference provider. Spreadsheet totals cover parsed rows only. The product does not pass raw files or their extracted content to the privileged Creator agent.
+A PDF with no extractable text reports that OCR is unavailable. Page, table, slide and text limits can omit content. Document questions surface supporting excerpts and comparisons, without an inference provider. Spreadsheet totals cover parsed rows only. The product does not pass raw files or their extracted content to the privileged Creator agent.

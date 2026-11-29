@@ -73,3 +73,12 @@ Keep account identifiers, credentials, prompts containing private data, and raw 
 Offline WebM/Opus decoding is VERIFIED LOCAL on synthetic Chromium recordings. Device/browser coverage and deployment worker isolation remain LIVE PENDING.
 
 The visual handoff brief is ready for Creator review. Visual production and final signing remain pending independent approval.
+
+
+### F04 live acceptance
+
+| Check | Status | Required evidence |
+| --- | --- | --- |
+| Workspace, files and recovery | LIVE PENDING | Authorized private deployment with two synthetic accounts or tenants. Verify project files, authorized search, document formats, Persian RTL export and isolated recovery after an operator backup. |
+| Meeting recording and correction | LIVE PENDING | Physical desktop and mobile microphones on approved private HTTPS. Verify consent, denial, pause/resume, withdrawal and track cleanup. Confirm corrected transcript citations and review before publication. |
+| Automatic Persian transcription and speaker separation | BLOCKED PROVIDER | Admit an isolated zero-cost worker with documented executable and model-weight licenses, processing terms, bounded resources and no external fallback. Use a consented synthetic Persian recording with multiple speakers. Verify timestamps, speaker uncertainty, cancellation, source review and accuracy on the approved runtime. |

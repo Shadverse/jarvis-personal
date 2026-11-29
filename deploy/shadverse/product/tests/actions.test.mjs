@@ -91,6 +91,7 @@ test("private projects, tasks and reminders enforce explicit actions, quotas, an
     [
       "project.create",
       "task.create",
+      "task.rename",
       "task.setCompleted",
       "task.setReminder",
       "task.acknowledgeReminder",
@@ -164,6 +165,12 @@ test("private projects, tasks and reminders enforce explicit actions, quotas, an
   const scheduled = await reminder.json();
   assert.equal(scheduled.tasks[0].due, future);
   assert.deepEqual(scheduled.dueReminders, []);
+  const rename = (title) => ({ action: "task.rename", input: { projectId, taskId: task.id, title } });
+  assert.equal((await post("actions", rename("ویرایش خارج از حساب"), creator)).status, 404);
+  assert.equal((await post("actions", rename(" "), restored)).status, 400);
+  const renamed = (await (await post("actions", rename("عنوان بازبینی‌شده"), restored)).json()).tasks[0];
+  assert.deepEqual(renamed, { ...scheduled.tasks[0], title: "عنوان بازبینی‌شده" });
+  assert.equal((await post("actions", rename(task.title), restored)).status, 200);
   const write = openStore(dir);
   try {
     write.prepare("UPDATE project_task_reminders SET due=? WHERE task_id=?").run(1, task.id);

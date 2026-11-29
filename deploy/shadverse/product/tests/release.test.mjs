@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { openActions } from "../actions.mjs";
 import { openDocuments } from "../documents.mjs";
 import { openSkillApprovals } from "../skill-review.mjs";
 import { openStudio } from "../studio.mjs";
@@ -102,6 +103,7 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
   const session = await login(source, "creator", password);
   assert.ok(issueRecovery(source, "creator"));
   const owner = source.prepare("SELECT id FROM users WHERE name=?").get("creator").id;
+  openActions(source);
   const documents = openDocuments(source, null);
   const uploaded = Buffer.from("حفظ بایت‌های آزمایشی");
   await documents.change(owner, { operation: "add", name: "source.txt", content: uploaded.toString("base64") });

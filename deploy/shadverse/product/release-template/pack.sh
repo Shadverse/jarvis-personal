@@ -25,7 +25,7 @@ mkdir -m 0700 -- "$dest"
   cd -- "$dest"
   git -C "$repo" archive --format=tar --prefix=jarvis/ "$commit" -- \
     LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml \
-    MASTER_STATUS.md PRODUCT_READINESS.md SECURITY_STATUS.md LIVE_ACCEPTANCE_QUEUE.md CREATOR_DECISIONS.md VISUAL_RECOVERY_BACKLOG.md UPSTREAM_CAPABILITY_MAP.md \
+    MASTER_STATUS.md PRODUCT_READINESS.md SECURITY_STATUS.md LIVE_ACCEPTANCE_QUEUE.md CREATOR_DECISIONS.md VISUAL_DESIGN_PLAN.md VISUAL_RECOVERY_BACKLOG.md UPSTREAM_CAPABILITY_MAP.md \
     "${product_files[@]}" "$product/web" "$product/tests" "$product/release-template" \
     | gzip -n > jarvis-source.tar.gz
   sha256sum jarvis-source.tar.gz > SHA256SUMS

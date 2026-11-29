@@ -41,3 +41,8 @@ Routine engineering work continues independently.
 - No live provider was authorized. Review the exact model/account, region, commercial use, retention, quota, zero marginal cost and isolated egress before enabling Research or media. AudioCraft's noncommercial weights are excluded from the proposed commercial path.
 - JARVIS Creator Studio remains separate from SHADVERSE AI Media Studio. No publishing, scheduling or cross-product integration is authorized here.
 - Existing staging remains unchanged. F04 needs a separate instruction. [Provider candidate review](deploy/shadverse/product/STUDIO_PROVIDERS.md)
+
+
+## F04 visual direction
+
+The Creator approved **SHADVERSE Cinematic Glass UI** as the design direction for F07 and F08. ORBIT OS, GLIMMER, NEXUS, ARWES and AETHER are candidate references. Code and asset reuse require documented repository, license, demo, maintenance, compatibility and attribution checks. F04 is authorized for functional development. [Visual design plan](VISUAL_DESIGN_PLAN.md)

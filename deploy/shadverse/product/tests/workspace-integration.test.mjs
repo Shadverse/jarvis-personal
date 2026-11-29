@@ -151,6 +151,10 @@ test(
     await action("project-tasks-0").click();
     await page.locator('section[aria-busy="false"] #task-title').fill("وظیفهٔ آزمایشی");
     await action("task-add").click();
+    await page.locator('[data-action^="task-edit-"]').click();
+    await page.locator("#task-title").fill("وظیفهٔ بازبینی‌شده");
+    await action("task-add").click();
+    await page.getByText("وظیفهٔ بازبینی‌شده", { exact: true }).waitFor();
     await page.locator('[data-action^="reminder-edit-"]').click();
     // Use tomorrow's local date so valid scheduling stays independent of the test runner date.
     await page.locator("#reminder-due").fill(
@@ -200,7 +204,7 @@ test(
     await page.locator("#results").getByText("پروژهٔ آزمایشی", { exact: true }).waitFor();
     assert.equal(await acknowledge.count(), 0);
     await action("project-tasks-0").click();
-    await page.getByText("وظیفهٔ آزمایشی", { exact: true }).waitFor();
+    await page.getByText("وظیفهٔ بازبینی‌شده", { exact: true }).waitFor();
     await page.locator('[data-action^="workflow-followup-"]').click();
     const localTomorrow = await page.evaluate(() => {
       const then = new Date(Date.now() + 86_400_000);
@@ -214,7 +218,7 @@ test(
     );
     await action("workflow-schedule").click();
     const job = (await (await scheduled).json()).workflows[0];
-    assert.equal(job.taskTitle, "وظیفهٔ آزمایشی");
+    assert.equal(job.taskTitle, "وظیفهٔ بازبینی‌شده");
     assert.equal(job.status, "scheduled");
     await action("tab-files").click();
     const literal = "<script>untrusted</script> سلام";
@@ -224,6 +228,12 @@ test(
       buffer: Buffer.from(literal),
     });
     await page.locator('[data-action^="document-view-"]').click();
+    await page.locator("textarea[readonly]").waitFor();
+    assert.equal(await page.locator("textarea[readonly]").inputValue(), literal);
+    const search = page.locator("#workspace-search");
+    await search.locator("input").fill("synthetic");
+    await search.locator('button[type="submit"]').click();
+    await page.locator('[data-action^="workspace-result-"]').click();
     await page.locator("textarea[readonly]").waitFor();
     assert.equal(await page.locator("textarea[readonly]").inputValue(), literal);
     assert.equal(sent.length, 1);
@@ -260,7 +270,7 @@ test(
     await action("tab-projects").click();
     assert.deepEqual((await (await projects).json()).projects, []);
     assert.equal(await page.getByText("پروژهٔ آزمایشی", { exact: true }).count(), 0);
-    const documents = page.waitForResponse((res) => res.url().endsWith("/api/documents"));
+    const documents = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/documents");
     await action("tab-files").click();
     assert.deepEqual((await (await documents).json()).files, []);
     assert.equal(await page.getByText("synthetic.txt", { exact: true }).count(), 0);

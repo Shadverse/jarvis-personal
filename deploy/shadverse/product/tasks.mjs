@@ -18,6 +18,13 @@ const actions = [
   },
   {
     ...localTaskAction,
+    id: "task.rename",
+    description: "Edit a task title in an owned private project",
+    audit: "current_title",
+    input: { projectId: "uuid", taskId: "uuid", title: { type: "string", maxLength: 200 } },
+  },
+  {
+    ...localTaskAction,
     id: "task.setCompleted",
     description: "Complete or reopen a task in a private project",
     audit: "current_completion_timestamp",
@@ -77,6 +84,8 @@ export function openTasks(db) {
     WHERE p.id=? AND p.owner=?
       AND (SELECT count(*) FROM project_tasks t WHERE t.project_id=p.id) < 100
   `);
+  const rename = db.prepare(`UPDATE project_tasks SET title=?
+    WHERE id=? AND project_id IN (SELECT id FROM workspace_projects WHERE id=? AND owner=?)`);
   const update = db.prepare(`
     UPDATE project_tasks SET completed=
       CASE WHEN ? THEN COALESCE(completed, MAX(created, ?)) ELSE NULL END
@@ -140,7 +149,7 @@ export function openTasks(db) {
         return { error: "task_invalid" };
       if (!project.get(projectId, owner)) return { error: "project_missing" };
       let createdTaskId;
-      if (action === "task.create") {
+      if (action === "task.create" || action === "task.rename") {
         const name = typeof title === "string" ? title.trim() : "";
         if (
           !name ||
@@ -148,9 +157,14 @@ export function openTasks(db) {
           /[\x00-\x1f\x7f]/u.test(name)
         )
           return { error: "task_invalid" };
-        createdTaskId = randomUUID();
-        if (!insert.run(createdTaskId, name, Date.now(), projectId, owner).changes)
-          return { error: "task_cap" };
+        if (action === "task.rename") {
+          if (typeof taskId !== "string" || !validId.test(taskId)) return { error: "task_invalid" };
+          if (!rename.run(name, taskId, projectId, owner).changes) return { error: "task_missing" };
+        } else {
+          createdTaskId = randomUUID();
+          if (!insert.run(createdTaskId, name, Date.now(), projectId, owner).changes)
+            return { error: "task_cap" };
+        }
       } else if (action === "task.acknowledgeReminder") {
         const now = Date.now();
         if (typeof taskId !== "string" || !validId.test(taskId) || !Number.isSafeInteger(due))

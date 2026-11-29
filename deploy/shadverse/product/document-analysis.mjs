@@ -142,5 +142,7 @@ export function analyzeDocument(name, extracted, question) {
       .filter(Boolean);
     return { label, rowCount: Math.max(rows.length - 1, 0), columns };
   });
-  return { name, passages, tables, truncated: extracted.truncated, image: extracted.image ?? null };
+  const limitation = documentKind(name) === "pdf" && extracted.passages.length === 0 ? "pdf_no_text" : null;
+  return { name, passages, tables, truncated: extracted.truncated, image: extracted.image ?? null,
+    ...(limitation ? { limitation } : {}) };
 }

@@ -61,6 +61,7 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
   }
   function pipelineView(item) {
     const labels = {
+      decisions: t("پیشنهاد مصوبه‌ها", "Decision suggestions"),
       transcription: t("تبدیل صدا به متن", "Transcription"),
       diarization: t("تفکیک گویندگان فارسی", "Persian speaker segmentation"),
       vision: t("بررسی تصویر", "Image understanding"),
@@ -177,12 +178,23 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
         ${entry.kind === "transcript" ? ` · ${entry.elapsed / 1000}s · ${entry.speaker}${entry.uncertain ? "?" : ""}` : ""}
         ${entry.assigned ? " · " + safe(entry.assigned) : ""}${entry.due ? " · " + safe(entry.due) : ""}
         ${entry.sources.map((id) => " · #" + data.entries.find((row) => row.id === id)?.seq).join("")}</bdi>
-        ${item.state === "closed" && !item.withdrawn && ["summary", "decision"].includes(entry.kind)
+        ${item.consent && !item.withdrawn && entry.kind === "transcript" ? `<details><summary>${t("اصلاح رونوشت", "Correct transcript")}</summary>
+          <form id="meeting-correct-${entry.id}" class="stack">
+            <input type="hidden" name="revision" value="${entry.revision}">
+            <label>${t("متن", "Text")} <input name="text" dir="auto" maxlength="1000" required value="${safe(entry.text)}"></label>
+            <label>${t("گوینده", "Speaker")} <input type="number" name="speaker" min="1" max="${item.participants}" value="${entry.speaker}" required></label>
+            <label><input type="checkbox" name="uncertain" ${entry.uncertain ? "checked" : ""}> ${t("گوینده نامطمئن", "Speaker uncertain")}</label>
+            <button type="submit" class="outline">${t("ذخیرهٔ اصلاح", "Save correction")}</button>
+          </form></details>` : ""}
+        ${entry.stale ? `<p>${t("منبع اصلاح شده است. رونوشت و متن این مورد را دوباره بررسی کنید.", "A source changed. Review the transcript and this entry again.")}</p>
+          ${item.withdrawn ? "" : `<form id="meeting-source-review-${entry.id}"><input type="hidden" name="revision" value="${entry.revision}">
+            <button type="submit" class="outline">${t("تأیید بازبینی منبع", "Confirm source review")}</button></form>`}` : ""}
+        ${item.state === "closed" && !item.withdrawn && !entry.stale && ["summary", "decision"].includes(entry.kind)
           ? button("meeting-knowledge-" + (entry.linked ? "unlink-" : "link-") + entry.id, entry.linked
             ? t("حذف پیوند دانش پروژه", "Unlink project knowledge") : t("پیوند به دانش پروژه", "Link as project knowledge")) : ""}
-        ${item.state === "closed" && entry.task ? `<form id="meeting-reminder-${entry.id}"><label>${t("زمان یادآوری وظیفه", "Task reminder time")}
+        ${item.state === "closed" && !item.withdrawn && !entry.stale && entry.task ? `<form id="meeting-reminder-${entry.id}"><label>${t("زمان یادآوری وظیفه", "Task reminder time")}
           <input type="datetime-local" name="due" required></label><button type="submit" class="outline">${t("تأیید یادآوری", "Approve reminder")}</button></form>` : ""}
-        ${item.state === "closed" && entry.kind === "action" && !entry.promoted ? button("meeting-task-" + entry.id, t("تأیید ساخت وظیفه", "Approve task creation")) : ""}</div>`).join("")}
+        ${item.state === "closed" && !item.withdrawn && !entry.stale && entry.kind === "action" && !entry.promoted ? button("meeting-task-" + entry.id, t("تأیید ساخت وظیفه", "Approve task creation")) : ""}</div>`).join("")}
       ${item.state === "closed" ? ["json", ...data.formats].map((format) =>
         `<a class="outline" href="/api/meetings?id=${encodeURIComponent(item.id)}&export=${format}&lang=${document.documentElement.lang}">${t("دریافت", "Download")} ${format.toUpperCase()}</a>`).join("") : ""}
       ${button("meeting-delete", t("حذف جلسه", "Delete meeting"))}`}
@@ -238,6 +250,13 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
       operation: "review", id, stage: fields.stage, sources: submitted.getAll("sources"),
       ...(fields.contextQuery?.trim() ? { contextQuery: fields.contextQuery.trim() } : {}),
     });
+    if (form.id.startsWith("meeting-correct-")) return load({ body: {
+      operation: "correct_transcript", id, entry: form.id.slice("meeting-correct-".length),
+      revision: Number(fields.revision), text: fields.text, speaker: Number(fields.speaker), uncertain: fields.uncertain === "on",
+    } });
+    if (form.id.startsWith("meeting-source-review-")) return load({ body: {
+      operation: "review_sources", id, entry: form.id.slice("meeting-source-review-".length), revision: Number(fields.revision),
+    } });
     if (form.id.startsWith("meeting-reminder-")) return load({ body: {
       operation: "approve_reminder", id, entry: form.id.slice("meeting-reminder-".length),
       due: new Date(fields.due).valueOf(),

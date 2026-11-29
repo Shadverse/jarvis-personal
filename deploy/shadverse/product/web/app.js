@@ -102,6 +102,8 @@ let projects = [],
   workflowTask = null,
   editingNote = null,
   privateDocuments = null,
+  loadedDocumentScope,
+  workspaceSearch = null,
   documentFormats = { read: [], write: [] },
   documentAnalysis = null,
   documentQuestion = "",
@@ -169,6 +171,8 @@ function clearWorkspace() {
   workflowTask = null;
   editingNote = null;
   privateDocuments = null;
+  loadedDocumentScope = undefined;
+  workspaceSearch = null;
   documentFormats = { read: [], write: [] };
   documentAnalysis = null;
   documentQuestion = "";
@@ -414,7 +418,7 @@ function conversationCatalog() {
         <label>${t("عنوان گفتگوی تازه", "New conversation name")} <input name="title" dir="auto" maxlength="120" required></label>
         <label>${t("پروژه", "Project")} <select name="project">
           <option value="">${t("شخصی", "Personal")}</option>
-          ${[...projectIds].map(([name,id]) => `<option value="${safe(id)}">${safe(name)}</option>`).join("")}
+          ${[...projectIds].map(([name,id]) => `<option value="${safe(id)}" ${name === activeProject ? "selected" : ""}>${safe(name)}</option>`).join("")}
         </select></label>
         <button type="submit" ${sending || catalogBusy ? "disabled" : ""}>${t("ایجاد گفتگو", "Create conversation")}</button>
       </form>
@@ -585,7 +589,7 @@ const memoryPath = (projectId, exportNotes = false) => {
   return "memory" + (params.size ? "?" + params : "");
 };
 const visibleNotes = () => loadedMemoryScope === memoryScope() ? memoryNotes : [];
-const personalDocuments = () => Boolean(session && !review && page === "workspace" && tab === "files" && !activeProject);
+const workspaceDocuments = () => Boolean(session && !review && page === "workspace" && tab === "files");
 function downloadArtifact(content, type, filename) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
@@ -597,7 +601,7 @@ function downloadArtifact(content, type, filename) {
 function workspaceItems() {
   if (tab === "projects") return projects.map((name) => ({ name }));
   if (workspaceMemory()) return visibleNotes().map((note) => ({ ...note, name: note.text }));
-  if (personalDocuments()) return privateDocuments ?? [];
+  if (workspaceDocuments()) return loadedDocumentScope === memoryScope() ? privateDocuments ?? [] : [];
   const items =
     {
       history: savedDrafts,
@@ -621,7 +625,7 @@ function listItems() {
           ? button("memory-edit-" + item.id, t("ویرایش", "Edit"), "outline") +
             button("memory-delete-" + item.id, t("حذف", "Delete"), "outline") +
             (session?.chatAvailable ? button("memory-share-" + item.id, t("انتخاب برای پیام بعدی", "Select for next message"), "outline") : "")
-          : personalDocuments()
+          : workspaceDocuments()
             ? button("document-view-" + item.id, t("پیش‌نمایش", "Preview"), "outline") +
               `<a class="outline" href="/api/documents?id=${encodeURIComponent(item.id)}">${t("دریافت", "Download")}</a>` +
               button("document-delete-" + item.id, t("حذف", "Delete"), "outline")
@@ -642,10 +646,11 @@ function remindersSection() {
 }
 function projectTasks() {
   if (!privateProjects() || !taskView) return "";
-  const { name, tasks, busy, error, input, reminderId, reminderInput } = taskView;
+  const { name, tasks, busy, error, input, editId, reminderId, reminderInput } = taskView;
   const rows = tasks.map((task) => {
     const completed = task.completed !== null;
     return `<div class="work-row"><bdi>${safe(task.title)}</bdi>
+      ${button("task-edit-" + task.id, t("ویرایش عنوان", "Edit title"), "outline", busy)}
       <span>${completed ? t("انجام شد", "Completed") : t("باز", "Open")}</span>
       ${task.due === null ? "" : `<bdi>${safe(reminderDate(task.due))}</bdi>`}
       ${!completed ? button("workflow-followup-" + task.id, t("زمان‌بندی پیگیری", "Schedule follow-up"), "outline", busy) : ""}
@@ -659,9 +664,11 @@ function projectTasks() {
   }).join("");
   return `<section class="surface stack" aria-busy="${busy}">
     <h3>${t("وظایف پروژه", "Project tasks")} · <bdi>${safe(name)}</bdi></h3>
+    ${session.chatAvailable && (session.customer || session.role === "creator") ? button("task-project-chat", t("گفت‌وگوی پروژه", "Project conversation"), "outline", sending) : ""}
     <div class="controls">${button("tasks-close", t("بستن وظایف", "Close tasks"), "outline")}
     <label class="field"><input id="task-title" dir="auto" maxlength="200" value="${safe(input)}" aria-label="${t("عنوان وظیفه", "Task title")}" placeholder="${t("عنوان وظیفه", "Task title")}"></label>
-    ${button("task-add", t("افزودن وظیفه", "Add task"), "outline", busy)}</div>
+    ${button("task-add", editId ? t("ذخیرهٔ عنوان", "Save title") : t("افزودن وظیفه", "Add task"), "outline", busy)}
+    ${editId ? button("task-edit-cancel", t("انصراف", "Cancel"), "outline", busy) : ""}</div>
     ${error ? `<p role="status">${safe(error)}</p>` : ""}
     ${rows || (!busy && !error ? `<p class="empty">${t("هنوز وظیفه‌ای ثبت نشده است.", "No tasks yet.")}</p>` : "")}</section>`;
 }
@@ -707,18 +714,20 @@ function workflowPanel() {
   </section>`;
 }
 function documentFindings(results) {
-  return results.map(({ name, passages, tables, truncated, image }) => `<section class="stack">
+  return results.map(({ name, passages, tables, truncated, image, limitation, sourceId }) => `<section class="stack">
     <h3><bdi>${safe(name)}</bdi></h3>
+    ${sourceId ? `<a href="/api/documents?id=${encodeURIComponent(sourceId)}">${t("دریافت سند منبع", "Download source document")}</a>` : ""}
     ${image ? `<p>${t("اندازهٔ تصویر", "Image dimensions")} · ${image.width} × ${image.height}</p>` : ""}
     ${passages.map(({ label, text }) => `<p><bdi>${safe(label)} · ${safe(text)}</bdi></p>`).join("")}
     ${tables.map(({ label, rowCount, columns }) => `<div><bdi>${safe(label)} · ${rowCount} ${t("ردیف", "rows")}</bdi>
       <ul>${columns.map((column) => `<li><bdi>${safe(column.label)} · ${t("تعداد", "Count")} ${column.count} · ${t("مجموع", "Total")} ${column.total ?? "—"} · ${column.min}–${column.max}</bdi></li>`).join("")}</ul></div>`).join("")}
-    ${!passages.length && !image && !tables.length ? `<p>${t("متن قابل استنادی پیدا نشد.", "No supporting text was found.")}</p>` : ""}
+    ${limitation === "pdf_no_text" ? `<p>${t("این PDF متن قابل استخراج ندارد. متن‌خوانی تصویری (OCR) در دسترس نیست.", "This PDF has no extractable text. OCR is unavailable.")}</p>` : ""}
+    ${!limitation && !passages.length && !image && !tables.length ? `<p>${t("متن قابل استنادی پیدا نشد.", "No supporting text was found.")}</p>` : ""}
     ${truncated ? `<p>${t("بخشی از محتوا به دلیل محدودیت پردازش حذف شد.", "Processing limits omitted part of the content.")}</p>` : ""}
   </section>`).join("");
 }
 function documentPanel() {
-  if (!documentPreview) return "";
+  if (!documentPreview || loadedDocumentScope !== memoryScope()) return "";
   const id = encodeURIComponent(documentPreview.id);
   return `
     ${typeof documentPreview.text === "string"
@@ -727,6 +736,13 @@ function documentPanel() {
       : documentFindings([documentPreview])}
     ${documentPreview.image && session?.role === "creator"
       ? button("document-vision", t("پیش‌نمایش در بینایی جارویس", "Preview in JARVIS Vision")) : ""}
+    <div class="controls">
+      <label>${t("انتقال فایل به", "Move file to")} <select id="document-destination">
+        ${memoryScope() ? `<option value="">${t("فایل‌های شخصی", "Personal files")}</option>` : ""}
+        ${[...projectIds].filter(([,id]) => id !== memoryScope()).map(([name,id]) =>
+          `<option value="${safe(id)}">${safe(name)}</option>`).join("")}</select></label>
+      ${button("document-move", t("انتقال", "Move"), "outline", !projectIds.size)}
+    </div>
     <div class="controls">
       <label class="field"><input id="document-question" maxlength="500" dir="auto" value="${safe(documentQuestion)}" aria-label="${t("پرسش دربارهٔ سند", "Document question")}" placeholder="${t("پرسش اختیاری دربارهٔ سند", "Optional document question")}"></label>
       <label>${t("مقایسه با", "Compare with")} <select id="document-compare">
@@ -738,15 +754,33 @@ function documentPanel() {
     ${documentFormats.write.length ? `<div class="controls">${documentFormats.write.map((format) =>
       `<a class="outline" href="/api/documents?id=${id}&amp;report=${format}&amp;lang=${lang}">${t("دریافت گزارش", "Download report")} ${format.toUpperCase()}</a>`).join("")}</div>` : ""}`;
 }
+function workspaceSearchPanel() {
+  if (!session || review) return "";
+  const names = {
+    project: label("projects"), task: t("وظیفه", "Task"), note: label("memory"), file: label("files"),
+    conversation: t("گفت‌وگو", "Conversation"), meeting: label("meetings"), research: label("research"),
+  };
+  return `<form id="workspace-search" class="controls" aria-busy="${Boolean(workspaceSearch?.busy)}">
+    <label class="field"><input name="query" type="search" dir="auto" maxlength="120" required
+      aria-label="${t("جست‌وجوی فضای کار", "Search workspace")}" placeholder="${t("جست‌وجوی فضای کار", "Search workspace")}" value="${safe(workspaceSearch?.query ?? "")}"></label>
+    <button class="outline" type="submit">${t("جست‌وجو", "Search")}</button>
+    ${workspaceSearch?.results ? button("workspace-search-clear", t("بستن نتایج", "Clear results"), "outline") : ""}
+  </form>
+  ${workspaceSearch?.results ? `<section aria-label="${t("نتایج فضای کار", "Workspace results")}">
+    <p role="status">${workspaceSearch.results.length} ${t("نتیجه", "results")}</p>
+    ${workspaceSearch.results.map((row, i) => `<div class="work-row"><bdi>${safe(names[row.kind])} · ${safe(row.title)}${row.project ? " · " + safe(row.project) : ""}</bdi>
+      ${button("workspace-result-" + i, t("باز کردن", "Open"), "outline")}</div>`).join("")}</section>` : ""}
+  ${workspaceSearch?.error ? `<p role="status">${safe(workspaceSearch.error)}</p>` : ""}`;
+}
 function space() {
   const add = tab === "projects" || tab === "memory";
   const editing = workspaceMemory() && visibleNotes().find((note) => note.id === editingNote);
   return (
     title("workspace") +
-    `<section class="surface stack"><div class="seg">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, label(k), tab === k ? "on" : "")).join("")}</div>
+    `<section class="surface stack">${workspaceSearchPanel()}<div class="seg">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, label(k), tab === k ? "on" : "")).join("")}</div>
  <h2>${label(tab)}</h2><p class="sub">${privateProjects() ? t("پروژه‌های خصوصی در حساب شما ذخیره می‌شوند.", "Private projects stay in your account.") : workspaceMemory()
    ? t("تنها یادداشت‌هایی که خودتان ذخیره می‌کنید در حساب شما می‌مانند.", "Only notes you save explicitly stay in your account.")
-   : personalDocuments()
+   : workspaceDocuments()
      ? t("فایل خصوصی تا ۱ مگابایت. پردازش سند محلی است.", "Private file, up to 1 MiB. Document processing is local.")
      : t("محتوای محلی این نشست با خروج پاک می‌شود.", "Local session content clears on sign-out.")}</p>
  <div class="controls"><label class="field">${icon("search")}<input type="search" id="search" aria-label="${t("جست‌وجو", "Search")}" value="${safe(query)}" placeholder="${t("جست‌وجو", "Search")}"></label>
@@ -759,7 +793,7 @@ function space() {
    <input type="file" id="memory-import-file" accept=".json,application/json" hidden>
    ${button("memory-import", t("وارد کردن حافظهٔ خصوصی", "Import private memory"), "outline")}
    ${visibleNotes().length ? button("memory-csv", t("دریافت جدول CSV", "Download CSV"), "outline") : ""}` : ""}</div>` : ""}
- ${personalDocuments() ? `${privateDocuments === null ? "" : `<input type="file" id="private-document" accept=".txt,.md,.csv,${documentFormats.read.map((kind) => kind === "jpeg" ? ".jpg,.jpeg" : "." + kind).join(",").replace(/^$/u, ".txt")}" hidden>
+ ${workspaceDocuments() ? `${loadedDocumentScope !== memoryScope() || privateDocuments === null ? "" : `<input type="file" id="private-document" accept=".txt,.md,.csv,${documentFormats.read.map((kind) => kind === "jpeg" ? ".jpg,.jpeg" : "." + kind).join(",").replace(/^$/u, ".txt")}" hidden>
    ${button("document-upload", icon("attach") + t("ذخیرهٔ فایل خصوصی", "Save private file"))}`}
    ${documentPanel()}`
    : ["files", "gallery"].includes(tab) ? `<input type="file" id="workspace-file" multiple hidden ${tab === "gallery" ? 'accept="image/png,image/jpeg,image/webp"' : ""}>${button("pick-file", icon("attach") + t("انتخاب فایل محلی", "Choose local file"))}` : ""}
@@ -1194,6 +1228,7 @@ function errorText(code) {
     reminder_missing: t("یادآور دیگر در فهرست سررسید نیست.", "This reminder is no longer due."),
     reminder_invalid: t("زمانی در آینده و حداکثر تا یک سال دیگر انتخاب کنید.", "Choose a future time within the next year."),
     task_closed: t("یادآور فقط برای وظیفهٔ باز تنظیم می‌شود.", "Reminders can be scheduled for open tasks."),
+    workspace_query: t("عبارت جست‌وجو نامعتبر است.", "The search phrase is invalid."),
     task_missing: t("این وظیفه در پروژه پیدا نشد.", "This task was not found in the project."),
     task_invalid: t("عنوان معتبر وظیفه را وارد کنید.", "Enter a valid task title."),
     task_cap: t("حداکثر ۱۰۰ وظیفه در هر پروژه مجاز است.", "Each project can hold up to 100 tasks."),
@@ -1457,6 +1492,27 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
 app.addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
+  if (form.id === "workspace-search" && session && !review && page === "workspace") {
+    const query = new FormData(form).get("query").trim();
+    if (!query || workspaceSearch?.busy) return;
+    const state = workspaceSearch = { query, busy: true };
+    const requester = session;
+    render();
+    try {
+      const result = await api("workspace/search", { query, projectId: memoryScope() });
+      if (session === requester && workspaceSearch === state) state.results = result.results;
+    } catch (error) {
+      if (session !== requester || workspaceSearch !== state) return;
+      if (error.message === "auth") returnToGate();
+      else state.error = errorText(error.message);
+    } finally {
+      if (session === requester && workspaceSearch === state) {
+        state.busy = false;
+        if (page === "workspace") render();
+      }
+    }
+    return;
+  }
   if (["thread-search", "thread-create", "thread-rename"].includes(form.id)) {
     if (sending && form.id !== "thread-search") return;
     const values = new FormData(form);
@@ -1665,7 +1721,10 @@ async function updateTasks(action, fields) {
       view.reminderId = null;
       view.reminderInput = "";
     }
-    if (action === "task.create" && view.input.trim() === fields.title) view.input = "";
+    if (["task.create", "task.rename"].includes(action) && view.input.trim() === fields.title) {
+      view.input = "";
+      view.editId = null;
+    }
   } catch (error) {
     if (session !== requester || taskView !== view) return;
     if (error.message === "auth") {
@@ -1744,26 +1803,32 @@ async function changeWorkspaceMemory(body, control) {
 }
 async function updateDocuments(body) {
   const requester = session;
+  const scope = memoryScope();
+  const current = () => session === requester && workspaceDocuments() && memoryScope() === scope;
   try {
-    const result = body?.operation === "view" ? await api("documents?preview=1&id=" + encodeURIComponent(body.id)) : await api("documents", body);
-    if (session !== requester) return;
     if (body?.operation === "view") {
-      if (!personalDocuments()) return;
+      const result = await api("documents?preview=1&id=" + encodeURIComponent(body.id));
+      if (!current()) return;
       documentPreview = { ...result, id: body.id };
       documentAnalysis = null;
       documentQuestion = "";
       documentSecond = "";
-    } else if (body || privateDocuments === null) {
+    } else {
+      if (body) await api("documents", body.operation === "add" ? { ...body, projectId: scope } : body);
+      if (!current()) return;
+      const result = await api(scope ? "documents?project=" + encodeURIComponent(scope) : "documents?scope=personal");
+      if (!current()) return;
+      if (loadedDocumentScope !== scope || ["delete", "move"].includes(body?.operation)) documentPreview = null;
+      loadedDocumentScope = scope;
       privateDocuments = result.files;
       if (result.formats) documentFormats = result.formats;
-      if (body?.operation === "delete") documentPreview = null;
     }
   } catch (error) {
-    if (session !== requester || !personalDocuments()) return;
+    if (!current()) return;
     if (error.message === "auth") returnToGate();
     else feedback = errorText(error.message);
   }
-  if (session === requester && personalDocuments()) render();
+  if (current()) render();
 }
 app.addEventListener("click", async (event) => {
   const control = event.target.closest("[data-action]");
@@ -2133,7 +2198,7 @@ app.addEventListener("click", async (event) => {
     render();
     return;
   }
-  if (personalDocuments() && documentPreview && ["document-analyze", "document-vision"].includes(action)) {
+  if (workspaceDocuments() && documentPreview && ["document-analyze", "document-vision"].includes(action)) {
     const requester = session;
     const preview = documentPreview;
     control.disabled = true;
@@ -2144,7 +2209,7 @@ app.addEventListener("click", async (event) => {
         const { result } = await api("documents", {
           operation: "analyze", ids: other ? [preview.id, other] : [preview.id], question,
         });
-        if (session === requester && personalDocuments() && documentPreview === preview) {
+        if (session === requester && workspaceDocuments() && documentPreview === preview) {
           documentAnalysis = result;
           render();
         }
@@ -2152,7 +2217,7 @@ app.addEventListener("click", async (event) => {
         const response = await fetch("/api/documents?id=" + encodeURIComponent(preview.id));
         if (!response.ok) throw Error(response.status === 401 ? "auth" : "file_missing");
         const bytes = await response.blob();
-        if (session === requester && personalDocuments() && documentPreview === preview) {
+        if (session === requester && workspaceDocuments() && documentPreview === preview) {
           const extension = preview.name.split(".").at(-1).toLowerCase();
           page = "vision";
           render();
@@ -2164,7 +2229,7 @@ app.addEventListener("click", async (event) => {
         if (error.message === "auth") returnToGate();
         else {
           feedback = errorText(error.message);
-          if (personalDocuments()) render();
+          if (workspaceDocuments()) render();
         }
       }
     } finally {
@@ -2172,7 +2237,51 @@ app.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (personalDocuments() && action.startsWith("document-")) {
+  if (page === "workspace" && session && !review && action === "workspace-search-clear") {
+    workspaceSearch = null;
+    render();
+    return;
+  }
+  if (page === "workspace" && session && !review && action.startsWith("workspace-result-")) {
+    const row = workspaceSearch?.results?.[Number(action.slice("workspace-result-".length))];
+    if (!row || (row.kind === "conversation" && sending)) return;
+    activeProject = row.project ?? "";
+    query = "";
+    if (row.kind === "meeting") {
+      page = "meetings";
+      render();
+      await meetingUI.load({ id: row.id });
+    } else if (row.kind === "research") {
+      page = "research";
+      render();
+      await research.loadProjects();
+    } else if (row.kind === "conversation") {
+      page = "main";
+      selectConversation({ id: row.id, title: row.title, projectId: row.projectId });
+      render();
+    } else if (row.kind === "file") {
+      tab = "files";
+      render();
+      if (loadedDocumentScope !== memoryScope()) await updateDocuments();
+      if (workspaceDocuments() && memoryScope() === row.projectId) await updateDocuments({ operation: "view", id: row.id });
+    } else if (row.kind === "note") {
+      tab = "memory";
+      render();
+      await loadWorkspaceMemory();
+    } else {
+      tab = "projects";
+      taskView = { id: row.projectId, name: row.project, tasks: [], busy: false, error: "", input: "", reminderId: null, reminderInput: "" };
+      await updateTasks();
+    }
+    return;
+  }
+  if (workspaceDocuments() && action.startsWith("document-")) {
+    if (action === "document-move" && documentPreview) {
+      control.disabled = true;
+      await updateDocuments({ operation: "move", id: documentPreview.id,
+        projectId: app.querySelector("#document-destination").value || null });
+      return;
+    }
     if (action === "document-upload") {
       app.querySelector("#private-document").click();
       return;
@@ -2367,9 +2476,18 @@ app.addEventListener("click", async (event) => {
       }
       return;
     }
+    if (action.startsWith("task-edit-")) {
+      const task = taskView.tasks.find(({ id }) => id === action.slice("task-edit-".length));
+      taskView.editId = task?.id ?? null;
+      taskView.input = task?.title ?? "";
+      render();
+      app.querySelector("#task-title")?.focus();
+      return;
+    }
     if (action === "task-add") {
       const title = taskView.input.trim();
-      if (title) await updateTasks("task.create", { title });
+      if (title) await updateTasks(taskView.editId ? "task.rename" : "task.create",
+        taskView.editId ? { taskId: taskView.editId, title } : { title });
       return;
     }
     if (action.startsWith("task-toggle-")) {
@@ -2410,6 +2528,14 @@ app.addEventListener("click", async (event) => {
     render();
     return;
   }
+  if (privateProjects() && taskView && action === "task-project-chat" && !sending) {
+    activeProject = taskView.name;
+    page = "main";
+    render();
+    if (!conversationThreads) await updateConversationCatalog("search", { query: "" });
+    app.querySelector("#thread-create input")?.focus();
+    return;
+  }
   if (action === "pick-file") {
     app.querySelector("#workspace-file").click();
     return;
@@ -2426,6 +2552,7 @@ app.addEventListener("click", async (event) => {
     }
     query = "";
     render();
+    if (workspaceDocuments() && loadedDocumentScope !== memoryScope()) void updateDocuments();
     return;
   }
   if (action === "attach") {
@@ -2596,7 +2723,7 @@ app.addEventListener("click", async (event) => {
     void meetingUI.load();
   if (privateProjects() && (!projectsLoaded || ["workspace", "tab-projects"].includes(action))) void updateProjects();
   if (workspaceMemory() && loadedMemoryScope !== memoryScope()) void loadWorkspaceMemory();
-  if (personalDocuments() && privateDocuments === null) void updateDocuments();
+  if (workspaceDocuments() && loadedDocumentScope !== memoryScope()) void updateDocuments();
 });
 app.addEventListener("input", (event) => {
   if (event.target.id === "guide-search") return guideUI.change(event.target.id, event.target.value);
@@ -2692,7 +2819,7 @@ app.addEventListener("change", async (event) => {
   if (event.target.id === "vision-facing") return vision.facing(event.target.value);
   if (event.target.id === "vision-device") return vision.device(event.target.value);
   if (event.target.id === "vision-thread") return vision.link(event.target.checked);
-  if (event.target.id === "private-document" && personalDocuments()) {
+  if (event.target.id === "private-document" && workspaceDocuments()) {
     const file = event.target.files[0];
     if (!file) return;
     if (file.size < 1 || file.size > 1024 * 1024) {
@@ -2701,14 +2828,15 @@ app.addEventListener("change", async (event) => {
       return;
     }
     const requester = session;
+    const scope = memoryScope();
     const reader = new FileReader();
     reader.onload = () => {
-      if (session === requester && personalDocuments()) {
+      if (session === requester && workspaceDocuments() && memoryScope() === scope) {
         void updateDocuments({ operation: "add", name: file.name, content: reader.result.split(",")[1] });
       }
     };
     reader.onerror = () => {
-      if (session === requester && personalDocuments()) {
+      if (session === requester && workspaceDocuments() && memoryScope() === scope) {
         feedback = errorText("file_invalid");
         render();
       }
@@ -2718,11 +2846,12 @@ app.addEventListener("change", async (event) => {
   }
   if (event.target.id === "project-filter") {
     activeProject = event.target.value;
+    workspaceSearch = null;
     editingNote = null;
     documentPreview = null;
     render();
     if (workspaceMemory() && loadedMemoryScope !== memoryScope()) void loadWorkspaceMemory();
-    if (personalDocuments() && privateDocuments === null) void updateDocuments();
+    if (workspaceDocuments() && loadedDocumentScope !== memoryScope()) void updateDocuments();
     return;
   }
   if (event.target.id === "workspace-file") {

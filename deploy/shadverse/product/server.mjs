@@ -55,6 +55,7 @@ import { artifactTypes } from "./studio-adapters.mjs";
 import { openStudio } from "./studio.mjs";
 import { visionBodyLimit } from "./vision-image.mjs";
 import { openVision } from "./vision.mjs";
+import { openWorkspaceSearch } from "./workspace-search.mjs";
 import { openWorkflows } from "./workflows.mjs";
 process.umask(0o077);
 const customer = customerRuntime();
@@ -64,9 +65,9 @@ const entitlements = customer ? openEntitlements(db) : null;
 const limits = entitlements ? () => entitlements.read().limits : undefined;
 const conversations = openConversations(db);
 const documentProcessor = customer ? null : await loadDocumentProcessor();
+const actions = openActions(db, limits && (() => limits().projects));
 const documents = openDocuments(db, documentProcessor, limits);
 const studio = customer ? null : openStudio(db, documents, documentProcessor, () => guardian.signal("studio"));
-const actions = openActions(db, limits && (() => limits().projects));
 const meetings = openMeetings(db, actions, documentProcessor);
 const meetingAudio = openMeetingAudio(db, meetings);
 const audioValidation = openMeetingAudioValidation({
@@ -153,6 +154,7 @@ const research = customer ? null : await openResearch(gateway, port).catch(() =>
   return null;
 });
 const researchHistory = customer ? null : openResearchHistory(db);
+const searchWorkspace = openWorkspaceSearch(db, { customer: Boolean(customer) });
 const customerGateway = customer ? await loadCustomerGateway(customer).catch(() => {
   console.error("Customer intelligence Gateway profile invalid; inference remains closed.");
   return null;
@@ -164,7 +166,7 @@ const conversationGateway = customer ? customerGateway : gateway;
 const models = modelPolicy && createModelRegistry(db, modelPolicy);
 const customerRoutes = new Set([
   "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
-  "/api/actions", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
+  "/api/actions", "/api/workspace/search", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
   "/api/devices", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
 ]);
 if (customerGateway && models) {
@@ -265,7 +267,7 @@ const types = {
 const cookie = (value, age) =>
   `__Host-jarvis=${value}; Path=/; HttpOnly; Secure; SameSite=Strict${age === undefined ? "" : `; Max-Age=${age}`}`;
 function documentErrorStatus(error) {
-  if (error === "file_missing") return 404;
+  if (error === "file_missing" || error === "project_missing") return 404;
   if (error === "file_cap") return 409;
   if (error === "file_busy") return 429;
   if (error === "file_processor") return 503;
@@ -503,13 +505,16 @@ const server = createServer(async (req, res) => {
       }
       if (path === "/api/documents") {
         const id = url.searchParams.get("id");
-        if (id === null)
+        if (id === null) {
+          const project = url.searchParams.get("project");
+          if (!memory.ownsScope(session.userId, project)) return json(404, { error: "project_missing" });
           return json(200, {
-            files: documents.list(session.userId),
+            files: documents.list(session.userId, project ?? (url.searchParams.get("scope") === "personal" ? null : undefined)),
             ...(documentProcessor
               ? { formats: { read: documentProcessor.read, write: documentProcessor.write } }
               : {}),
           });
+        }
         const document = documents.get(session.userId, id);
         if (!document) return json(404, { error: "file_missing" });
         const bytes = Buffer.from(document.payload);
@@ -596,6 +601,7 @@ const server = createServer(async (req, res) => {
     const manageMemory = path === "/api/memory";
     const previewMemory = path === "/api/memory/context";
     const manageDocuments = path === "/api/documents";
+    const workspaceSearch = path === "/api/workspace/search";
     const manageStudio = path === "/api/studio";
     const manageMeetings = path === "/api/meetings";
     const captureMeeting = path === "/api/meeting-audio";
@@ -619,6 +625,7 @@ const server = createServer(async (req, res) => {
       manageMemory ||
       previewMemory ||
       manageDocuments ||
+      workspaceSearch ||
       manageStudio ||
       manageMeetings ||
       captureMeeting ||
@@ -949,6 +956,19 @@ const server = createServer(async (req, res) => {
       const { status, ...result } = studio.change(session.userId, body);
       return json(status, result);
     }
+    if (workspaceSearch) {
+      const project = body?.projectId ?? null;
+      if (!body || Object.keys(body).some((key) => !["query", "projectId"].includes(key)))
+        return json(400, { error: "workspace_query" });
+      if (!memory.ownsScope(session.userId, project)) return json(404, { error: "project_missing" });
+      if (rateLimit(db, "workspace-search/" + session.userId, 60)) return json(429, { error: "limit" });
+      const results = searchWorkspace(session.userId, body.query, project, {
+        conversations: Boolean(customer || session.role === "creator"),
+        meetings: entitlements ? entitlements.read().limits.meetings : session.role === "creator",
+        research: canChat(session),
+      });
+      return results ? json(200, { results }) : json(400, { error: "workspace_query" });
+    }
     if (manageDocuments) {
       if (body?.operation === "analyze") {
         if (
@@ -968,7 +988,7 @@ const server = createServer(async (req, res) => {
           const extracted = await readDocument(document, documentProcessor);
           if (extracted.error)
             return json(documentErrorStatus(extracted.error), { error: extracted.error });
-          result.push(analyzeDocument(document.name, extracted, body.question.trim()));
+          result.push({ ...analyzeDocument(document.name, extracted, body.question.trim()), sourceId: body.ids[result.length] });
         }
         return json(200, { result });
       }

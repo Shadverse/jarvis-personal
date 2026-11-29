@@ -17,25 +17,43 @@ export function openDocuments(db, processor, limits = () => ({ files: 50, storag
     );
     CREATE INDEX IF NOT EXISTS private_documents_owner ON private_documents(owner, created DESC, id);
   `);
+  if (!db.prepare("PRAGMA table_info(private_documents)").all().some(({ name }) => name === "project_id"))
+    db.exec("ALTER TABLE private_documents ADD COLUMN project_id TEXT REFERENCES workspace_projects(id) ON DELETE SET NULL");
+  db.exec("CREATE INDEX IF NOT EXISTS private_documents_project ON private_documents(owner,project_id,created)");
+  const project = db.prepare("SELECT 1 FROM workspace_projects WHERE owner=? AND id=?");
   const list = db.prepare(
-    "SELECT id, name, bytes, created FROM private_documents WHERE owner=? ORDER BY created DESC, id",
+    `SELECT id,name,bytes,created,project_id AS projectId FROM private_documents d
+      WHERE owner=? AND (?=1 OR project_id IS ?) AND (project_id IS NULL OR EXISTS (
+        SELECT 1 FROM workspace_projects p WHERE p.id=d.project_id AND p.owner=d.owner))
+      ORDER BY created DESC,id`,
   );
-  const get = db.prepare("SELECT name, payload FROM private_documents WHERE owner=? AND id=?");
+  const get = db.prepare(`SELECT name,payload,project_id AS projectId FROM private_documents d
+    WHERE owner=? AND id=? AND (project_id IS NULL OR EXISTS (
+      SELECT 1 FROM workspace_projects p WHERE p.id=d.project_id AND p.owner=d.owner))`);
+  const move = db.prepare("UPDATE private_documents SET project_id=? WHERE owner=? AND id=?");
   const remove = db.prepare("DELETE FROM private_documents WHERE owner=? AND id=?");
   const insert = db.prepare(`
-    INSERT INTO private_documents (id, owner, name, bytes, payload, created)
-    SELECT ?, ?, ?, ?, ?, ? WHERE
+    INSERT INTO private_documents (id, owner, name, bytes, payload, created, project_id)
+    SELECT ?, ?, ?, ?, ?, ?, ? WHERE
       (SELECT COUNT(*) < ? AND COALESCE(SUM(bytes), 0) + ? <= ?
        FROM private_documents WHERE owner=?)
   `);
   return {
-    list(owner) {
-      return list.all(owner);
+    list(owner, projectId) {
+      return list.all(owner, Number(projectId === undefined), projectId ?? null);
     },
     get(owner, id) {
       return typeof id === "string" && idPattern.test(id) ? get.get(owner, id) : null;
     },
     async change(owner, body) {
+      const projectId = body?.projectId ?? null;
+      if (["add", "move"].includes(body?.operation) && projectId !== null &&
+          (typeof projectId !== "string" || !project.get(owner, projectId))) return "project_missing";
+      if (body?.operation === "move") {
+        if (!Object.hasOwn(body, "projectId") || typeof body.id !== "string" || !idPattern.test(body.id))
+          return "file_invalid";
+        return move.run(projectId, owner, body.id).changes ? null : "file_missing";
+      }
       if (body?.operation === "delete") {
         if (typeof body.id !== "string" || !idPattern.test(body.id)) return "file_missing";
         return remove.run(owner, body.id).changes ? null : "file_missing";
@@ -69,6 +87,7 @@ export function openDocuments(db, processor, limits = () => ({ files: 50, storag
         });
         if (validated.error) return validated.error;
       }
+      if (projectId !== null && !project.get(owner, projectId)) return "project_missing";
       const { files, storageBytes } = limits();
       return insert.run(
         randomUUID(),
@@ -77,6 +96,7 @@ export function openDocuments(db, processor, limits = () => ({ files: 50, storag
         bytes.length,
         bytes,
         Date.now(),
+        projectId,
         files,
         bytes.length,
         storageBytes,

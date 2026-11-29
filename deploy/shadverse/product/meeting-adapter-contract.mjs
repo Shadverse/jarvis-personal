@@ -3,6 +3,7 @@ const stages = {
   diarization: ["audio", "private"],
   vision: ["image", "private"],
   summary: ["transcript", "private"],
+  decisions: ["transcript", "private"],
   action_items: ["transcript", "private"],
   public_participation: ["transcript", "meeting"],
   creator_advice: ["transcript", "creator"],
@@ -31,7 +32,7 @@ export function processingContract(stage, reviewed, validatedAudio) {
   return {
     version: 1, stage, locale: "fa-IR", audience: policy.audience, input: policy.input,
     sources: reviewed.selected.map(({ id, revision }) => ({ id, revision })),
-    ...(durationMs === undefined ? {} : { durationMs, originalSha256: validatedAudio.provenance.sha256 }),
+    ...(durationMs === undefined ? {} : { durationMs, maxSpeakers: reviewed.participants ?? 30, originalSha256: validatedAudio.provenance.sha256 }),
     provider: { state: "blocked_provider", zeroCostRequired: true },
   };
 }
@@ -55,6 +56,7 @@ export function validateMeetingOutput(contract, output) {
           typeof item.uncertain !== "boolean" ||
           (item.speaker === null ? !item.uncertain : typeof item.speaker !== "string" || !/^S(?:[1-9]|[12][0-9]|30)$/u.test(item.speaker)) ||
           Object.keys(item).length !== (transcript ? 6 : 5)) return false;
+      if (item.speaker && Number(item.speaker.slice(1)) > (contract.maxSpeakers ?? 30)) return false;
       until = item.endMs;
       return true;
     });

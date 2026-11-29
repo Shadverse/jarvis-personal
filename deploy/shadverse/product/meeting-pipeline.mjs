@@ -29,7 +29,8 @@ export function openMeetingPipeline({ meetings, meetingAudio, documents, context
         selected.push({ id, kind: "audio", chunks: take.chunks.length, revision: digest(JSON.stringify(take.chunks)) });
       } else if (stage.input === "image") {
         const image = documents.get(session.userId, id);
-        if (!image || !imageTypes.includes(documentKind(image.name)) || image.payload.length > 512 * 1024)
+        if (!image || (image.projectId !== null && image.projectId !== entry.meeting.project) ||
+            !imageTypes.includes(documentKind(image.name)) || image.payload.length > 512 * 1024)
           return null;
         selected.push({ id, kind: "image", title: image.name, revision: digest(image.payload) });
       } else {
@@ -38,23 +39,25 @@ export function openMeetingPipeline({ meetings, meetingAudio, documents, context
         selected.push({
           id, kind: "transcript", sequence: source.seq, elapsed: source.elapsed, text: source.text,
           speaker: source.speaker, uncertain: Boolean(source.uncertain),
-          revision: digest(source.text),
+          revision: digest(JSON.stringify([source.revision, source.text])),
         });
       }
     }
     const approvedContext = request.contextQuery ? context(session, entry.meeting.project, request.contextQuery) : [];
     if (!approvedContext) return null;
     const { id, mode, state, consent } = entry.meeting;
-    return { selected, approvedContext, audience: stage.audience, meetingRevision: digest(JSON.stringify([id, mode, state, consent])) };
+    return { selected, approvedContext, audience: stage.audience, participants: entry.meeting.participants, meetingRevision: digest(JSON.stringify([id, mode, state, consent])) };
   }
 
   return {
     catalog(owner, id) {
-      if (!meetings.authorization(owner, id)) return missing;
+      const meeting = meetings.authorization(owner, id);
+      if (!meeting) return missing;
       return {
         status: 200,
         stages: Object.entries(stages).map(([id, stage]) => ({ id, ...stage, state: "blocked_provider" })),
-        images: documents.list(owner).filter((row) => imageTypes.includes(documentKind(row.name)) && row.bytes <= 512 * 1024),
+        images: documents.list(owner).filter((row) => (row.projectId === null || row.projectId === meeting.project) &&
+          imageTypes.includes(documentKind(row.name)) && row.bytes <= 512 * 1024),
       };
     },
     async change(session, body, validateAudio) {

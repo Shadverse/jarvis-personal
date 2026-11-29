@@ -46,3 +46,10 @@ The WebM subset accepts one Opus track at 48 kHz and one or two channels, withou
 A request for transcription or diarization consumes one reviewed, stopped take and runs isolated validation again. Invalid or unavailable validation blocks preparation. A complete result binds the original SHA-256 and verified duration to the contract. Recoverable prefixes are review-only. Cancel, navigation, consent withdrawal, loss of session, and the Guardian pause stop local validation. No inference or upload occurs.
 
 Version 1 contracts bind exact reviewed source revisions, Persian locale and the expected audience. Audio responses must use ordered time ranges within the verified duration and anonymous speaker labels with an explicit uncertainty flag. Text, visual, moderation and participation outputs require links to reviewed sources and must match the authorized audience. Response fixtures test the contract and are never shown as generated meeting content. No provider is registered.
+
+
+## Transcript correction and project knowledge
+
+Correct an entry in its transcript row. Its timestamp and citation identifier stay stable. The revision check rejects competing edits based on an older transcript. Linked summaries, decisions and actions require renewed source review. To include a reviewed summary or decision in project context, link it again and review the resulting context before submitting it to JARVIS. A task already published to a project can be edited in Workspace.
+
+The contract supports summary, decision and action suggestions as separate review stages. Owned image sources are limited to personal files and the meeting's own project. Audio output binds speaker labels to the declared participant count. The automatic stages retain blocked provider status until an isolated, licensed zero-cost runtime is approved and accepted live.

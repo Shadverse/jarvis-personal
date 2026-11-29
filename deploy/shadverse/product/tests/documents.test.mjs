@@ -96,6 +96,28 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
   assert.equal(document.name, "داده.csv");
   assert.equal(document.bytes, exact.length);
   assert.equal(document.payload, undefined);
+  const makeProject = async (name, headers) => (await (await post("/api/actions", {
+    action: "project.create", input: { name },
+  }, headers)).json()).project.id;
+  const documentProject = await makeProject("پروژهٔ فایل", member);
+  const foreignProject = await makeProject("پروژهٔ بیگانه", otherCreator);
+  const move = (projectId, headers = member) => post("/api/documents", {
+    operation: "move", id: document.id, projectId,
+  }, headers);
+  assert.equal((await move(foreignProject)).status, 404);
+  assert.equal((await move(foreignProject, otherCreator)).status, 404);
+  assert.equal((await move(documentProject)).status, 200);
+  assert.deepEqual((await (await get(member, "?scope=personal")).json()).files, []);
+  assert.equal((await (await get(member, "?project=" + documentProject)).json()).files[0].id, document.id);
+  assert.equal((await get(otherCreator, "?project=" + documentProject)).status, 404);
+  const search = (query, projectId, headers = member) =>
+    post("/api/workspace/search", { query, projectId }, headers);
+  const hits = (await (await search("داده", documentProject)).json()).results;
+  assert.deepEqual(hits.map(({ kind, id }) => [kind, id]), [["file", document.id]]);
+  assert.equal((await search("داده", documentProject, otherCreator)).status, 404);
+  assert.deepEqual((await (await search("داده", null, otherCreator)).json()).results, []);
+  assert.equal((await search("داده", documentProject, { Cookie: member.Cookie })).status, 403);
+  assert.equal((await move(null)).status, 200);
   assert.deepEqual((await (await get(creator)).json()).files, []);
   assert.equal((await get(creator, "?id=" + document.id)).status, 404);
   assert.equal((await get(creator, "?preview=1&id=" + document.id)).status, 404);
@@ -289,7 +311,25 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     assert.equal((await pipeline(accepted)).status, 404);
     const cancel = (await (await pipeline(reviewInput)).json()).approval;
     assert.equal((await (await pipeline({ operation: "cancel", approval: cancel })).json()).state, "canceled");
-    const stale = (await (await pipeline(reviewInput)).json()).approval;
+    const stale = (await (await pipeline({ ...reviewInput, stage: "decisions" })).json()).approval;
+    const correction = { entry: firstSegment.id, revision: firstSegment.revision,
+      text: "گفتهٔ اصلاح‌شده", speaker: 1, uncertain: true };
+    assert.equal((await meetingPost({ operation: "correct_transcript", id: created.id, ...correction }, otherCreator)).status, 404);
+    assert.equal((await transition("correct_transcript", { ...correction, speaker: 31 })).status, 400);
+    const corrected = await (await transition("correct_transcript", correction)).json();
+    assert.equal(corrected.entries[0].elapsed, firstSegment.elapsed);
+    assert.equal(corrected.entries[0].text, correction.text);
+    assert.equal(corrected.entries[0].revision, firstSegment.revision + 1);
+    assert.equal((await transition("correct_transcript", correction)).status, 409);
+    assert.equal((await pipeline({ operation: "request", approval: stale })).status, 409);
+    const sourceChanged = corrected.entries.find(({ id }) => id === decision.id);
+    assert.equal(sourceChanged.stale, 1);
+    assert.equal(sourceChanged.linked, null);
+    assert.equal((await transition("knowledge_link", { entry: decision.id, linked: true })).status, 404);
+    assert.equal((await transition("review_sources", { entry: decision.id, revision: decision.revision })).status, 409);
+    assert.equal((await transition("review_sources", { entry: decision.id, revision: sourceChanged.revision })).status, 200);
+    assert.equal((await transition("knowledge_link", { entry: decision.id, linked: true })).status, 200);
+    const deletedReview = (await (await pipeline(reviewInput)).json()).approval;
     const exported = await otherGet(idQuery + "&export=json");
     const notes = await exported.json();
     assert.equal(notes.provenance, "manual");
@@ -308,7 +348,7 @@ assert any("ساخت فایل آزمایشی" in p.text for p in doc.paragraphs)
 `], { input: Buffer.from(await minutes.arrayBuffer()) });
     assert.equal((await transition("delete")).status, 200);
     assert.equal((await otherGet(idQuery + "&export=json")).status, 404);
-    assert.equal((await pipeline({ operation: "request", approval: stale })).status, 409);
+    assert.equal((await pipeline({ operation: "request", approval: deletedReview })).status, 409);
     const surviving = await fetch(origin + "/api/actions?project=" + project, { headers: creator });
     assert.equal((await surviving.json()).tasks.length, 1);
     execFileSync(python, ["-I", "-B", fixtureScript, "verify"], {

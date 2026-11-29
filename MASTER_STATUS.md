@@ -460,3 +460,14 @@ Development from `b98e3104309afabcadf32671f439ecb7ac9612de`.
 [Research](deploy/shadverse/product/RESEARCH.md) · [Studio](deploy/shadverse/product/STUDIO.md) · [Provider candidates](deploy/shadverse/product/STUDIO_PROVIDERS.md)
 
 F03 targeted regression passed 15 of 15 tests. The dedicated Research suite passed again after requiring direct non-cached citation reads. The report integration generates real DOCX and checks owner-bound downloads. External provider, timeout and media generation cases use deterministic local fixtures. The exact-commit source package includes the research and provider runbooks.
+
+
+## F04 Workspace, Documents and Meetings
+
+- Workspace supports project-scoped files, movement between that owner's personal and project collections, task title editing, and local search over authorized workspace records. Search opens relevant product surfaces. Existing reminders and conversation history persist in SQLite.
+- Document comparison links to each owned source. Textless PDFs explicitly report unavailable OCR. The existing private document worker and Persian RTL report formats remain in use.
+- Owners can correct manual transcript text and anonymous speaker labels while keeping timestamps and citations. Dependent entries require renewed source review before knowledge linking, task publication or reminder scheduling. Previously published tasks have an independent lifecycle.
+- F01 project conversation and opted-in knowledge remain on the reviewed context path. F02 image review and consented recording stay in their existing flows. F03 research history and Studio report downloads remain separate from external dispatch.
+- Persian ASR, speaker separation and automated suggestions remain blocked pending a separately admitted provider. Development readiness is 9/10 for F04 and 48/100 overall. Accepted live readiness is 0/100. F05 awaits instruction.
+- Targeted local regression recorded 22 passed and 0 failed. Evidence includes Chromium at a 320 px viewport, SQLite restart and isolated backup/restore, Persian binary document fixtures and synthetic Opus validation. F01–F03 request paths used local fixtures.
+- The Creator approved the future design direction. [Visual design plan](VISUAL_DESIGN_PLAN.md)
