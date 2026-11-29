@@ -27,6 +27,8 @@ export function openWorkspaceSearch(db, { customer = false } = {}) {
     SELECT kind,id,title,projectId,project FROM authorized a
     WHERE ($project IS NULL OR projectId=$project) AND (
       instr(workspace_normalize(content),$query)>0
+      OR (kind='file' AND EXISTS (
+        SELECT 1 FROM private_document_ocr o WHERE o.document=a.id AND instr(workspace_normalize(o.text),$query)>0))
       OR (kind='conversation' AND EXISTS (
         SELECT 1 FROM conversation_turns t WHERE t.owner=$owner AND t.thread_id=a.id
           AND (instr(workspace_normalize(t.message),$query)>0 OR instr(workspace_normalize(t.reply),$query)>0)))

@@ -35,6 +35,8 @@ import { openDeviceActions } from "./device-actions.mjs";
 import { loadDeviceInventory, openDeviceGrants } from "./devices.mjs";
 import { analyzeDocument, documentKind, plainFormats, readDocument } from "./document-analysis.mjs";
 import { documentReport, reportTypes } from "./document-report.mjs";
+import { loadLocalMedia } from "./local-media.mjs";
+import { loadLocalOcr, searchOcr } from "./local-ocr.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
@@ -74,10 +76,11 @@ const planCodes = openPlanCodes(db, entitlements);
 const membership = (owner) => entitlements?.read() ?? planCodes.read(owner);
 const limits = (owner) => membership(owner)?.limits ?? { projects: 50, notes: 100, files: 50, storageBytes: 10485760 };
 const conversations = openConversations(db);
-const documentProcessor = customer ? null : await loadDocumentProcessor();
+const [documentProcessor, localMedia, localOcr] = customer
+  ? [null, null, null] : await Promise.all([loadDocumentProcessor(), loadLocalMedia(), loadLocalOcr()]);
 const actions = openActions(db, (owner) => limits(owner).projects);
-const documents = openDocuments(db, documentProcessor, limits);
-const studio = customer ? null : openStudio(db, documents, documentProcessor, () => guardian.signal("studio"));
+const documents = openDocuments(db, documentProcessor, limits, localMedia, localOcr);
+const studio = customer ? null : openStudio(db, documents, documentProcessor, () => guardian.signal("studio"), [], localMedia);
 const meetings = openMeetings(db, actions, documentProcessor);
 const meetingAudio = openMeetingAudio(db, meetings);
 const audioValidation = openMeetingAudioValidation({
@@ -183,11 +186,11 @@ const models = modelPolicy && createModelRegistry(db, modelPolicy, accounting);
 const creatorReports = customer ? null : openReports(db, process.env.JARVIS_STATE);
 const customerRoutes = new Set([
   "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
-  "/api/actions", "/api/subscription", "/api/workspace/search", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
+  "/api/actions", "/api/subscription", "/api/workspace/search", "/api/documents", "/api/memory", "/api/memory/context", "/api/workflows", "/api/integrations",
   "/api/devices", "/api/personal-skills", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
 ]);
 if (customerGateway && models) {
-  for (const path of ["/api/chat", "/api/memory/context", "/api/conversation/routing"]) customerRoutes.add(path);
+  for (const path of ["/api/chat", "/api/conversation/routing"]) customerRoutes.add(path);
 }
 const skillInventory = customer ? null : await loadSkillInventory(process.env, gateway?.port).catch(() => {
   console.error("Invalid OpenClaw skills inventory profile.");
@@ -249,7 +252,7 @@ const preparedRelease = hasRelease && db.prepare(
   "SELECT version, commit_hash AS sourceCommit FROM jarvis_release_migrations ORDER BY schema DESC LIMIT 1",
 ).get();
 const buildRelease = sourceCommit && preparedRelease?.sourceCommit === sourceCommit ? preparedRelease : null;
-const studioInstalled = documentProcessor?.write.some((format) => Object.hasOwn(reportTypes, format));
+const studioInstalled = localMedia?.adapters.length || documentProcessor?.write.some((format) => Object.hasOwn(reportTypes, format));
 function guideProfile(user) {
   if (!user) return {};
   const creator = !customer && user.role === "creator";
@@ -307,7 +310,7 @@ function documentErrorStatus(error) {
   if (error === "file_missing" || error === "project_missing") return 404;
   if (error === "file_cap") return 409;
   if (error === "file_busy") return 429;
-  if (error === "file_processor") return 503;
+  if (error === "file_processor" || error === "ocr_unavailable") return 503;
   return 400;
 }
 function actionStatus({ error }) {
@@ -344,7 +347,7 @@ function lookupContext(session, options, message, threadId = null) {
     options.includeHistory
       ? conversations.recentQuestions(session.userId, options.projectId, threadId).filter(({ created }) => created >= since)
       : [],
-    conversationGateway.token,
+    conversationGateway?.token ?? "\0",
   );
 }
 function runLocalWorkflows() {
@@ -575,8 +578,9 @@ const server = createServer(async (req, res) => {
           if (!memory.ownsScope(session.userId, project)) return json(404, { error: "project_missing" });
           return json(200, {
             files: documents.list(session.userId, project ?? (url.searchParams.get("scope") === "personal" ? null : undefined)),
-            ...(documentProcessor
-              ? { formats: { read: documentProcessor.read, write: documentProcessor.write } }
+            ...(documentProcessor || localMedia || localOcr
+              ? { formats: { read: [...new Set([...(documentProcessor?.read ?? []), ...(localMedia?.inputFormats ?? []), ...(localOcr?.inputFormats ?? [])])],
+                write: documentProcessor?.write ?? [], ...(localOcr ? { ocr: { languages: localOcr.languages, pdf: localOcr.pdf } } : {}) } }
               : {}),
           });
         }
@@ -596,6 +600,10 @@ const server = createServer(async (req, res) => {
         if (url.searchParams.get("preview") === "1") {
           if (plainFormats.includes(documentKind(document.name)))
             return json(200, { name: document.name, text: bytes.toString("utf8") });
+          const kind = documentKind(document.name);
+          if (!documentProcessor?.read.includes(kind) &&
+              (localMedia?.inputFormats.includes(kind) || localOcr?.inputFormats.includes(kind)))
+            return json(200, { name: document.name, localAsset: true });
           const extracted = await readDocument(document, documentProcessor);
           if (extracted.error) return json(documentErrorStatus(extracted.error), extracted);
           return json(200, analyzeDocument(document.name, extracted, ""));
@@ -758,7 +766,10 @@ const server = createServer(async (req, res) => {
       }
       if ((manageModels || visionRequest || researchRequest || manageResearchHistory) && !canChat(session))
         return json(403, { error: "forbidden" });
-      if ((chat || previewMemory) && !(customer ? canUseCustomerIntelligence(session) : canChat(session)))
+      if (previewMemory && !(customer ? session.name.toLowerCase() === customer.account :
+          gateway ? canChat(session) : session.role === "creator"))
+        return json(403, { error: "forbidden" });
+      if (chat && !(customer ? canUseCustomerIntelligence(session) : canChat(session)))
         return json(403, { error: "forbidden" });
     } else {
       if (!authentication) return json(404, { error: "missing" });
@@ -1155,6 +1166,33 @@ const server = createServer(async (req, res) => {
       return results ? json(200, { results }) : json(400, { error: "workspace_query" });
     }
     if (manageDocuments) {
+      if (body?.operation === "ocr") {
+        if (Object.keys(body).length !== 4 || !["fas", "eng"].includes(body.language) ||
+            typeof body.query !== "string" || body.query.length > 120)
+          return json(400, { error: "file_invalid" });
+        const source = documents.get(session.userId, body.id);
+        if (!source) return json(404, { error: "file_missing" });
+        if (!localOcr) return json(503, { error: "ocr_unavailable" });
+        const pauseOcr = guardian.signal("studio");
+        if (pauseOcr.aborted) return json(503, { error: "feature_paused" });
+        if (rateLimit(db, "ocr/" + session.userId, 8)) return json(429, { error: "limit" });
+        const controller = new AbortController();
+        const onClose = () => controller.abort();
+        res.once("close", onClose);
+        try {
+          const result = await localOcr.extract(Buffer.from(source.payload), documentKind(source.name), body.language,
+            AbortSignal.any([controller.signal, pauseOcr]));
+          if (res.destroyed) return;
+          const current = getSession(db, req.headers.cookie);
+          if (current?.id !== session.id || current.userId !== session.userId) return json(401, { error: "auth" });
+          const document = documents.get(session.userId, body.id);
+          if (!document || document.projectId !== source.projectId) return json(404, { error: "file_missing" });
+          if (pauseOcr.aborted) return json(503, { error: "feature_paused" });
+          if (result.error) return json(documentErrorStatus(result.error), result);
+          if (!documents.indexOcr(session.userId, body.id, source.projectId, result)) return json(404, { error: "file_missing" });
+          return json(200, { sourceId: body.id, ...searchOcr(result, body.query) });
+        } finally { res.off("close", onClose); }
+      }
       if (body?.operation === "analyze") {
         if (
           !Array.isArray(body.ids) ||
@@ -1216,9 +1254,12 @@ const server = createServer(async (req, res) => {
       const thread = conversationScope(session, body.threadId);
       if (thread === undefined || (thread && body.projectId !== thread.projectId))
         return json(404, { error: "conversation_missing" });
+      if (rateLimit(db, "memory-context/" + session.userId, 40)) return json(429, { error: "limit" });
       const context = lookupContext(session, body, message, thread?.id ?? null);
       if (!context) return json(400, { error: "context_scope" });
-      return json(200, { context });
+      const result = personalSkills.change(session.userId, { operation: "recommend",
+        projectId: body.projectId, request: message.slice(0, 500) }, featurePaused("skill_review"));
+      return json(200, { context, recommendations: result.recommendations ?? [] });
     }
     if (manageMemory) {
       if (body?.operation === "context-window") {

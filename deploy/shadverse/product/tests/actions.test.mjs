@@ -253,6 +253,20 @@ test("private projects, tasks and reminders enforce explicit actions, quotas, an
   assert.equal(performed.status, 200);
   assert.ok((await performed.json()).tasks.some((item) => item.title === "بررسی پیش‌نویس"));
   assert.equal((await settle(finalPlan.id, "confirm", restored)).status, 404);
+  const taskReminder = "یادآوری وظیفه بررسی پیش‌نویس تا ۳۰ دقیقه دیگر";
+  assert.equal((await ask(taskReminder, projectId, creator)).status, 404);
+  const reminderPlan = (await (await ask(taskReminder, projectId, restored)).json()).plan;
+  assert.equal(reminderPlan.action, "task.setReminder");
+  assert.ok(reminderPlan.due - Date.now() > 1_790_000);
+  assert.equal((await settle(reminderPlan.id, "confirm", creator)).status, 404);
+  const scheduledFromChat = await settle(reminderPlan.id, "confirm", restored);
+  assert.equal(scheduledFromChat.status, 200);
+  assert.equal((await scheduledFromChat.json()).tasks.find(({ title }) => title === "بررسی پیش‌نویس").due,
+    reminderPlan.due);
+  const staleReminder = (await (await ask(taskReminder, projectId, restored)).json()).plan;
+  const sameTask = (await (await getTasks(restored)).json()).tasks.find(({ title }) => title === "بررسی پیش‌نویس");
+  await post("actions", { action: "task.setReminder", input: { projectId, taskId: sameTask.id, due: null } }, restored);
+  assert.equal((await settle(staleReminder.id, "confirm", restored)).status, 404);
   const projectPlan = (await (await ask("create project Review project", null, creator)).json())
     .plan;
   assert.equal((await settle(projectPlan.id, "confirm", creator)).status, 200);

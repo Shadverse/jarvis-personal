@@ -4,16 +4,22 @@ import { documentKind, plainFormats } from "./document-analysis.mjs";
 const maxBytes = 1024 * 1024;
 export const documentBodyLimit = Math.ceil(maxBytes / 3) * 4 + 4096;
 const filename =
-  /^[\p{L}\p{N}][\p{L}\p{N}\p{M} _.()-]{0,79}\.(?:txt|md|csv|pdf|docx|xlsx|pptx|png|jpe?g|webp)$/iu;
+  /^[\p{L}\p{N}][\p{L}\p{N}\p{M} _.()-]{0,79}\.(?:txt|md|csv|pdf|docx|xlsx|pptx|png|jpe?g|webp|mp4|webm|wav|opus|mp3)$/iu;
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const base64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-export function openDocuments(db, processor, limits = () => ({ files: 50, storageBytes: 10485760 })) {
+export function openDocuments(db, processor, limits = () => ({ files: 50, storageBytes: 10485760 }), media, ocr) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS private_documents (
       id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL, bytes INTEGER NOT NULL, payload BLOB NOT NULL, created INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS private_document_ocr (
+      document TEXT NOT NULL REFERENCES private_documents(id) ON DELETE CASCADE,
+      language TEXT NOT NULL CHECK(language IN ('fas','eng')),
+      text TEXT NOT NULL CHECK(length(text) <= 16000),
+      PRIMARY KEY(document,language)
     );
     CREATE INDEX IF NOT EXISTS private_documents_owner ON private_documents(owner, created DESC, id);
   `);
@@ -30,6 +36,9 @@ export function openDocuments(db, processor, limits = () => ({ files: 50, storag
   const get = db.prepare(`SELECT name,payload,project_id AS projectId FROM private_documents d
     WHERE owner=? AND id=? AND (project_id IS NULL OR EXISTS (
       SELECT 1 FROM workspace_projects p WHERE p.id=d.project_id AND p.owner=d.owner))`);
+  const indexOcr = db.prepare(`INSERT INTO private_document_ocr(document,language,text)
+    SELECT id,?,? FROM private_documents WHERE id=? AND owner=? AND project_id IS ?
+    ON CONFLICT(document,language) DO UPDATE SET text=excluded.text`);
   const move = db.prepare("UPDATE private_documents SET project_id=? WHERE owner=? AND id=?");
   const remove = db.prepare("DELETE FROM private_documents WHERE owner=? AND id=?");
   const insert = db.prepare(`
@@ -44,6 +53,10 @@ export function openDocuments(db, processor, limits = () => ({ files: 50, storag
     },
     get(owner, id) {
       return typeof id === "string" && idPattern.test(id) ? get.get(owner, id) : null;
+    },
+    indexOcr(owner, id, projectId, result) {
+      const text = result.passages.map((passage) => passage.text).join("\n").slice(0, 16000);
+      return Boolean(indexOcr.run(result.language, text, id, owner, projectId).changes);
     },
     async change(owner, body) {
       const projectId = body?.projectId ?? null;
@@ -78,14 +91,17 @@ export function openDocuments(db, processor, limits = () => ({ files: 50, storag
         } catch {
           return "file_invalid";
         }
-      } else {
-        if (!processor?.read.includes(kind)) return "file_processor";
+      } else if (processor?.read.includes(kind)) {
         const validated = await processor.run({
           operation: "extract",
           kind,
           content: body.content,
         });
         if (validated.error) return validated.error;
+      } else {
+        const intake = [media, ocr].find((worker) => worker?.inputFormats.includes(kind));
+        if (!intake) return "file_processor";
+        if (!intake.acceptsUpload(kind, bytes)) return "file_invalid";
       }
       if (projectId !== null && !project.get(owner, projectId)) return "project_missing";
       const { files, storageBytes } = limits(owner);

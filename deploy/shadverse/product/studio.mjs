@@ -7,23 +7,24 @@ const dailyAttempts = 10;
 const maxAttempts = 2;
 const requestKey = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 
-export function openStudio(db, documents, processor, safety = () => undefined, mediaAdapters = []) {
+export function openStudio(db, documents, processor, safety = () => undefined, mediaAdapters = [], localMedia = null) {
   const documentAdapter = reportAdapter(processor);
-  const entries = [documentAdapter, ...mediaAdapters.map((adapter) => admitStudioAdapter(adapter))].filter(Boolean);
+  const entries = [documentAdapter, ...(localMedia?.adapters ?? []), ...mediaAdapters.map((adapter) => admitStudioAdapter(adapter))].filter(Boolean);
   const adapters = entries.filter(({ revision }) => entries.filter((entry) => entry.revision === revision).length === 1);
   const available = (adapter) => adapter && (adapter.expires === undefined || Date.now() < adapter.expires);
   const pinned = (job) => adapters.find((adapter) =>
     adapter.revision === job.adapter && adapter.id === job.provider && adapter.model === job.model &&
     adapter.capability === job.capability && adapter.formats.includes(job.format) && available(adapter));
-  const publicProvider = ({ id, revision, model, capability, transport, priceMicros, licensing, dailyAttempts, commercialUseEligible, formats }) =>
+  const publicProvider = ({ id, revision, model, capability, transport, priceMicros, licensing, dailyAttempts, commercialUseEligible, formats, input }) =>
     ({ id, revision, version: 1, model, capability, transport, priceMicros, licensing, dailyAttempts, commercialUseEligible, formats,
-      input: capability === report ? "document" : "prompt", authorized: true });
+      input: input ?? (capability === report ? "document" : "prompt"), authorized: true });
   function catalog() {
     const admitted = adapters.filter(available);
     return {
       version: 1, policy: "free-first", maxArtifactBytes,
       providers: admitted.map(publicProvider),
-      capabilities: [report, ...Object.keys(mediaFormats)].map((id) => {
+      localCaptions: localMedia?.captions ?? false,
+      capabilities: [...new Set([report, ...Object.keys(mediaFormats), ...admitted.map(({ capability }) => capability)])].map((id) => {
         const options = admitted.filter(({ capability }) => capability === id);
         return { id, state: options.length ? "available" : "provider_disabled",
           formats: [...new Set(options.flatMap(({ formats }) => formats))] };
@@ -52,7 +53,7 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
     adapter: "TEXT NOT NULL DEFAULT 'document-report@1'", sha256: "TEXT",
     capability: "TEXT NOT NULL DEFAULT 'document.report'", provider: "TEXT NOT NULL DEFAULT 'local-documents'",
     model: "TEXT NOT NULL DEFAULT 'document-worker'", prompt: "TEXT",
-    request_id: "TEXT", started: "INTEGER", finished: "INTEGER", error: "TEXT",
+    request_id: "TEXT", edit: "TEXT", started: "INTEGER", finished: "INTEGER", error: "TEXT",
   })) {
     if (!columns.includes(column)) db.exec(`ALTER TABLE studio_jobs ADD COLUMN ${column} ${type}`);
   }
@@ -62,10 +63,11 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
     started,finished,error,source AS sourceId,length(result) AS bytes FROM studio_jobs WHERE owner=? ORDER BY created DESC,id`);
   const byRequest = db.prepare(`SELECT * FROM studio_jobs WHERE owner=? AND request_id=?`);
   const get = db.prepare("SELECT * FROM studio_jobs WHERE owner=? AND id=?");
-  const next = db.prepare("SELECT id,owner,source,format,rtl,adapter,capability,provider,model,prompt FROM studio_jobs WHERE state='queued' ORDER BY created,id LIMIT 1");
+  const next = db.prepare("SELECT id,owner,source,format,rtl,adapter,capability,provider,model,prompt,edit FROM studio_jobs WHERE state='queued' ORDER BY created,id LIMIT 1");
   const start = db.prepare("UPDATE studio_jobs SET state='running',started=? WHERE id=? AND state='queued'");
   const finish = db.prepare("UPDATE studio_jobs SET state=?,result=?,sha256=?,error=?,finished=? WHERE id=? AND state='running'");
-  const retry = db.prepare("UPDATE studio_jobs SET state='queued',started=NULL,finished=NULL,error=NULL WHERE id=? AND owner=? AND state='failed' AND attempts=?");
+  const retry = db.prepare(`UPDATE studio_jobs SET state='queued',started=NULL,finished=NULL,error=NULL WHERE id=? AND owner=? AND state='failed' AND attempts=?
+      AND (SELECT count(*) FROM studio_jobs WHERE state IN ('queued','running')) < 24`);
   const charge = db.prepare(`INSERT INTO studio_usage VALUES (?,?,1)
     ON CONFLICT (owner,window) DO UPDATE SET attempts=attempts+1 WHERE attempts<?`);
   const adapterCharge = db.prepare(`INSERT INTO studio_adapter_usage VALUES (?,?,?,1)
@@ -74,8 +76,9 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
   const adapterUsage = db.prepare("SELECT adapter,attempts FROM studio_adapter_usage WHERE owner=? AND window=?");
   const increment = db.prepare("UPDATE studio_jobs SET attempts=attempts+1 WHERE id=?");
   const insert = db.prepare(`INSERT INTO studio_jobs
-    (id,owner,source,format,rtl,created,state,attempts,adapter,capability,provider,model,prompt,request_id)
-    SELECT ?,?,?,?,?,?,'queued',0,?,?,?,?,?,? WHERE (SELECT count(*) FROM studio_jobs WHERE owner=?) < 12`);
+    (id,owner,source,format,rtl,created,state,attempts,adapter,capability,provider,model,prompt,request_id,edit)
+    SELECT ?,?,?,?,?,?,'queued',0,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM studio_jobs WHERE owner=?) < 12
+      AND (SELECT count(*) FROM studio_jobs WHERE state IN ('queued','running')) < 24`);
   const cancel = db.prepare("UPDATE studio_jobs SET state='canceled',finished=? WHERE id=? AND owner=? AND state IN ('queued','running')");
   const remove = db.prepare("DELETE FROM studio_jobs WHERE id=? AND owner=? AND state IN ('canceled','failed','completed')");
   const pauseJobs = db.prepare("UPDATE studio_jobs SET state='canceled',finished=? WHERE state IN ('queued','running')");
@@ -87,22 +90,31 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
     const job = next.get();
     if (!job || !start.run(Date.now(), job.id).changes) return;
     const controller = new AbortController();
-    worker = { id: job.id, controller };
+    const running = worker = { id: job.id, controller, processedSeconds: null };
     let bytes = null, error = null;
     try {
       const adapter = pinned(job);
-      const source = job.capability === report ? documents.get(job.owner, job.source) : null;
+      const source = job.source ? documents.get(job.owner, job.source) : null;
+      const edit = job.edit && JSON.parse(job.edit);
+      const secondary = edit?.secondSource ? documents.get(job.owner, edit.secondSource) : null;
       if (!adapter) error = "studio_provider_disabled";
-      else if (job.capability === report && !source) error = "studio_source_removed";
+      else if ((job.source && !source) || (edit && source.projectId !== edit.projectId) ||
+          (edit?.secondSource && (!secondary || source.projectId !== secondary.projectId))) error = "studio_source_removed";
       else {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18_000), safety()].filter(Boolean));
-        const output = await adapter.run({ source, format: job.format, rtl: Boolean(job.rtl), prompt: job.prompt }, signal);
+        const output = await adapter.run({ source, format: job.format, rtl: Boolean(job.rtl), prompt: job.prompt,
+          settings: edit?.settings, secondary, capability: job.capability,
+          progress(seconds) { running.processedSeconds = Math.max(running.processedSeconds ?? 0, seconds); },
+        }, signal);
         if (signal.aborted) error = "studio_interrupted";
         else if (!available(adapter)) error = "studio_provider_disabled";
-        else if (source && !documents.get(job.owner, job.source)) error = "studio_source_removed";
         else {
-          bytes = validatedStudioBytes(adapter, job.format, output);
-          if (!bytes) error = "studio_output";
+          const current = source && documents.get(job.owner, job.source);
+          const other = secondary && documents.get(job.owner, edit.secondSource);
+          if ((source && (!current || (edit && current.projectId !== source.projectId))) ||
+              (secondary && (!other || other.projectId !== source.projectId))) error = "studio_source_removed";
+          else bytes = validatedStudioBytes(adapter, job.format, output);
+          if (!bytes && !error) error = "studio_output";
         }
       }
     } catch {
@@ -124,7 +136,8 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
     const sources = documents.list(owner);
     const sourceNames = new Map(sources.map(({ id, name }) => [id, name]));
     const jobs = rows.all(owner).map(({ sourceId, ...job }) => ({
-      ...job, sourceName: job.capability === report ? sourceNames.get(sourceId) ?? null : null,
+      ...job, sourceName: sourceNames.get(sourceId) ?? null,
+      processedSeconds: worker?.id === job.id ? worker.processedSeconds : null,
     }));
     return {
       registry: catalog(), jobs, sources,
@@ -161,34 +174,50 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
       let job, adapter;
       if (creating) {
         const document = body.capability === report;
-        if (!document && !Object.hasOwn(mediaFormats, body.capability)) return { status: 400, error: "studio_invalid" };
+        const asset = adapters.find((entry) => entry.input === "asset" && entry.capability === body.capability);
+        if (!document && !asset && !Object.hasOwn(mediaFormats, body.capability)) return { status: 400, error: "studio_invalid" };
         if (!document && !adapters.some((entry) => entry.capability === body.capability && available(entry)))
           return { status: 503, error: "studio_provider_disabled" };
         const allowed = ["operation", "capability", "format", "lang", "requestId",
-          ...(document ? ["source"] : ["prompt", "provider", "model"])];
+          ...(document ? ["source"] : asset ? ["source", "secondSource", "settings"] : ["prompt", "provider", "model"])];
         if (Object.keys(body).some((name) => !allowed.includes(name)) || !["fa", "en"].includes(body.lang) ||
             (body.requestId !== undefined && (typeof body.requestId !== "string" || !requestKey.test(body.requestId))) ||
-            typeof body.format !== "string" || (document && typeof body.source !== "string"))
+            typeof body.format !== "string" || ((document || asset) && typeof body.source !== "string"))
           return { status: 400, error: "studio_invalid" };
-        adapter = document ? adapters.find((entry) => entry.capability === report) : adapters.find((entry) => entry.capability === body.capability && entry.id === body.provider && entry.model === body.model);
+        adapter = document ? adapters.find((entry) => entry.capability === report) : asset ?? adapters.find((entry) => entry.capability === body.capability && entry.id === body.provider && entry.model === body.model);
         if (!available(adapter) || !adapter.formats.includes(body.format))
           return { status: 503, error: "studio_provider_disabled" };
-        const prompt = document ? null : typeof body.prompt === "string" ? body.prompt.trim() : "";
-        if (!document && (!prompt || prompt.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(prompt)))
+        const prompt = document || asset ? null : typeof body.prompt === "string" ? body.prompt.trim() : "";
+        if (!document && !asset && (!prompt || prompt.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(prompt)))
           return { status: 400, error: "studio_invalid" };
-        const source = document ? body.source : "";
+        const source = document || asset ? body.source : "";
+        let edit = null;
+        if (asset) {
+          const settings = asset.settings(body.settings);
+          const secondSource = body.secondSource ?? null;
+          if (!settings || Boolean(secondSource) !== (settings.compose === true) ||
+              (secondSource !== null && (typeof secondSource !== "string" || !secondSource || secondSource === source)))
+            return { status: 400, error: "studio_invalid" };
+          const input = documents.get(owner, source);
+          const second = secondSource && documents.get(owner, secondSource);
+          if (!input || (secondSource && (!second || second.projectId !== input.projectId)))
+            return { status: 404, error: "studio_missing" };
+          if (!asset.accepts(input) || (second && !asset.accepts(second)))
+            return { status: 400, error: "studio_invalid" };
+          edit = JSON.stringify({ settings, secondSource, projectId: input.projectId });
+        }
         const rtl = Number(body.lang === "fa");
         if (body.requestId) {
           const same = byRequest.get(owner, body.requestId);
           if (same) {
-            const matches = same.source === source && same.format === body.format && same.prompt === prompt &&
+            const matches = same.source === source && same.edit === edit && same.format === body.format && same.prompt === prompt &&
               same.rtl === rtl && same.capability === adapter.capability && same.adapter === adapter.revision &&
               same.provider === adapter.id && same.model === adapter.model;
             return matches ? { status: 200, ...view(owner) } : { status: 409, error: "studio_conflict" };
           }
         }
         if (document && !documents.get(owner, source)) return { status: 404, error: "studio_missing" };
-        job = { id: randomUUID(), source, format: body.format, rtl, prompt };
+        job = { id: randomUUID(), source, format: body.format, rtl, prompt, edit };
       } else {
         if (operation !== "retry" || typeof body.id !== "string" ||
             Object.keys(body).some((name) => !["operation", "id", "attempt"].includes(name)) ||
@@ -201,7 +230,7 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
           return { status: 404, error: "studio_missing" };
         adapter = pinned(job);
         if (!adapter) return { status: 503, error: "studio_provider_disabled" };
-        if (job.capability === report && !documents.get(owner, job.source)) return { status: 404, error: "studio_source_removed" };
+        if (job.source && !documents.get(owner, job.source)) return { status: 404, error: "studio_source_removed" };
       }
       const now = Date.now();
       const window = Math.floor(now / day);
@@ -209,7 +238,7 @@ export function openStudio(db, documents, processor, safety = () => undefined, m
       try {
         const written = creating
           ? insert.run(job.id, owner, job.source, job.format, job.rtl, now, adapter.revision,
-              adapter.capability, adapter.id, adapter.model, job.prompt, body.requestId ?? null, owner)
+              adapter.capability, adapter.id, adapter.model, job.prompt, body.requestId ?? null, job.edit, owner)
           : retry.run(job.id, owner, job.attempts);
         if (!written.changes) {
           db.exec("ROLLBACK");

@@ -1,0 +1,13 @@
+{
+  "passages": [
+    {
+      "label": "Image · 1/1/1",
+      "text": "گزارش آزمایشی",
+      "confidence": 88
+    }
+  ],
+  "truncated": false,
+  "language": "fas",
+  "source": "tesseract",
+  "confidence": "mean-word-score"
+}

@@ -1,6 +1,6 @@
 # SHADVERSE JARVIS development checkpoint
 
-Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681e9faa845a6dce246e7fa9f15f2cc`. Phase VI continued from verified Phase V head `ea69098b1bf4de9c9f3ea4e14c5d2ae76fb1e9fd`. The remote matched each starting revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
+Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681e9faa845a6dce246e7fa9f15f2cc`. Phase VI continued from verified Phase V head `ea69098b1bf4de9c9f3ea4e14c5d2ae76fb1e9fd`. Phase XIV continued from verified Phase XIII head `e546b213453d7086ccc0dc0224ba2cbae68913d0`. The remote matched the verified starting revisions. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
 
 ## Completed scope and decisions
 
@@ -36,7 +36,11 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681
 
 - Phase XIII produced real Chromium review captures from a synthetic account. The visual harness passed at five widths and exercised WebGL animation states, bundled-audio response, Canvas 2D and reduced motion. Creator visual approval is pending. [Visual review](deploy/shadverse/product/review/master-functional-preview/README.md)
 
+- Phase XIV wires optional FFmpeg media editing, timed Persian video captions and English/Persian Tesseract OCR to the existing private Workspace and Studio. Explicit OCR results become searchable by the owner. The conversation preview combines consented memory with approved skill recommendations, and a Persian relative reminder command produces a single-use, state-checked action plan. Real outputs and synthetic evidence are available in the [Phase XIV review](deploy/shadverse/product/review/phase-xiv/README.md). The default-deny private skill boundary and provider-disabled generation remain in force.
+
 ## Verification and open gates
+
+Phase XIV passed the build and all 62 product regression tests with zero failures or skips, including real local FFmpeg/Tesseract outputs, Chromium, Nginx, scoped data, cancellation, rollback and zero-spend controls. The conditional worker fixture was explicitly required for this run. Early focused trials exposed FFmpeg font/thread assumptions and missing Tesseract output-profile files; the verified path uses the installed font file, bounded filters and explicit TSV output. The candidate remains local and unsigned.
 
 Phase V passed the product build and complete product regression with 61 passes, zero failures and zero skips, including Nginx and the isolated customer runtimes. Four additional lifecycle cases cover same-version reapproval, stale grants, consent withdrawal before dispatch, ticket replay, owner and tenant substitution, extra arguments, cancellation draining, deadlines, legacy audit redaction and audit-write failures. Three focused cases also failed on the unchanged Phase IV implementation as expected. Live execution, external inference and physical-device voice acceptance remain pending.
 
@@ -60,4 +64,4 @@ NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/*.test.mjs
 
 ## Exact next slice
 
-The next operational action, under separate authorization, is to validate an isolated runtime with synthetic state and gather evidence for service identity, credential custody, deny-all egress, resource enforcement, revocation, cancellation and independent audit. Verify that the runtime cannot reach shared Gateway owner authority. Only after that evidence is approved, authorize one named read-only OpenClaw tool trial. Keep OpenRouter zero-cost admission and physical iPhone voice as separate acceptance tracks. [Readiness requirements](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)
+After separate approval, verify the exact Ubuntu 24.04 core deployment with synthetic state, encrypted storage, isolation, ingress and rollback. Qualify the optional local workers individually, with filesystem policy, pinned language assets, CPU/RAM telemetry and temporary-state cleanup. Keep generative media, provider-assisted learning, OpenRouter, physical-device voice and an eventual isolated read-only OpenClaw skill trial as separate acceptance tracks. [Worker prerequisites](deploy/shadverse/product/LOCAL_MEDIA_AND_OCR.md) · [Skill runtime prerequisites](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)

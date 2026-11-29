@@ -1,0 +1,13 @@
+{
+  "passages": [
+    {
+      "label": "Page 1 · 1/1/1",
+      "text": "JARVIS SAMPLE INVOICE",
+      "confidence": 96
+    }
+  ],
+  "truncated": false,
+  "language": "eng",
+  "source": "tesseract",
+  "confidence": "mean-word-score"
+}

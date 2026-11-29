@@ -121,6 +121,7 @@ let projects = [],
   workspaceSearch = null,
   documentFormats = { read: [], write: [] },
   documentAnalysis = null,
+  documentOcr = null,
   documentQuestion = "",
   documentSecond = "",
   documentPreview = null,
@@ -195,6 +196,7 @@ function clearWorkspace() {
   workspaceSearch = null;
   documentFormats = { read: [], write: [] };
   documentAnalysis = null;
+  documentOcr = null;
   documentQuestion = "";
   documentSecond = "";
   documentPreview = null;
@@ -397,8 +399,9 @@ const memoryKinds = () => ({
   organization: t("دانش سازمانی سازنده", "Creator organizational knowledge"),
 });
 function memoryComposer() {
-  const preview = rankedMemory?.message === draft.trim() &&
-    rankedMemory.scope.projectId === chatScope() && rankedMemory.scope.threadId === currentThread?.id ? rankedMemory.context : null;
+  const reviewed = rankedMemory?.message === draft.trim() &&
+    rankedMemory.scope.projectId === chatScope() && rankedMemory.scope.threadId === currentThread?.id ? rankedMemory : null;
+  const preview = reviewed?.context;
   return `<div class="controls">
     ${button("memory-rank", t("یافتن حافظهٔ مرتبط", "Find relevant memory"), "outline", sending)}
     <bdi>${t("دامنه", "Scope")} · ${safe(
@@ -408,9 +411,13 @@ function memoryComposer() {
       ${t("پرسش‌های قبلی هم جست‌وجو شوند", "Also search earlier questions")}</label>
     ${session?.bootstrap ? `<label><input id="memory-bootstrap" type="checkbox" ${includeBootstrap ? "checked" : ""}>
       ${t("جست‌وجو در بستهٔ سازنده", "Search Creator Bootstrap")}</label>` : ""}
-    </div>${preview?.length ? `<div id="ranked-context">${button("memory-unrank", t("برداشتن زمینه", "Remove context"))}
+    </div>${reviewed?.recommendations?.length ? `<section id="skill-suggestions"><h3>${t("مهارت‌های تأییدشدهٔ مرتبط", "Relevant approved skills")}</h3>
+      <ul>${reviewed.recommendations.map(({ id, title, version }) => `<li>${button("context-skill-" + id,
+        safe(title) + " · v" + version, "outline")}</li>`).join("")}</ul>
+      <p class="sub">${t("این پیشنهادها محلی‌اند و همراه پیام ارسال نمی‌شوند.", "These local suggestions stay outside the model request.")}</p></section>` : ""}
+    ${preview?.length ? `<div id="ranked-context">${button("memory-unrank", t("برداشتن زمینه", "Remove context"))}
       <ul>${preview.map(({ kind, text }) => `<li><bdi>${memoryKinds()[kind]} · ${safe(text)}</bdi></li>`).join("")}</ul>
-      <p class="sub">${t("با ارسال پیام، موارد بالا به مدل فرستاده می‌شوند.", "Sending shares the items above with the configured model.")}</p></div>` : ""}`;
+      <p class="sub">${t("با ارسال پیام به مدل، موارد بالا هم فرستاده می‌شوند.", "When you send a model request, the context above is included.")}</p></div>` : ""}`;
 }
 function actionComposer() {
   if (!session || review) return "";
@@ -418,7 +425,8 @@ function actionComposer() {
   return `<div class="controls">${button("intent-preview", t("بازبینی اقدام", "Review action"))}
     ${plan ? `<div id="draft-action" class="controls">${plan.action === "browser.open"
       ? `<a class="outline" href="${safe(plan.url)}" target="_blank" rel="noopener noreferrer">${t("باز کردن", "Open")} · <bdi>${safe(plan.url)}</bdi></a>`
-      : `<bdi>${safe(plan.label)}${plan.target ? " · " + safe(plan.target) : ""}</bdi>${button("intent-confirm", t("تأیید و اجرا", "Confirm and run"))}`}
+      : `<bdi>${safe(plan.label)}${plan.target ? " · " + safe(plan.target) : ""}${plan.due ? " · " + safe(
+        new Date(plan.due).toLocaleString(lang === "fa" ? "fa-IR" : "en")) : ""}</bdi>${button("intent-confirm", t("تأیید و اجرا", "Confirm and run"))}`}
       ${button("intent-cancel", t("لغو اقدام", "Cancel action"))}</div>` : ""}</div>`;
 }
 function modelControls() {
@@ -495,7 +503,7 @@ function home() {
  ${connected && guideDraft ? `<div class="controls"><p><bdi>${safe(guideDraft)}</bdi></p>
  ${button("guide-use-draft", t("جایگزینی پیش‌نویس با این پرسش", "Replace draft with this question"))}</div>` : ""}
  ${connected && selectedMemory ? `<div class="controls selected-memory"><bdi>${t("یادداشت همراه این پیام به مدل تنظیم‌شده ارسال می‌شود", "Note sent to the configured model with this message")} · ${safe(selectedMemory.text)}</bdi>${button("memory-unselect", t("برداشتن یادداشت", "Remove selected note"))}</div>` : ""}
- ${connected && !selectedMemory ? memoryComposer() : ""}
+ ${(session?.role === "creator" || session?.customer) && !review && !selectedMemory ? memoryComposer() : ""}
  ${connected ? modelControls() : ""}
  <div class="controls">${button("codex-draft", t("دستور Codex", "Codex prompt"), "textbtn")}</div>
  ${codexDraft ? `<section class="stack codex-preview"><label for="codex-preview">${t("پیش‌نمایش دستور Codex", "Codex prompt preview")}</label>
@@ -824,11 +832,28 @@ function documentFindings(results) {
 function documentPanel() {
   if (!documentPreview || loadedDocumentScope !== memoryScope()) return "";
   const id = encodeURIComponent(documentPreview.id);
+  const ocr = documentFormats.ocr;
+  const canOcr = ocr?.languages.length && (/[.](?:png|jpe?g|webp)$/iu.test(documentPreview.name) ||
+    (ocr.pdf && /[.]pdf$/iu.test(documentPreview.name)));
+  const ocrResult = documentOcr?.sourceId === documentPreview.id ? documentOcr : null;
   return `
     ${typeof documentPreview.text === "string"
       ? `<label class="field document-preview"><bdi>${safe(documentPreview.name)}</bdi>
         <textarea readonly rows="8" dir="auto" aria-label="${t("متن فایل", "File contents")}">${safe(documentPreview.text)}</textarea></label>`
-      : documentFindings([documentPreview])}
+      : documentPreview.localAsset ? `<bdi>${safe(documentPreview.name)}</bdi>` : documentFindings([documentPreview])}
+    ${canOcr ? `<form id="document-ocr" class="controls">
+      <label>${t("زبان OCR", "OCR language")} <select name="language">${ocr.languages.map((language) =>
+        `<option value="${language}" ${ocrResult?.language === language ? "selected" : ""}>${language === "fas" ? t("فارسی", "Persian") : t("انگلیسی", "English")}</option>`).join("")}</select></label>
+      <label>${t("جست‌وجو در متن استخراج‌شده", "Search extracted text")} <input name="query" dir="auto" maxlength="120"></label>
+      <button type="submit" class="outline">${t("استخراج متن محلی", "Extract text locally")}</button>
+      <small>${t("متن استخراج‌شده در جست‌وجوی خصوصی فضای کار پیدا می‌شود.", "Extracted text becomes searchable in your private workspace.")}</small>
+    </form>` : ""}
+    ${ocrResult ? `<section class="stack" aria-live="polite">
+      ${ocrResult.passages.map(({ label, text, confidence }) => `<p><bdi>${safe(label)} · ${confidence}%</bdi> <span dir="auto">${safe(text)}</span></p>`).join("") ||
+        `<p>${t("متنی یافت نشد.", "No matching text.")}</p>`}
+      ${ocrResult.truncated ? `<p>${t("بخشی از سند به دلیل محدودیت پردازش بررسی شد.", "Only part of the document was processed within the limits.")}</p>` : ""}
+      ${ocrResult.passages.length ? button("document-ocr-download", t("دانلود متن استخراج‌شده", "Download extracted text"), "outline") : ""}
+    </section>` : ""}
     ${documentPreview.image && session?.role === "creator"
       ? button("document-vision", t("پیش‌نمایش در بینایی جارویس", "Preview in JARVIS Vision")) : ""}
     <div class="controls">
@@ -838,7 +863,7 @@ function documentPanel() {
           `<option value="${safe(id)}">${safe(name)}</option>`).join("")}</select></label>
       ${button("document-move", t("انتقال", "Move"), "outline", !projectIds.size)}
     </div>
-    <div class="controls">
+    ${documentPreview.localAsset ? "" : `<div class="controls">
       <label class="field"><input id="document-question" maxlength="500" dir="auto" value="${safe(documentQuestion)}" aria-label="${t("پرسش دربارهٔ سند", "Document question")}" placeholder="${t("پرسش اختیاری دربارهٔ سند", "Optional document question")}"></label>
       <label>${t("مقایسه با", "Compare with")} <select id="document-compare">
         <option value="">${t("بدون سند دوم", "No second document")}</option>
@@ -847,7 +872,7 @@ function documentPanel() {
     </div>
     ${documentAnalysis ? documentFindings(documentAnalysis) : ""}
     ${documentFormats.write.length ? `<div class="controls">${documentFormats.write.map((format) =>
-      `<a class="outline" href="/api/documents?id=${id}&amp;report=${format}&amp;lang=${lang}">${t("دریافت گزارش", "Download report")} ${format.toUpperCase()}</a>`).join("")}</div>` : ""}`;
+      `<a class="outline" href="/api/documents?id=${id}&amp;report=${format}&amp;lang=${lang}">${t("دریافت گزارش", "Download report")} ${format.toUpperCase()}</a>`).join("")}</div>` : ""}`}`;
 }
 function workspaceSearchPanel() {
   if (!session || review) return "";
@@ -1030,7 +1055,8 @@ function studio() {
     "image.generate": t("تصویر", "Image"), "video.generate": t("ویدئو", "Video"),
     "audio.generate": t("صدا", "Audio"), "music.generate": t("موسیقی", "Music"),
   };
-  const providers = data?.registry.providers.filter(({ capability }) => capability !== "document.report") ?? [];
+  const providers = data?.registry.providers.filter(({ input }) => input === "prompt") ?? [];
+  const edits = data?.registry.providers.filter(({ input }) => input === "asset") ?? [];
   const selected = providers.find(({ revision }) => revision === studioProviderKey) ?? providers[0];
   const status = {
     queued: t("در صف", "Queued"), running: t("در حال تولید", "Generating"),
@@ -1042,6 +1068,28 @@ function studio() {
     ${button("studio-refresh", t("به‌روزرسانی", "Refresh"), "outline", Boolean(studioPending))}
     ${data ? `<ul>${Object.entries(labels).map(([capability, label]) => `<li>${label} · ${providers.some((p) => p.capability === capability)
       ? t("مسیر مصوب دارد", "Approved route available") : t("ارائه‌دهندهٔ مصوب ندارد", "No approved provider")}</li>`).join("")}</ul>` : ""}
+    ${edits.map(({ capability, formats }) => {
+      const image = capability === "image.edit", video = capability === "video.edit";
+      const pattern = image ? /[.](png|jpe?g|webp)$/iu : video ? /[.](mp4|webm)$/iu : /[.](wav|opus|mp3)$/iu;
+      const assets = data.sources.filter(({ name }) => pattern.test(name));
+      if (!assets.length) return "";
+      const choices = assets.map(({ id, name }) => `<option value="${safe(id)}">${safe(name)}</option>`).join("");
+      return `<details><summary>${image ? t("ویرایش تصویر", "Edit image") : video ? t("ویرایش ویدئو", "Edit video") : t("ویرایش صدا", "Edit audio")}</summary>
+        <form class="controls" data-media-edit="${capability}">
+        <label>${t("منبع خصوصی", "Private source")} <select name="source" required>${choices}</select></label>
+        <label>${t("قالب خروجی", "Output format")} <select name="format">${formats.map((format) => `<option>${format}</option>`).join("")}</select></label>
+        ${image ? `<label>${t("عرض", "Width")} <input name="width" type="number" value="320" min="2" max="640" step="2" required></label>
+          <label>${t("ارتفاع", "Height")} <input name="height" type="number" value="240" min="2" max="640" step="2" required></label>
+          <label><input type="checkbox" name="crop"> ${t("برش از مرکز", "Center crop")}</label>`
+          : `<label>${t("شروع به ثانیه", "Start in seconds")} <input name="start" type="number" value="0" min="0" max="600" step="0.25" required></label>
+          <label>${t("مدت به ثانیه", "Duration in seconds")} <input name="duration" type="number" value="3" min="0.25" max="${video ? 12 : 20}" step="0.25" required></label>
+          ${video ? `<label>${t("ویدئوی دوم همان پروژه", "Second clip in the same project")} <select name="secondSource"><option value="">${t("بدون ترکیب", "No composition")}</option>${choices}</select></label>
+            ${data.registry.localCaptions ? `<label>${t("زیرنویس ثابت", "Burned-in caption")} <input name="caption" dir="auto" maxlength="120"></label>
+            <label>${t("آغاز زیرنویس در خروجی", "Caption start within output")} <input name="captionFrom" type="number" min="0" max="12" step="0.1"></label>
+            <label>${t("پایان زیرنویس در خروجی", "Caption end within output")} <input name="captionUntil" type="number" min="0" max="12" step="0.1"></label>` : ""}`
+          : `<label>${t("ضریب بلندی", "Volume multiplier")} <input name="gain" type="number" value="1" min="0" max="2" step="0.1" required></label>`}`}
+        <button type="submit" class="primary">${t("پردازش محلی", "Process locally")}</button></form></details>`;
+    }).join("")}
     ${selected ? `<form id="studio-media" class="stack">
       <label>${t("مسیر تولید", "Generation route")} <select id="studio-provider">
         ${providers.map((p) => `<option value="${safe(p.revision)}"${p === selected ? " selected" : ""}>${labels[p.capability]} · ${safe(p.id)} · ${safe(p.model)}</option>`).join("")}
@@ -1069,6 +1117,7 @@ function studio() {
     ${studioAssetsOnly && !jobs.length ? `<p>${t("خروجی آماده‌ای وجود ندارد.", "No completed assets.")}</p>` : ""}
     ${jobs.map((job) => `<div class="work-row"><bdi>${safe(job.format)} · ${status[job.state]}</bdi>
       ${job.model ? `<bdi>${safe(job.provider)} · ${safe(job.model)}</bdi>` : ""}
+      ${job.state === "running" && Number.isFinite(job.processedSeconds) ? `<bdi>${job.processedSeconds.toFixed(1)} ${t("ثانیه پردازش شد", "seconds processed")}</bdi>` : ""}
       ${job.sourceName ? `<bdi>${safe(job.sourceName)}</bdi>` : ""}
       ${job.prompt ? `<p dir="auto">${safe(job.prompt)}</p>` : ""}
       ${job.error ? `<p>${safe(errorText(job.error))}</p>` : ""}
@@ -1084,7 +1133,7 @@ function scheduleStudioPoll() {
   if (page !== "studio" || !studioState?.jobs.some(({ state }) => ["queued", "running"].includes(state))) return;
   studioPoll = setTimeout(() => {
     if (page !== "studio") return;
-    if (document.hidden || document.activeElement?.closest("#studio-create,#studio-media")) scheduleStudioPoll();
+    if (document.hidden || document.activeElement?.closest("#studio-create,#studio-media,[data-media-edit]")) scheduleStudioPoll();
     else void updateStudio();
   }, 1500);
 }
@@ -1622,7 +1671,9 @@ function errorText(code) {
     workflow_invalid: t("پروژه و زمان آیندهٔ معتبر انتخاب کنید.", "Choose a project and a valid future time."),
     workflow_missing: t("زمان‌بندی در دسترس نیست.", "This schedule is unavailable."),
     workflow_limit: t("سهمیهٔ زمان‌بندی پر شده است.", "Your schedule limit is full."),
-    intent_invalid: t("درخواست پشتیبانی‌شده بنویسید؛ مانند «ساخت پروژه نمونه»، «ساخت وظیفه گزارش» یا «باز کردن سایت https://example.org».", "Try ‘create project Example’, ‘add task Report’, or ‘open website https://example.org’."),
+    intent_invalid: t("برای نمونه بنویسید «ساخت پروژه نمونه»، «ساخت وظیفه گزارش» یا «یادآوری وظیفه گزارش تا ۳۰ دقیقه دیگر».", "Try ‘create project Example’, ‘add task Report’, or ‘remind task Report in 30 minutes’."),
+    ocr_unavailable: t("پردازشگر OCR یا زبان انتخابی در دسترس نیست.", "The OCR worker or selected language is unavailable."),
+    ocr_failed: t("استخراج متن محلی کامل نشد.", "Local text extraction did not complete."),
     intent_missing: t("مهلت اقدام پایان یافته است؛ دوباره بازبینی کنید.", "The action expired. Review it again."),
     project_invalid: t("نام معتبر پروژه را وارد کنید.", "Enter a valid project name."),
     project_cap: t("حداکثر ۵۰ پروژه مجاز است.", "You can save up to 50 projects."),
@@ -2081,11 +2132,49 @@ app.addEventListener("submit", async (event) => {
     await meetingUI.submit(form);
     return;
   }
+  if (form.id === "document-ocr" && workspaceDocuments() && documentPreview) {
+    const requester = session, id = documentPreview.id, scope = memoryScope();
+    const fields = new FormData(form);
+    form.querySelector("button").disabled = true;
+    try {
+      const result = await api("documents", { operation: "ocr", id, language: fields.get("language"), query: fields.get("query") });
+      if (session === requester && workspaceDocuments() && documentPreview?.id === id && memoryScope() === scope) {
+        documentOcr = result;
+        render();
+      }
+    } catch (error) {
+      if (session === requester && workspaceDocuments() && documentPreview?.id === id && memoryScope() === scope) {
+        if (error.message === "auth") returnToGate();
+        else { feedback = errorText(error.message); render(); }
+      }
+    }
+    return;
+  }
+  if (form.dataset.mediaEdit && page === "studio") {
+    if (studioPending) return;
+    const fields = new FormData(form);
+    const capability = form.dataset.mediaEdit;
+    const secondSource = fields.get("secondSource");
+    const settings = capability === "image.edit"
+      ? { width: Number(fields.get("width")), height: Number(fields.get("height")), crop: fields.has("crop") }
+      : { start: Number(fields.get("start")), duration: Number(fields.get("duration")),
+        ...(capability === "video.edit" ? { caption: fields.get("caption") ?? "", compose: Boolean(secondSource),
+          ...(fields.get("captionFrom") ? { captionFrom: Number(fields.get("captionFrom")) } : {}),
+          ...(fields.get("captionUntil") ? { captionUntil: Number(fields.get("captionUntil")) } : {}) }
+          : { gain: Number(fields.get("gain")) }) };
+    const payload = { operation: "create", capability, format: fields.get("format"), source: fields.get("source"), lang,
+      settings, ...(secondSource ? { secondSource } : {}) };
+    const signature = JSON.stringify(payload);
+    if (studioRequest?.signature !== signature) studioRequest = { signature, id: crypto.randomUUID(), payload };
+    form.querySelector("button").disabled = true;
+    await updateStudio({ ...payload, requestId: studioRequest.id });
+    return;
+  }
   if (["studio-create", "studio-media"].includes(form.id) && page === "studio") {
     if (studioPending) return;
     const fields = new FormData(form);
     const media = form.id === "studio-media";
-    const providers = studioState?.registry.providers.filter(({ capability }) => capability !== "document.report") ?? [];
+    const providers = studioState?.registry.providers.filter(({ input }) => input === "prompt") ?? [];
     const provider = providers.find(({ revision }) => revision === studioProviderKey) ?? providers[0];
     if (media && !provider) return;
     const payload = {
@@ -2267,6 +2356,7 @@ async function updateDocuments(body) {
       if (!current()) return;
       documentPreview = { ...result, id: body.id };
       documentAnalysis = null;
+      documentOcr = null;
       documentQuestion = "";
       documentSecond = "";
     } else {
@@ -2709,6 +2799,11 @@ app.addEventListener("click", async (event) => {
     render();
     return;
   }
+  if (workspaceDocuments() && action === "document-ocr-download" && documentOcr?.sourceId === documentPreview?.id) {
+    downloadArtifact(documentOcr.passages.map(({ label, text }) => label + "\n" + text).join("\n\n"),
+      "text/plain;charset=utf-8", "jarvis-ocr.txt");
+    return;
+  }
   if (workspaceDocuments() && documentPreview && ["document-analyze", "document-vision"].includes(action)) {
     const requester = session;
     const preview = documentPreview;
@@ -2814,7 +2909,17 @@ app.addEventListener("click", async (event) => {
     downloadArtifact(notesCsv(visibleNotes(), lang), "text/csv;charset=utf-8", "jarvis-notes.csv");
     return;
   }
-  if (page === "main" && action === "memory-rank" && session?.chatAvailable) {
+  if (page === "main" && action.startsWith("context-skill-") && rankedMemory?.recommendations) {
+    const selected = rankedMemory.recommendations.find(({ id }) => id === action.slice(14));
+    if (!selected) return;
+    page = "workspace";
+    tab = "skills";
+    render();
+    await personalSkillsUI.click("personal-open-" + selected.id);
+    await personalSkillsUI.load();
+    return;
+  }
+  if (page === "main" && action === "memory-rank" && session && !review) {
     const message = draft.trim();
     if (!message) {
       app.querySelector("#draft")?.focus();
@@ -2826,12 +2931,12 @@ app.addEventListener("click", async (event) => {
     rankedMemory = null;
     control.disabled = true;
     try {
-      const { context } = await api("memory/context", { message, ...scope });
+      const { context, recommendations } = await api("memory/context", { message, ...scope });
       if (session !== requester || page !== "main" || draft.trim() !== message ||
           includeEarlierQuestions !== scope.includeHistory || includeBootstrap !== scope.includeBootstrap ||
           chatScope() !== scope.projectId || currentThread?.id !== scope.threadId) return;
-      rankedMemory = { message, scope, context };
-      chatFeedback = context.length ? "" : t("مورد مرتبطی پیدا نشد.", "No relevant memory found.");
+      rankedMemory = { message, scope, context, recommendations };
+      chatFeedback = context.length || recommendations?.length ? "" : t("مورد مرتبطی پیدا نشد.", "No relevant memory found.");
     } catch (error) {
       if (session !== requester) return;
       if (error.message === "auth") returnToGate();
@@ -3262,6 +3367,7 @@ app.addEventListener("input", (event) => {
     if (rankedMemory) {
       rankedMemory = null;
       app.querySelector("#ranked-context")?.remove();
+      app.querySelector("#skill-suggestions")?.remove();
     }
   }
   if (event.target.id === "document-question") documentQuestion = event.target.value;

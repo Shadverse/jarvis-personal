@@ -8,7 +8,7 @@ export const mediaFormats = {
   "audio.generate": { wav: "audio/wav", opus: "audio/ogg" },
   "music.generate": { wav: "audio/wav", opus: "audio/ogg" },
 };
-export const artifactTypes = Object.assign({}, reportTypes, ...Object.values(mediaFormats));
+export const artifactTypes = Object.assign({ jpeg: "image/jpeg", webp: "image/webp" }, reportTypes, ...Object.values(mediaFormats));
 export const maxArtifactBytes = 2 * 1024 * 1024;
 
 const key = /^[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,79}$/u;
