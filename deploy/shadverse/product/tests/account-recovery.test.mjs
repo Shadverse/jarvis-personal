@@ -18,6 +18,9 @@ test("verified recovery, remembered sessions and registration controls through P
   const member = { name: "member", password };
   await addUser(db, creator.name, password, "creator");
   await addUser(db, member.name, password, "member", invite(db));
+  await addUser(db, "othercreator", password, "creator");
+  const otherMember = { name: "othermember", password };
+  await addUser(db, otherMember.name, password, "member", invite(db));
   const reserved = createServer().listen(0, "127.0.0.1");
   await once(reserved, "listening");
   const port = reserved.address().port;
@@ -52,12 +55,14 @@ test("verified recovery, remembered sessions and registration controls through P
   const admin = await signIn(creator, false);
   const deviceOne = await signIn(member, true);
   const deviceTwo = await signIn(member, false);
+  const other = await signIn(otherMember, false);
+  assert.equal((await get("admin", await signIn({ ...creator, name: "othercreator" }, false))).status, 403);
   const pauseAll = { operation: "pause", target: "all" };
   assert.equal((await post("guardian", pauseAll, deviceOne)).status, 403);
   const stopped = await post("guardian", pauseAll, admin);
   assert.equal(stopped.status, 200);
   const { features } = await stopped.json();
-  assert.equal(features.length, 5);
+  assert.equal(features.length, 8);
   assert.ok(features.every(({ paused }) => paused));
   assert.equal((await post("guardian", { operation: "resume", target: "all" }, admin)).status, 400);
   assert.equal((await post("guardian", { operation: "resume", target: "inference" }, admin)).status, 200);
@@ -74,6 +79,78 @@ test("verified recovery, remembered sessions and registration controls through P
   assert.equal(JSON.stringify(administration).includes(code), false);
   assert.equal((await post("admin", { operation: "registration_revoke", ref: active[0].ref }, admin)).status, 200);
   assert.equal((await post("activate", { name: "visitor", password, code })).status, 400);
+
+  assert.equal((await get("voice/admission", deviceOne)).status, 503);
+  assert.equal((await post("guardian", { operation: "resume", target: "voice" }, admin)).status, 200);
+  assert.equal((await get("voice/admission", deviceOne)).status, 200);
+
+  const date = new Date(Date.now() + 32 * 86400_000).toISOString().slice(0, 10);
+  const offer = { operation: "plan_issue", account: member.name, plan: "pro", term: "monthly", date };
+  const issuePlan = async (plan = "pro", term = "monthly") => {
+    const response = await post("admin", { ...offer, plan, term }, admin);
+    assert.equal(response.status, 201);
+    return (await response.json()).code;
+  };
+  assert.equal((await post("admin", { ...offer, date: "2025-02-30" }, admin)).status, 400);
+  const firstCode = await issuePlan();
+  const planCode = await issuePlan("ultra", "annual");
+  const redeem = (code, actor = deviceOne) => post("subscription", { code }, actor);
+  assert.equal((await redeem(firstCode)).status, 400);
+  assert.equal((await redeem(planCode, other)).status, 400);
+  assert.equal((await redeem(planCode, { Cookie: deviceOne.Cookie })).status, 403);
+  const redemptions = await Promise.all([redeem(planCode), redeem(planCode)]);
+  assert.deepEqual(redemptions.map(({ status }) => status).sort(), [200, 400]);
+  assert.equal((await (await get("subscription", deviceOne)).json()).membership.plan, "ultra");
+  assert.equal((await get("meetings", deviceOne)).status, 200);
+
+  const create = (name) => post("actions", { action: "project.create", input: { name } }, deviceOne);
+  for (let i = 0; i < 5; i++) assert.equal((await create("Synthetic project " + i)).status, 200);
+  await post("memory", { operation: "add", text: "PRIVATE-F05-MARKER" }, deviceOne);
+  const down = await issuePlan("free");
+  assert.equal((await redeem(down)).status, 200);
+  assert.equal((await create("Over quota")).status, 409);
+  assert.equal((await get("meetings", deviceOne)).status, 403);
+  assert.equal((await (await get("actions", deviceOne)).json()).projects.length, 5);
+
+  const renewal = await issuePlan();
+  assert.equal((await redeem(renewal)).status, 200);
+  db.exec("UPDATE member_plans SET expires=0");
+  assert.equal((await get("meetings", deviceOne)).status, 403);
+  assert.equal((await (await get("subscription", deviceOne)).json()).membership.status, "expired");
+  const expiredCode = await issuePlan();
+  db.exec("UPDATE plan_codes SET expires=0 WHERE redeemed IS NULL AND revoked IS NULL");
+  assert.equal((await redeem(expiredCode)).status, 400);
+  const revokedCode = await issuePlan();
+  const adminSnapshot = async () => (await (await get("admin", admin)).json());
+  const snapshot = await adminSnapshot();
+  const pending = snapshot.planCodes.find((row) => !row.redeemed && !row.revoked && row.expires > Date.now());
+  assert.equal((await post("admin", { operation: "plan_revoke", ref: pending.ref }, admin)).status, 200);
+  assert.equal((await redeem(revokedCode)).status, 400);
+  assert.equal(snapshot.report.commercialMode, "test");
+  assert.equal(snapshot.report.actualProviderSpendMicros, null);
+  assert.equal(snapshot.report.revenueMicros, null);
+  assert.equal(snapshot.report.accounts.redeemed, 3);
+  assert.equal(snapshot.health.backup, null);
+  assert.equal(snapshot.health.officialLiveAcceptance, false);
+  assert.ok(snapshot.registration.redemptions.some(({ account }) => account === member.name));
+  assert.ok(snapshot.users.find(({ name }) => name === member.name).created);
+  assert.ok(snapshot.audit.some(({ operation }) => operation === "plan_issue"));
+  const serialized = JSON.stringify(snapshot);
+  for (const value of [planCode, revokedCode, password, "PRIVATE-F05-MARKER"]) assert.equal(serialized.includes(value), false);
+  const filtered = await (await get("admin?q=othermem", admin)).json();
+  assert.deepEqual(filtered.users.map(({ name }) => name), [otherMember.name]);
+
+  assert.equal((await post("guardian", { operation: "revoke", target: otherMember.name }, admin)).status, 200);
+  assert.equal((await get("session", other)).status, 401);
+  assert.equal((await post("guardian", { operation: "restore", target: otherMember.name }, admin)).status, 409);
+  const browserRecovery = { operation: "recovery_issue", account: member.name, verified: true };
+  const recovery = await post("admin", browserRecovery, admin);
+  assert.equal(recovery.status, 201);
+  assert.equal(JSON.stringify(await adminSnapshot()).includes((await recovery.json()).code), false);
+  db.prepare("UPDATE sessions SET authenticated=0 WHERE csrf=?").run(admin["X-CSRF-Token"]);
+  assert.equal((await post("admin", offer, admin)).status, 403);
+  assert.equal((await post("guardian", { operation: "pause", target: "voice" }, admin)).status, 200);
+  assert.equal((await post("guardian", { operation: "resume", target: "voice" }, admin)).status, 403);
 
   const old = issueRecovery(db, member.name);
   const fresh = issueRecovery(db, member.name);
@@ -121,6 +198,28 @@ test("verified recovery, remembered sessions and registration controls through P
     assert.ok(cookie.httpOnly && cookie.secure && cookie.expires * 1000 > Date.now());
     const storage = await page.evaluate(() => [...Object.values(localStorage), ...Object.values(sessionStorage)]);
     assert.ok(!storage.includes(password));
+    const portal = await browser.newPage();
+    await portal.goto(origin + "/login");
+    await portal.locator("#auth [name=name]").fill(creator.name);
+    await portal.locator("#auth [name=password]").fill(password);
+    await portal.locator("#auth [type=submit]").click();
+    await portal.locator('nav [data-action="admin"]').click();
+    await portal.locator("#admin-overview").waitFor();
+    const issueForm = portal.locator("#admin-plan-issue");
+    await issueForm.locator("[name=account]").fill(browserAccount);
+    await issueForm.locator("[name=plan]").selectOption("pro");
+    await issueForm.locator("[name=date]").fill(date);
+    portal.once("dialog", (dialog) => dialog.accept());
+    await issueForm.locator("[type=submit]").click();
+    const delivered = portal.locator("#admin-codes input[readonly]");
+    await delivered.waitFor();
+    const grant = await delivered.inputValue();
+    await portal.locator('[data-action="registration-hide"]').click();
+    assert.equal(await delivered.count(), 0);
+    await page.locator('nav [data-action="plans"]').click();
+    await page.locator("#plan-redeem [name=code]").fill(grant);
+    await page.locator("#plan-redeem [type=submit]").click();
+    await page.locator(".surface h2").getByText("Pro", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }

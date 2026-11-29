@@ -34,7 +34,11 @@ unset gate_password
 
 Use `node manage.mjs invite` privately to issue a one-use member code valid for 24 hours. Choose the activation entry on the login screen. Use `node manage.mjs revoke NAME` to invalidate all existing sessions for an account. Revocation permits a later password login.
 
-For browser-based revocation, set `JARVIS_SESSION_ADMIN` to the exact Creator account name and restart the private product service. If unset, the configured Creator Gateway account owns the capability. It is unavailable if neither identity is configured. The Creator administration panel can revoke member sessions and shows the ten most recent revocations. The database retains the latest 200 events. Revocation denies subsequent authenticated requests with those sessions and permits a new password login. Use the service operator command for Creator-session revocation.
+For the Creator Command Center, set `JARVIS_SESSION_ADMIN` to the exact Creator account name and restart the private product service. If unset, the configured Creator Gateway account owns the capability. It is unavailable if neither identity is configured. The Creator administration panel can revoke member sessions and shows the ten most recent revocations. The database retains the latest 200 events. Revocation denies subsequent authenticated requests with those sessions and permits a new password login. Use the service operator command for Creator-session revocation.
+
+Open Creator administration after signing in through Persian Gate. The overview covers the current instance. Use Accounts for suspension, reactivation, session revocation, permanent revocation and operator-verified recovery. Sign in again before sensitive mutations if the current session is more than 15 minutes old. Use Plans and Codes to issue account-bound Free, Pro or Ultra test grants with an explicit UTC end date. The member redeems the code under Plans. An expired local grant applies Free limits. Accounts with no local grant retain their existing permissions. Commercial tenants still use the isolated operator procedure. [Customer runtime](CUSTOMER_RUNTIME.md) · [Guardian](GUARDIAN.md)
+
+Health reports the running build hash and installed schema. A local prepared version is shown as the running release only when its commit matches the build. Backup status and pending signed updates require operator evidence. [Release center](RELEASE_CENTER.md)
 
 ## What each screen can do
 

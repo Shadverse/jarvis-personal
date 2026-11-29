@@ -46,3 +46,7 @@ Routine engineering work continues independently.
 ## F04 visual direction
 
 The Creator approved **SHADVERSE Cinematic Glass UI** as the design direction for F07 and F08. ORBIT OS, GLIMMER, NEXUS, ARWES and AETHER are candidate references. Code and asset reuse require documented repository, license, demo, maintenance, compatibility and attribution checks. F04 is authorized for functional development. [Visual design plan](VISUAL_DESIGN_PLAN.md)
+
+## F05 commercial controls
+
+Free, Pro and Ultra are approved for local test administration. Each commercial customer requires an independent runtime, state, and provider admission. Billing, settlement, production enrollment and live provisioning require separate authorization. Revenue stays unavailable until authorized settlement records exist. F06 needs a separate instruction.

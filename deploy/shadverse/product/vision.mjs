@@ -121,6 +121,7 @@ export async function openVision(db, creatorGateway, productPort, path) {
   return {
     available: () => Date.now() < expires && registry.hasTextRoute(),
     limits: { imageBytes, imageSide, sessionMs, reuse },
+    clearReviews() { contexts.clear(); },
     clear(sessionId, contextId) {
       if (contextId !== undefined && contexts.get(sessionId)?.id !== contextId) return;
       contexts.delete(sessionId);

@@ -1,6 +1,6 @@
 import { validName } from "./auth.mjs";
 
-const features = ["inference", "device_actions", "meeting_audio", "studio", "skill_review"];
+const features = ["inference", "voice", "vision", "research", "device_actions", "meeting_audio", "studio", "skill_review"];
 
 export function openGuardian(db) {
   db.exec(`
@@ -15,8 +15,10 @@ export function openGuardian(db) {
   for (const { feature } of paused) controllers.get(feature)?.abort();
   const pause = db.prepare("INSERT OR IGNORE INTO guardian_pauses VALUES (?)");
   const resume = db.prepare("DELETE FROM guardian_pauses WHERE feature=?");
-  const member = db.prepare("SELECT id,name FROM users WHERE role='member' AND name=?");
-  const suspend = db.prepare("INSERT OR IGNORE INTO member_suspensions VALUES (?,?)");
+  const member = db.prepare("SELECT u.id,u.name,s.revoked FROM users u LEFT JOIN member_suspensions s ON s.user=u.id WHERE u.role='member' AND u.name=?");
+  const suspend = db.prepare("INSERT OR IGNORE INTO member_suspensions(user,suspended) VALUES (?,?)");
+  const revoke = db.prepare(`INSERT INTO member_suspensions(user,suspended,revoked) VALUES (?,?,?)
+    ON CONFLICT(user) DO UPDATE SET revoked=excluded.revoked WHERE member_suspensions.revoked IS NULL`);
   const restore = db.prepare("DELETE FROM member_suspensions WHERE user=?");
   const invalidate = db.prepare("DELETE FROM sessions WHERE user=?");
   const record = db.prepare("INSERT INTO guardian_audit (actor,operation,target,time) VALUES (?,?,?,?)");
@@ -42,19 +44,26 @@ export function openGuardian(db) {
       const scopes = emergency ? features : [body?.target];
       if (!body || Object.keys(body).length !== 2 ||
           (feature ? !emergency && !features.includes(body.target)
-            : !["suspend", "restore"].includes(operation) || !validName(body.target)))
+            : !["suspend", "restore", "revoke"].includes(operation) || !validName(body.target)))
         return { status: 400, error: "guardian_invalid" };
       const target = feature ? null : member.get(body.target);
       if (!feature && !target) return { status: 404, error: "guardian_member_missing" };
+      if (operation === "restore" && target?.revoked) return { status: 409, error: "account_revoked" };
       const now = Date.now();
       let changed;
       db.exec("BEGIN IMMEDIATE");
       try {
         changed = feature ? scopes.reduce((total, scope) => total +
           (operation === "pause" ? pause : resume).run(scope).changes, 0)
-          : operation === "suspend" ? suspend.run(target.id, now).changes : restore.run(target.id).changes;
+          : operation === "suspend" ? suspend.run(target.id, now).changes
+            : operation === "revoke" ? revoke.run(target.id, now, now).changes : restore.run(target.id).changes;
         if (changed) {
-          if (operation === "suspend") invalidate.run(target.id);
+          if (operation === "suspend" || operation === "revoke") {
+            invalidate.run(target.id);
+            db.prepare("DELETE FROM account_recovery WHERE user=?").run(target.id);
+            if (operation === "revoke")
+              db.prepare("UPDATE plan_codes SET revoked=? WHERE owner=? AND redeemed IS NULL AND revoked IS NULL").run(now, target.id);
+          }
           record.run(actor, operation, target?.name ?? body.target, now);
           prune.run();
         }

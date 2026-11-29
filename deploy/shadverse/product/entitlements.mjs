@@ -36,6 +36,10 @@ export function openEntitlements(db) {
   }
   return {
     read,
+    applyGrant(plan, term, expires, now) {
+      update.run(plan, term, expires, "active");
+      audit.run(now, "activate", plan, term, expires, "active");
+    },
     active() {
       return read().status === "active";
     },
@@ -72,6 +76,8 @@ export function openEntitlements(db) {
         if (plan !== current.plan || term !== current.term || expires !== current.expires || status !== current.status) {
           update.run(plan, term, expires, status);
           audit.run(now, operation, plan, term, expires, status);
+          if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='plan_codes'").get())
+            db.prepare("UPDATE plan_codes SET revoked=? WHERE redeemed IS NULL AND revoked IS NULL").run(now);
           db.exec(`DELETE FROM customer_entitlement_audit WHERE id < (
             SELECT id FROM customer_entitlement_audit ORDER BY id DESC LIMIT 1 OFFSET 199
           )`);

@@ -20,6 +20,7 @@ import {
   recoverAccount,
   registrationView,
   changeRegistration,
+  issueRecovery,
   memberRevocations,
   revokeMemberSessions,
 } from "./auth.mjs";
@@ -37,7 +38,9 @@ import { documentReport, reportTypes } from "./document-report.mjs";
 import { loadDocumentProcessor } from "./document-processing.mjs";
 import { documentBodyLimit, openDocuments } from "./documents.mjs";
 import { openEntitlements } from "./entitlements.mjs";
+import { openPlanCodes } from "./plan-codes.mjs";
 import { loadGateway, postResponses, probeResponses, readGatewayJson } from "./gateway.mjs";
+import { openCommandCenter } from "./command-center.mjs";
 import { openGuardian } from "./guardian.mjs";
 import { openIntegrations } from "./integrations.mjs";
 import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
@@ -62,10 +65,12 @@ const customer = customerRuntime();
 const db = openStore(process.env.JARVIS_STATE, customer);
 const guardian = customer ? null : openGuardian(db);
 const entitlements = customer ? openEntitlements(db) : null;
-const limits = entitlements ? () => entitlements.read().limits : undefined;
+const planCodes = openPlanCodes(db, entitlements);
+const membership = (owner) => entitlements?.read() ?? planCodes.read(owner);
+const limits = (owner) => membership(owner)?.limits ?? { projects: 50, notes: 100, files: 50, storageBytes: 10485760 };
 const conversations = openConversations(db);
 const documentProcessor = customer ? null : await loadDocumentProcessor();
-const actions = openActions(db, limits && (() => limits().projects));
+const actions = openActions(db, (owner) => limits(owner).projects);
 const documents = openDocuments(db, documentProcessor, limits);
 const studio = customer ? null : openStudio(db, documents, documentProcessor, () => guardian.signal("studio"));
 const meetings = openMeetings(db, actions, documentProcessor);
@@ -73,9 +78,9 @@ const meetingAudio = openMeetingAudio(db, meetings);
 const audioValidation = openMeetingAudioValidation({
   validator: await loadMeetingAudioValidator(), meetings, audio: meetingAudio,
 });
-const workflows = openWorkflows(db);
+const workflows = openWorkflows(db, !customer);
 const actionIntents = openActionIntents(actions);
-const memory = openMemory(db, limits && (() => limits().notes));
+const memory = openMemory(db, (owner) => limits(owner).notes);
 const integrations = openIntegrations(db);
 const port = Number(process.env.PORT || 3000);
 const origin = new URL(process.env.JARVIS_ORIGIN || `http://localhost:${port}`);
@@ -147,13 +152,14 @@ const meetingPipeline = openMeetingPipeline({
 });
 const sessionAdmin = process.env.JARVIS_SESSION_ADMIN?.toLowerCase() ?? gateway?.creator;
 const canRevokeMembers = (user) =>
-  user.role === "creator" && user.name.toLowerCase() === sessionAdmin;
+  !customer && user.role === "creator" && user.name.toLowerCase() === sessionAdmin;
 const deviceAdmin = process.env.JARVIS_DEVICES_ADMIN?.toLowerCase() ?? gateway?.creator;
 const research = customer ? null : await openResearch(gateway, port).catch(() => {
   console.error("Restricted research admission is invalid. Research dispatch is disabled.");
   return null;
 });
 const researchHistory = customer ? null : openResearchHistory(db);
+const commandCenter = customer ? null : openCommandCenter(db);
 const searchWorkspace = openWorkspaceSearch(db, { customer: Boolean(customer) });
 const customerGateway = customer ? await loadCustomerGateway(customer).catch(() => {
   console.error("Customer intelligence Gateway profile invalid; inference remains closed.");
@@ -166,7 +172,7 @@ const conversationGateway = customer ? customerGateway : gateway;
 const models = modelPolicy && createModelRegistry(db, modelPolicy);
 const customerRoutes = new Set([
   "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
-  "/api/actions", "/api/workspace/search", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
+  "/api/actions", "/api/subscription", "/api/workspace/search", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
   "/api/devices", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
 ]);
 if (customerGateway && models) {
@@ -196,6 +202,8 @@ function entitlementView() {
     },
   } : current;
 }
+const featurePaused = (scope) => Boolean(guardian?.signal(scope).aborted);
+const allowsMeetings = (user) => membership(user.userId)?.limits.meetings ?? user.role === "creator";
 const sessionInfo = (user) => ({
   name: user.name,
   role: user.role,
@@ -206,9 +214,11 @@ const sessionInfo = (user) => ({
   ...(customer ? { chatConnection: entitlementView().intelligence.status === "configured" ? "configured" : "closed" } : {}),
   ...(canChat(user) ? { chatConnection: guardian?.signal("inference").aborted ? "paused"
     : models?.hasTextRoute() ? "configured" : localReview && !models ? "local_bridge" : "closed" } : {}),
-  ...(canChat(user) ? { modelAdmin: true } : {}),
-  vision: canChat(user) && vision?.available() && !guardian?.signal("inference").aborted ? vision.limits : null,
-  research: canChat(user) && Boolean(research?.available()) && !guardian?.signal("inference").aborted,
+  ...(canChat(user) && canRevokeMembers(user) ? { modelAdmin: true } : {}),
+  ...(user.role === "member" && !customer ? { membership: planCodes.read(user.userId) } : {}),
+  voicePaused: featurePaused("voice"),
+  vision: canChat(user) && vision?.available() && !featurePaused("vision") && !featurePaused("inference") ? vision.limits : null,
+  research: canChat(user) && Boolean(research?.available()) && !featurePaused("research") && !featurePaused("inference"),
   ...(canChat(user) ? { researchHistory: true } : {}),
   bootstrap: canBootstrap(user),
   sessionAdmin: canRevokeMembers(user),
@@ -227,12 +237,13 @@ const hasRelease = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AN
 const preparedRelease = hasRelease && db.prepare(
   "SELECT version, commit_hash AS sourceCommit FROM jarvis_release_migrations ORDER BY schema DESC LIMIT 1",
 ).get();
+const buildRelease = sourceCommit && preparedRelease?.sourceCommit === sourceCommit ? preparedRelease : null;
 const studioInstalled = documentProcessor?.write.some((format) => Object.hasOwn(reportTypes, format));
 function guideProfile(user) {
   if (!user) return {};
   const creator = !customer && user.role === "creator";
-  const tier = entitlements?.read();
-  const meeting = creator || tier?.limits.meetings ? "local" : customer ? "plan" : "permission";
+  const tier = membership(user.userId);
+  const meeting = allowsMeetings(user) ? "local" : tier ? "plan" : "permission";
   const audio = meeting === "local" && guardian?.signal("meeting_audio").aborted ? "paused" : meeting;
   const paused = guardian?.signal("inference").aborted;
   const inference = (runtime) => customer ? "unavailable"
@@ -241,7 +252,9 @@ function guideProfile(user) {
   const chat = customer && canUseCustomerIntelligence(user) && models.hasPersianRoute(tier.plan)
     ? "configured" : inference(gateway && canChat(user) && models?.hasPersianRoute());
   return {
-    signedIn: true, chat, voice: customer ? "unavailable" : chat, vision: inference(vision?.available()), research: inference(research?.available()),
+    signedIn: true, chat, voice: customer ? "unavailable" : featurePaused("voice") ? "paused" : chat,
+    vision: featurePaused("vision") ? "paused" : inference(vision?.available()),
+    research: featurePaused("research") ? "paused" : inference(research?.available()),
     researchHistory: canChat(user) ? "local" : "permission",
     visionPreview: creator ? "local" : "permission",
     meeting, audio, validation: audio === "local" && !audioValidation.available ? "unavailable" : audio,
@@ -374,6 +387,12 @@ const server = createServer(async (req, res) => {
       return json(session ? 403 : 401, { error: session ? "forbidden" : "auth" });
     if (req.method === "GET") {
       if (!session) return json(401, { error: "auth" });
+      if (path === "/api/voice/admission")
+        return featurePaused("voice") ? json(503, { error: "feature_paused" }) : json(200, { admitted: true });
+      if (path === "/api/subscription") {
+        if (session.role !== "member") return json(403, { error: "forbidden" });
+        return json(200, { membership: customer ? entitlementView() : planCodes.read(session.userId), commercialMode: "test" });
+      }
       if (path === "/api/entitlement" && entitlements) return json(200, entitlementView());
       if (path === "/api/conversation/routing") {
         if (!canUseCustomerIntelligence(session)) return json(403, { error: "forbidden" });
@@ -450,13 +469,13 @@ const server = createServer(async (req, res) => {
         return json(actionStatus(result), result);
       }
       if (path === "/api/meeting-pipeline") {
-        if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+        if (!allowsMeetings(session))
           return json(403, { error: "plan_required" });
         const { status, ...result } = meetingPipeline.catalog(session.userId, url.searchParams.get("meeting"));
         return json(status, { ...result, audioValidation: audioValidation.available });
       }
       if (path === "/api/meeting-audio") {
-        if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+        if (!allowsMeetings(session))
           return json(403, { error: "plan_required" });
         const id = url.searchParams.get("take");
         const { status, bytes, ...result } = id
@@ -471,7 +490,7 @@ const server = createServer(async (req, res) => {
         return res.end(bytes);
       }
       if (path === "/api/meetings") {
-        if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+        if (!allowsMeetings(session))
           return json(403, { error: "plan_required" });
         const id = url.searchParams.get("id");
         const format = url.searchParams.get("export");
@@ -555,7 +574,7 @@ const server = createServer(async (req, res) => {
         return json(200, { notes: memory.list(session.userId, projectId) });
       }
       if (path === "/api/models") {
-        if (!canChat(session)) return json(403, { error: "forbidden" });
+        if (!canChat(session) || !canRevokeMembers(session)) return json(403, { error: "forbidden" });
         return json(200, models?.inspect() ?? { status: "unconfigured" });
       }
       if (path === "/api/research/history") {
@@ -569,22 +588,25 @@ const server = createServer(async (req, res) => {
         return json(200, guardian.view());
       }
       if (path === "/api/admin") {
-        if (session.role !== "creator") return json(403, { error: "forbidden" });
+        if (!canRevokeMembers(session)) return json(403, { error: "forbidden" });
+        if (rateLimit(db, "command-center/" + session.userId, 90)) return json(429, { error: "limit" });
+        const query = url.searchParams.get("q") ?? "", after = url.searchParams.get("after") ?? "";
+        if (query.length > 48 || (after && !validName(after))) return json(400, { error: "invalid" });
         return json(200, {
-          users: db.prepare("SELECT name,role FROM users ORDER BY name").all(),
-          ...(canRevokeMembers(session) ? {
-            revocations: memberRevocations(db),
-            registration: registrationView(db),
-            health: {
-              sourceCommit, uptimeSeconds: Math.floor(process.uptime()), rssBytes: process.memoryUsage.rss(),
-              inference: guardian.signal("inference").aborted ? "paused"
-                : !gateway ? "closed"
-                  : !models && localReview ? "legacy"
-                    : !models ? "closed"
-                    : models.hasPersianRoute() ? "configured" : "closed",
-              documentWorker: Boolean(documentProcessor), audioValidator: audioValidation.available,
-            },
-          } : {}),
+          ...commandCenter.accounts(query, after), report: commandCenter.report(),
+          plans: commandCenter.plans, planCodes: planCodes.view(), audit: commandCenter.audit(),
+          revocations: memberRevocations(db), registration: registrationView(db),
+          health: {
+            sourceCommit, guideVersion, version: buildRelease?.version ?? null,
+            preparedRelease: preparedRelease || null,
+            channel: buildRelease ? (buildRelease.version.includes("-") ? "preview" : "stable") : null,
+            schema: db.prepare("PRAGMA user_version").get().user_version,
+            node: process.versions.node, uptimeSeconds: Math.floor(process.uptime()), rssBytes: process.memoryUsage.rss(),
+            inference: featurePaused("inference") ? "paused" :
+              models?.hasPersianRoute() ? "configured" : gateway && !models && localReview ? "legacy" : "closed",
+            documentWorker: Boolean(documentProcessor), audioValidator: audioValidation.available,
+            backup: null, pendingUpdate: null, officialLiveAcceptance: false,
+          },
         });
       }
       return json(404, { error: "missing" });
@@ -610,6 +632,7 @@ const server = createServer(async (req, res) => {
     const manageWorkflows = path === "/api/workflows";
     const manageDevices = path === "/api/devices";
     const executeDevice = path === "/api/device-actions";
+    const redeemSubscription = path === "/api/subscription";
     const manageAccounts = path === "/api/admin";
     const manageGuardian = path === "/api/guardian";
     const reviewSkills = path === "/api/skills/review";
@@ -636,6 +659,7 @@ const server = createServer(async (req, res) => {
       executeDevice ||
       manageBootstrap ||
       manageAccounts ||
+      redeemSubscription ||
       manageGuardian ||
       reviewSkills ||
       manageIntegrations ||
@@ -648,7 +672,7 @@ const server = createServer(async (req, res) => {
       if (req.headers["x-csrf-token"] !== session.csrf) return json(403, { error: "csrf" });
       if (manageGuardian && (!guardian || !canRevokeMembers(session)))
         return json(403, { error: "forbidden" });
-      if (manageAccounts && !canRevokeMembers(session)) return json(403, { error: "forbidden" });
+      if ((manageAccounts || manageModels) && !canRevokeMembers(session)) return json(403, { error: "forbidden" });
       if (manageBootstrap && !canBootstrap(session)) return json(403, { error: "forbidden" });
       if (path === "/api/logout") {
         vision?.clear(session.id);
@@ -671,8 +695,11 @@ const server = createServer(async (req, res) => {
       if (pending >= 4 || rateLimit(db, "ip/" + client, 40))
         return json(429, { error: "limit" });
     }
-    const safety = chat || visionRequest || researchRequest ? guardian?.signal("inference")
-      : executeDevice ? guardian?.signal("device_actions") : undefined;
+    let safety = executeDevice ? guardian?.signal("device_actions") : undefined;
+    if (guardian && (chat || visionRequest || researchRequest)) {
+      const global = guardian.signal("inference");
+      safety = visionRequest || researchRequest ? AbortSignal.any([global, guardian.signal(visionRequest ? "vision" : "research")]) : global;
+    }
     if (safety?.aborted) return json(503, { error: "feature_paused" });
     if (visionRequest && !vision) return json(503, { error: "vision_unavailable" });
     const chunks = [];
@@ -697,6 +724,22 @@ const server = createServer(async (req, res) => {
     } catch {
       return json(400, { error: "invalid" });
     }
+    if (chat && body?.channel !== undefined) {
+      if (body.channel !== "voice" || customer) return json(403, { error: "forbidden" });
+      safety = AbortSignal.any([safety, guardian.signal("voice")]);
+    }
+    if ((manageAccounts || (manageGuardian && body?.operation !== "pause") ||
+        (manageModels && body?.operation !== "probe") || reviewSkills) &&
+        (!session.authenticated || Date.now() - session.authenticated >= 15 * 60_000))
+      return json(403, { error: "recent_login" });
+    if (redeemSubscription) {
+      if (session.role !== "member") return json(403, { error: "forbidden" });
+      if (Object.keys(body ?? {}).length !== 1 || !validCode(body?.code)) return json(400, { error: "activation" });
+      if (rateLimit(db, "plan-code/" + session.userId, 12)) return json(429, { error: "limit" });
+      if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
+      const current = planCodes.redeem(session.userId, body.code);
+      return current ? json(200, { membership: customer ? entitlementView() : current, commercialMode: "test" }) : json(400, { error: "activation" });
+    }
     if (reviewSkills) {
       if (!canInspectSkills(session) || !skillApprovals) return json(403, { error: "forbidden" });
       if (rateLimit(db, "skill-review/" + session.userId, 20)) return json(429, { error: "limit" });
@@ -707,6 +750,8 @@ const server = createServer(async (req, res) => {
     if (manageGuardian) {
       const { status, ...result } = guardian.change(session.userId, body);
       if (status === 200 && body.operation === "pause") {
+        if (["vision", "inference", "all"].includes(body.target)) vision?.clearReviews();
+        if (["research", "inference", "all"].includes(body.target)) research?.clearReviews();
         if (["meeting_audio", "all"].includes(body.target)) meetingAudio.interruptAll();
         if (["studio", "all"].includes(body.target)) studio?.pause();
         if (["skill_review", "all"].includes(body.target)) skillApprovals?.revokeAll();
@@ -716,6 +761,29 @@ const server = createServer(async (req, res) => {
     if (safety?.aborted) return json(503, { error: "feature_paused" });
     if (manageAccounts) {
       const operation = body?.operation;
+      if (operation === "plan_issue" || operation === "plan_revoke" || operation === "recovery_issue") {
+        if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error: "auth" });
+        if (rateLimit(db, "commercial-admin/" + session.userId, 20)) return json(429, { error: "limit" });
+        if (operation === "plan_issue" && Object.keys(body).length === 5) {
+          const { status, ...result } = planCodes.issue(body);
+          if (status === 201) commandCenter.record(session.userId, operation, body.account.toLowerCase());
+          return json(status, result);
+        }
+        if (operation === "plan_revoke" && Object.keys(body).length === 2 &&
+            typeof body.ref === "string" && /^[a-f0-9-]{36}$/u.test(body.ref)) {
+          const { status, ...result } = planCodes.revoke(body.ref);
+          if (status === 200) commandCenter.record(session.userId, operation, body.ref);
+          return json(status, result);
+        }
+        if (operation === "recovery_issue" && Object.keys(body).length === 3 && body.verified === true &&
+            validName(body.account)) {
+          const code = issueRecovery(db, body.account, true);
+          if (!code) return json(404, { error: "member_missing" });
+          commandCenter.record(session.userId, operation, body.account.toLowerCase());
+          return json(201, { code });
+        }
+        return json(400, { error: "invalid" });
+      }
       if (operation === "registration_issue" || operation === "registration_revoke") {
         const issuing = operation === "registration_issue";
         if (Object.keys(body).length !== (issuing ? 1 : 2) ||
@@ -883,7 +951,7 @@ const server = createServer(async (req, res) => {
       return json(status, result);
     }
     if (manageWorkflows) {
-      if (entitlements && body?.operation === "schedule" && !entitlements.allowsWorkflows())
+      if (body?.operation === "schedule" && membership(session.userId)?.limits.workflows === false)
         return json(403, { error: "plan_required" });
       const result = workflows.change(session.userId, body);
       if (!result.error) return json(200, result);
@@ -901,7 +969,7 @@ const server = createServer(async (req, res) => {
     if (processMeeting) {
       if (getSession(db, req.headers.cookie)?.id !== session.id ||
           (entitlements && !entitlements.active())) return json(401, { error: "auth" });
-      if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+      if (!allowsMeetings(session))
         return json(403, { error: "plan_required" });
       if (body?.operation === "cancel_validation" && Object.keys(body).length === 1) {
         const { status, ...result } = audioValidation.cancel(session);
@@ -920,7 +988,7 @@ const server = createServer(async (req, res) => {
           return { status: 429, error: "limit" };
         return audioValidation.run(session, meeting, take,
           () => getSession(db, req.headers.cookie)?.id === session.id &&
-            (!entitlements || (entitlements.active() && entitlements.read().limits.meetings)),
+            (!entitlements || entitlements.active()) && allowsMeetings(session),
           safety ? AbortSignal.any([safety, cancellation.signal]) : cancellation.signal);
       };
       try {
@@ -937,8 +1005,8 @@ const server = createServer(async (req, res) => {
     if (captureMeeting) {
       if (getSession(db, req.headers.cookie)?.id !== session.id ||
           (entitlements && !entitlements.active())) return json(401, { error: "auth" });
-      const plan = entitlements?.read();
-      if (plan ? !plan.limits.meetings : session.role !== "creator")
+      const plan = membership(session.userId);
+      if (!allowsMeetings(session))
         return json(403, { error: "plan_required" });
       if (guardian?.signal("meeting_audio").aborted && !["delete", "cancel", "interrupt", "stop"].includes(body?.operation))
         return json(503, { error: "feature_paused" });
@@ -946,7 +1014,7 @@ const server = createServer(async (req, res) => {
       return json(status, result);
     }
     if (manageMeetings) {
-      if (entitlements ? !entitlements.read().limits.meetings : session.role !== "creator")
+      if (!allowsMeetings(session))
         return json(403, { error: "plan_required" });
       const { status, ...result } = meetings.change(session.userId, body);
       return json(status, result);
@@ -964,7 +1032,7 @@ const server = createServer(async (req, res) => {
       if (rateLimit(db, "workspace-search/" + session.userId, 60)) return json(429, { error: "limit" });
       const results = searchWorkspace(session.userId, body.query, project, {
         conversations: Boolean(customer || session.role === "creator"),
-        meetings: entitlements ? entitlements.read().limits.meetings : session.role === "creator",
+        meetings: allowsMeetings(session),
         research: canChat(session),
       });
       return results ? json(200, { results }) : json(400, { error: "workspace_query" });
@@ -1063,6 +1131,8 @@ const server = createServer(async (req, res) => {
       const changed = body?.operation === "provider_pause" && Object.keys(body).length === 3
         ? models.setProviderPaused(body.provider, body.paused) : models.setPaused(body?.id, body?.paused);
       if (!changed) return json(400, { error: "invalid" });
+      commandCenter.record(session.userId, body.operation === "provider_pause" ? "provider_pause" : "model_pause",
+        (body.operation === "provider_pause" ? body.provider : body.id) + (body.paused ? ":paused" : ":resumed"));
       return json(200, models.inspect());
     }
     if (chat) {

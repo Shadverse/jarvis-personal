@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openActions } from "../actions.mjs";
+import { openPlanCodes } from "../plan-codes.mjs";
 import { openDocuments } from "../documents.mjs";
 import { openSkillApprovals } from "../skill-review.mjs";
 import { openStudio } from "../studio.mjs";
@@ -103,6 +104,13 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
   const session = await login(source, "creator", password);
   assert.ok(issueRecovery(source, "creator"));
   const owner = source.prepare("SELECT id FROM users WHERE name=?").get("creator").id;
+  await addUser(source, "fixture-member", password, "member", invite(source));
+  const memberId = source.prepare("SELECT id FROM users WHERE name='fixture-member'").get().id;
+  const plans = openPlanCodes(source);
+  const date = new Date(Date.now() + 31 * 86400_000).toISOString().slice(0, 10);
+  const planOffer = { account: "fixture-member", plan: "pro", term: "monthly", date };
+  assert.equal(plans.redeem(memberId, plans.issue(planOffer).code).plan, "pro");
+  const pendingPlanCode = plans.issue({ ...planOffer, plan: "ultra" }).code;
   openActions(source);
   const documents = openDocuments(source, null);
   const uploaded = Buffer.from("حفظ بایت‌های آزمایشی");
@@ -162,6 +170,10 @@ test("signed preparation and rollback preserve documents and Studio artifacts in
   for (const [dir, migrated] of [[prepared, true], [rollback, false]]) {
     const db = openStore(dir);
     try {
+      const restoredPlans = openPlanCodes(db);
+      assert.equal(restoredPlans.read(memberId).plan, "pro");
+      assert.equal(restoredPlans.redeem(memberId, pendingPlanCode), null);
+      assert.ok(restoredPlans.view().some(({ revoked, plan }) => revoked && plan === "ultra"));
       const stored = openDocuments(db, null).get(owner, doc.id);
       assert.deepEqual(Buffer.from(stored.payload), uploaded);
       assert.deepEqual(Buffer.from(db.prepare("SELECT result FROM studio_jobs WHERE id='synthetic-artifact'").get().result), artifact);

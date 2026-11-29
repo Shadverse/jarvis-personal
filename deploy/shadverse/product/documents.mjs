@@ -88,7 +88,7 @@ export function openDocuments(db, processor, limits = () => ({ files: 50, storag
         if (validated.error) return validated.error;
       }
       if (projectId !== null && !project.get(owner, projectId)) return "project_missing";
-      const { files, storageBytes } = limits();
+      const { files, storageBytes } = limits(owner);
       return insert.run(
         randomUUID(),
         owner,

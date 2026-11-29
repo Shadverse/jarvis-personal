@@ -471,3 +471,12 @@ F03 targeted regression passed 15 of 15 tests. The dedicated Research suite pass
 - Persian ASR, speaker separation and automated suggestions remain blocked pending a separately admitted provider. Development readiness is 9/10 for F04 and 48/100 overall. Accepted live readiness is 0/100. F05 awaits instruction.
 - Targeted local regression recorded 22 passed and 0 failed. Evidence includes Chromium at a 320 px viewport, SQLite restart and isolated backup/restore, Persian binary document fixtures and synthetic Opus validation. F01–F03 request paths used local fixtures.
 - The Creator approved the future design direction. [Visual design plan](VISUAL_DESIGN_PLAN.md)
+
+## F05 Creator Command Center and Commercial Control
+
+- The designated Creator has one administration page with account search, lifecycle and session revocation, operator recovery, test plans, registration and plan-code workflows, model policy, usage, Guardian, health, release metadata and audit.
+- Plan codes bind a single-use grant to one account in one database. Reissue, expiry, redemption and revocation are recorded. Local members can redeem test tiers. Isolated tenant operators issue grants in that tenant's database. The designated Creator does not administer customer databases from this page.
+- Active plans enforce project, note, file, storage, workflow and meeting limits. Expired local grants use Free limits. Tenant expiration retains the existing blocked-login and operator renewal behavior. No plan enables external features without route and runtime admission.
+- Actual provider spend, revenue, independently verified backup status and pending signed updates report unavailable. Guardian can stop inference, voice, vision, research, Studio, meeting recording, device actions and skill review. The visual plan and NEXUS reference are unchanged.
+- Local build and 33 targeted regressions passed. Revised checks for backup, vision and research passed (5 cases). Final browser, customer-runtime and Persian-voice rechecks passed (3 cases). Coverage uses synthetic accounts, loopback or Unix-socket fixtures, Chromium and local SQLite.
+- F05 development remains 7/10, overall development 48/100, and accepted live readiness 0/100. Live commercial enrollment, independent deployment and settlement approval remain pending. F06 awaits a separate instruction.

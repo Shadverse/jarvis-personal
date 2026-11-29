@@ -42,6 +42,9 @@ let tab = "history",
   registration = null,
   issuedInvite = "",
   adminHealth = null,
+  commandCenter = null,
+  accountQuery = "",
+  accountAfter = "",
   revocations = [],
   guardianState = null,
   skillInventory = null,
@@ -129,7 +132,8 @@ function stopAudio() {
   }
 }
 function clearWorkspace() {
-  registration = adminHealth = null;
+  registration = adminHealth = commandCenter = null;
+  accountQuery = accountAfter = "";
   issuedInvite = "";
   guideUI.clear();
   guideDraft = "";
@@ -469,7 +473,7 @@ function title(k) {
 }
 function voice() {
   const stateLabel = (key) => t(...voiceStates[key]);
-  const canCapture = microphoneAvailable();
+  const canCapture = microphoneAvailable() && !session?.voicePaused && !session?.customer;
   return `<section class="voice-stage cinematic-voice" data-state="${demoState}" aria-labelledby="voice-title">
     <header class="voice-heading"><h1 id="voice-title">${label("voice")}</h1></header>
     <div class="voice-chamber">
@@ -494,7 +498,7 @@ function voice() {
         <p class="voice-note">${voiceConnected()
           ? t("بازشناسی و پخش گفتار به پشتیبانی فارسیِ محلی مرورگر نیاز دارند.", "Speech recognition and playback require local Persian support in your browser.")
           : t("گفت‌وگوی صوتی زنده در این نشست در دسترس نیست.", "Live voice conversation is unavailable in this session.")}</p>
-        ${!canCapture ? `<p>${errorText("speech_mic")}</p>` : ""}
+        ${!canCapture ? `<p>${errorText(session?.voicePaused ? "feature_paused" : "speech_mic")}</p>` : ""}
         ${!review && canCapture ? button("voice-dictate", t("گفتار برای بازبینی", "Dictate for review")) : ""}
         ${voiceConnected() && canCapture ? button("mic-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline") : ""}
         <p class="notice" id="audio-status" role="status">${safe(micState)}</p>
@@ -579,7 +583,8 @@ function syncVoice() {
 const privateProjects = () => Boolean(session && !review && page === "workspace" && tab === "projects");
 const workspaceMemory = () => Boolean(session && !review && page === "workspace" && tab === "memory");
 const memoryScope = () => projectIds.get(activeProject) ?? null;
-const voiceConnected = () => Boolean(session?.chatAvailable && !session.customer);
+const voiceConnected = () => Boolean(session?.chatAvailable && !session.customer && !session.voicePaused);
+const meetingsAllowed = () => Boolean(session?.role === "creator" || (session?.entitlement ?? session?.membership)?.limits.meetings);
 const chatScope = () => currentThread ? currentThread.projectId : memoryScope();
 const projectName = (id) => [...projectIds].find(([, value]) => value === id)?.[0] ?? t("پروژه", "Project");
 const memoryPath = (projectId, exportNotes = false) => {
@@ -868,13 +873,18 @@ function monitor() {
   );
 }
 function plans() {
-  const current = session?.entitlement;
+  const current = session?.entitlement ?? session?.membership;
+  const redeem = session?.role === "member" ? `<form id="plan-redeem" class="surface stack">
+    <label>${t("کد فعال‌سازی طرح آزمایشی", "Test plan activation code")}
+      <input name="code" type="password" dir="ltr" required minlength="43" maxlength="43" autocomplete="off"></label>
+    <button type="submit" class="outline">${t("فعال‌سازی طرح", "Activate plan")}</button></form>` : "";
   if (current) {
     const labels = { free: "Free", pro: "Pro", ultra: "Ultra" };
     const term = current.term === "monthly" ? t("ماهانه", "Monthly") : current.term === "annual" ? t("سالانه", "Annual") : t("بدون دوره", "No term");
     const expiry = current.expires ? new Date(current.expires).toLocaleDateString(lang, { timeZone: "UTC" }) : "—";
-    return title("plans") + `<div class="surface stack">
+    return title("plans") + redeem + `<div class="surface stack">
       <h2><bdi>${labels[current.plan]}</bdi></h2>
+      ${current.status === "expired" ? `<p>${t("دوره پایان یافته و محدودیت‌های طرح رایگان اعمال می‌شود.", "The term expired. Free limits now apply.")}</p>` : ""}
       <p class="sub">${term} · ${t("پایان دوره", "Expiration")} <bdi>${safe(expiry)}</bdi></p>
       <p class="sub">${t("سقف پروژه‌ها", "Project limit")} <bdi>${current.limits.projects}</bdi> ·
       ${t("سقف یادداشت‌ها", "Note limit")} <bdi>${current.limits.notes}</bdi> ·
@@ -884,7 +894,7 @@ function plans() {
       <p class="sub">${t("خرید اشتراک در دسترس نیست.", "Subscription purchase is unavailable.")}</p>
       </div>` + guideUI.planComparison();
   }
-  return title("plans") + `<div class="controls"><div class="seg">
+  return title("plans") + redeem + `<div class="controls"><div class="seg">
     ${button("month", t("ماهانه", "Monthly"), period === "month" ? "on" : "")}
     ${button("year", t("سالانه", "Annual"), period === "year" ? "on" : "")}</div>
     <p class="sub">${period === "month"
@@ -995,7 +1005,10 @@ function adminSkills() {
 function guardianControls() {
   if (!guardianState || !session?.sessionAdmin) return "";
   const featureLabels = {
-    inference: t("استنتاج و بینایی", "Inference and vision"),
+    inference: t("همهٔ استنتاج‌ها", "All inference"),
+    voice: t("گفت‌وگوی صوتی", "Voice interaction"),
+    vision: t("بینایی", "Vision"),
+    research: t("پژوهش", "Research"),
     device_actions: t("اقدام دستگاه", "Device actions"),
     meeting_audio: t("ضبط جلسات", "Meeting recording"),
     studio: t("استودیو", "Studio"),
@@ -1003,7 +1016,7 @@ function guardianControls() {
   };
   const actions = {
     pause: t("توقف", "Pause"), resume: t("ازسرگیری", "Resume"),
-    suspend: t("تعلیق حساب", "Suspend account"), restore: t("بازیابی حساب", "Restore account"),
+    suspend: t("تعلیق حساب", "Suspend account"), restore: t("بازیابی حساب", "Restore account"), revoke: t("ابطال حساب", "Revoke account"),
   };
   return `<h2>${t("کنترل اضطراری", "Emergency controls")}</h2>
     ${button("guardian-pause-all", t("توقف اضطراری همهٔ عملیات تحت نگهبان", "Emergency pause all guarded operations"),
@@ -1018,7 +1031,7 @@ function guardianControls() {
 function adminOperations() {
   if (!session?.sessionAdmin || !registration) return "";
   const date = (time) => safe(new Date(time).toLocaleString(lang));
-  return `<section class="surface stack"><h2>${t("کدهای ثبت‌نام", "Registration codes")}</h2>
+  return `<section id="admin-codes" class="surface stack"><h2>${t("کدهای ثبت‌نام", "Registration codes")}</h2>
   <p class="sub">${t("کدها یک‌بارمصرف و تا ۲۴ ساعت معتبرند. کد تازه را خصوصی تحویل دهید.",
   "Codes are single-use and expire after 24 hours. Deliver each new code privately.")}</p>
   ${button("registration-issue", t("ایجاد کد ثبت‌نام", "Create registration code"))}
@@ -1026,11 +1039,17 @@ function adminOperations() {
     ${button("registration-hide", t("پنهان کردن کد", "Hide code"))}` : ""}
   ${registration.active.map(({ ref, expires }) => `<div class="auditrow split"><bdi>${safe(ref.slice(0, 8))}</bdi>
     <span>${date(expires)}</span>${button("registration-revoke-" + safe(ref), t("لغو کد", "Revoke code"))}</div>`).join("")}
+  ${(registration.redemptions ?? []).map(({ account, ref, recorded }) => `<p><bdi>${safe(account)} · ${safe(ref.slice(0, 8))}</bdi>
+    · ${t("مصرف کد ثبت‌نام", "Registration code redeemed")} · ${date(recorded)}</p>`).join("")}
   ${registration.activity.length ? `<h3>${t("رویدادهای ثبت‌نام", "Registration activity")}</h3>
     ${registration.activity.map(({ actor, operation, recorded }) => `<p><bdi>${safe(actor)}</bdi> ·
       ${operation === "issue" ? t("صدور", "Issued") : t("لغو", "Revoked")} · ${date(recorded)}</p>`).join("")}` : ""}
-  </section>${adminHealth ? `<section class="surface stack"><h2>${t("سلامت سرویس", "Service health")}</h2>
-    <p><bdi>${safe(adminHealth.sourceCommit ?? "—")}</bdi></p>
+  </section>${adminHealth ? `<section id="admin-health" class="surface stack"><h2>${t("سلامت سرویس", "Service health")}</h2>
+    <p>${t("کامیت ساخت", "Build commit")} <bdi>${safe(adminHealth.sourceCommit ?? "—")}</bdi></p>
+    <p>${t("نسخه / کانال / شِمای داده", "Version / channel / DB schema")} ·
+      <bdi>${safe(adminHealth.version ?? "—")} / ${safe(adminHealth.channel ?? "—")} / ${adminHealth.schema}</bdi></p>
+    <p>Node <bdi>${safe(adminHealth.node)}</bdi> · Guide <bdi>${safe(adminHealth.guideVersion)}</bdi></p>
+    <p>${t("وضعیت پشتیبان مستقل و به‌روزرسانی در انتظار ناموجود است.", "Independent backup and pending update status are unavailable.")}</p>
     <p>${t("زمان کارکرد", "Uptime")} <bdi>${adminHealth.uptimeSeconds} s</bdi> ·
       ${t("حافظهٔ فرایند", "Process RSS")} <bdi>${Math.round(adminHealth.rssBytes / 1048576)} MiB</bdi></p>
     <p>${t("مسیر فارسی", "Persian route")} · ${{
@@ -1043,7 +1062,94 @@ function adminOperations() {
     <p>${t("اعتبارسنج صوت", "Audio validator")} · ${adminHealth.audioValidator ? t("بارگذاری شده", "Loaded") : t("در دسترس نیست", "Unavailable")}</p>
   </section>` : ""}`;
 }
+function adminOverview() {
+  if (!commandCenter) return "";
+  const { report, plans } = commandCenter;
+  const summaries = [
+    [t("کل حساب‌ها", "Total accounts"), report.accounts.total],
+    [t("فعال / معلق / باطل", "Active / suspended / revoked"), [report.accounts.active, report.accounts.suspended, report.accounts.revoked].join(" / ")],
+    [t("ثبت‌نام‌های ثبت‌شده", "Recorded registrations"), report.accounts.knownRegistrations],
+    [t("تاریخ ثبت‌نام ناموجود", "Unknown registration dates"), report.accounts.unknownRegistrationDates],
+    [t("کدهای طرح مصرف‌شده", "Plan codes redeemed"), report.accounts.redeemed],
+    [t("عضویت‌های رو به انقضا / منقضی", "Expiring / expired memberships"), [report.accounts.expiring, report.accounts.expired].join(" / ")],
+    [t("پروژه‌ها / اسناد / جلسات", "Projects / documents / meetings"),
+      [report.workspace.projects, report.workspace.documents, report.workspace.meetings].join(" / ")],
+    [t("فضای سند / ضبط (بایت)", "Document / recording storage (bytes)"), [report.workspace.documentBytes, report.workspace.recordingBytes].join(" / ")],
+    [t("پژوهش / استودیو امروز", "Research / Studio attempts today"), [report.workspace.researchAttempts, report.workspace.studioAttempts].join(" / ")],
+    [t("گردش‌کارهای دارای خطا", "Workflows with failures"), report.workspace.workflowsWithFailures],
+  ];
+  return `<section id="admin-overview" class="surface stack"><h2>${t("نمای کلی", "Overview")}</h2>
+    <p>${t("داده‌های اندازه‌گیری‌شدهٔ همین محیط. طرح‌ها در حالت آزمایشی‌اند.", "Measured data from this instance. Plans are in test mode.")}</p>
+    <dl>${summaries.map(([label,value]) => `<dt>${label}</dt><dd><bdi>${safe(String(value))}</bdi></dd>`).join("")}</dl>
+    <p>${t("هزینهٔ واقعی ارائه‌دهنده و درآمد ناموجودند.", "Actual provider spend and revenue are unavailable.")}</p></section>
+    <section id="admin-plans" class="surface stack"><h2>${t("طرح‌های اشتراک", "Subscription plans")}</h2>
+      ${Object.entries(plans).map(([id, limits]) => `<p><bdi>${safe(id.toUpperCase())}</bdi> ·
+        ${t("حساب‌های تخصیص‌یافته", "Assigned accounts")} ${report.accounts.byPlan.find(({ plan }) => plan === id)?.count ?? 0} ·
+        ${limits.projects} ${t("پروژه", "projects")} · ${limits.notes} ${t("یادداشت", "notes")} ·
+        ${limits.files} ${t("فایل", "files")} · ${limits.storageBytes / 1048576} MiB ·
+        ${limits.meetings ? t("جلسات و پیگیری", "Meetings and follow-ups") : t("فضای کار پایه", "Basic workspace")}</p>`).join("")}
+      <p>${t("مشتریان تجاری به سرویس مستقل و مسیر مدل تأییدشده نیاز دارند. پرداخت بسته است.", "Commercial customers require isolated runtimes and approved model routes. Payments are closed.")}</p>
+    </section>`;
+}
+function adminCodes() {
+  if (!commandCenter) return "";
+  return `<section id="admin-activation" class="surface stack"><h2>${t("فعال‌سازی طرح", "Plan activation")}</h2>
+    <p>${t("صدور مجدد، کد استفاده‌نشدهٔ قبلی همان حساب را باطل می‌کند.", "Reissue invalidates the account’s previous unused code.")}</p>
+    <form id="admin-plan-issue" class="controls">
+      <label>${t("نام حساب عضو", "Member account")} <input name="account" maxlength="48" dir="ltr" required></label>
+      <label>${t("طرح", "Plan")} <select name="plan"><option value="free">Free</option><option value="pro">Pro</option><option value="ultra">Ultra</option></select></label>
+      <label>${t("دوره", "Term")} <select name="term"><option value="monthly">${t("ماهانه","Monthly")}</option><option value="annual">${t("سالانه","Annual")}</option></select></label>
+      <label>${t("تاریخ پایان (UTC)", "End date (UTC)")} <input name="date" type="date" required></label>
+      <button type="submit" class="outline">${t("صدور کد طرح", "Issue plan code")}</button>
+    </form>
+    ${commandCenter.planCodes.map((row) => `<div class="auditrow split"><bdi>${safe(row.account)} · ${safe(row.plan)} · ${safe(row.ref.slice(0, 8))}</bdi>
+      <bdi>${safe(new Date(row.ends).toISOString().slice(0, 10))}</bdi>
+      <span>${row.redeemed ? t("مصرف شده", "Redeemed") : row.revoked ? t("باطل", "Revoked") : row.expires <= Date.now() ? t("منقضی", "Expired") : t("آماده", "Issued")}</span>
+      ${!row.redeemed && !row.revoked && row.expires > Date.now() ? button("plan-revoke-" + row.ref, t("ابطال کد طرح", "Revoke plan code")) : ""}</div>`).join("")}
+    </section>`;
+}
+async function loadCommandCenter(query = accountQuery, after = accountAfter) {
+  const requester = session;
+  const suffix = new URLSearchParams({ q: query, after });
+  const result = await api("admin?" + suffix);
+  if (page !== "admin" || session !== requester) return;
+  accountQuery = query;
+  accountAfter = after;
+  users = result.users;
+  commandCenter = result;
+  registration = result.registration;
+  adminHealth = result.health;
+  revocations = result.revocations;
+}
+async function refreshAdmin(query, after, command) {
+  const requester = session;
+  try {
+    if (command) {
+      issuedInvite = "";
+      const result = await api("admin", command);
+      if (page !== "admin" || session !== requester) return;
+      issuedInvite = result.code ?? "";
+      feedback = issuedInvite ? t("کد تازه در بخش کدها نمایش داده شد.", "The new code is shown in Codes.") : "";
+    }
+    await loadCommandCenter(query, after);
+  } catch (error) {
+    if (page !== "admin" || session !== requester) return;
+    if (error.message === "auth") return returnToGate();
+    feedback = errorText(error.message);
+  }
+  if (page === "admin" && session === requester) render();
+}
+const changeAdmin = (command) => refreshAdmin(accountQuery, accountAfter, command);
 function admin() {
+  if (!review && !session?.sessionAdmin) return title("admin");
+  const states = { active: t("فعال", "Active"), suspended: t("معلق", "Suspended"), revoked: t("باطل", "Revoked") };
+  const accountDate = (value) => value ? safe(new Date(value).toLocaleDateString(lang)) : "—";
+  const sections = [
+    ["overview", t("نمای کلی", "Overview")], ["users", t("کاربران", "Users")],
+    ["plans", t("اشتراک‌ها", "Subscriptions")], ["codes", t("کدها", "Codes")],
+    ["models", t("مدل و مصرف", "Models and usage")], ["security", t("امنیت و مجوزها", "Security and permissions")],
+    ["health", t("سلامت و نسخه", "Health and release")], ["audit", t("ممیزی", "Audit")],
+  ];
   const sessionAudit = session?.sessionAdmin && revocations.length
     ? `<h2>${t("ابطال‌های اخیر", "Recent session revocations")}</h2>
       ${revocations.map((row) => `<div class="auditrow split"><bdi>${safe(row.member)}</bdi>
@@ -1075,29 +1181,51 @@ function admin() {
     ${providerDiagnostic ? `<p role="status">${diagnosticMessages[providerDiagnostic] ??
       t("رفتار درگاه با سیاست اتصال خصوصی سازگار نبود.", "Gateway behavior failed the private connection check.")}</p>` : ""}` : "";
   const models = !modelRegistry?.routes ? "" : `<h2>${t("مدیریت مدل‌ها", "Model management")}</h2>
+    <p>${t("مسیرهای رایگان در اولویت‌اند. هزینهٔ ناشناخته مسدود است.", "Free routes have priority. Unknown-cost routes are blocked.")}</p>
     <p class="sub">${t("سهمیهٔ مصرف امروز", "Token budget used today")} <bdi>${modelRegistry.usage.chargedTokens} / ${modelRegistry.dailyTokens}</bdi></p>
-    <p class="sub">${t("توکن اندازه‌گیری‌شده", "Measured tokens")} <bdi>${modelRegistry.usage.measuredTokens}</bdi> ·
+    <p>${t("تلاش‌های مدل / ناموفق یا نامشخص", "Model attempts / failed or uncertain")} · <bdi>${modelRegistry.usage.attempts} / ${modelRegistry.usage.failedOrUncertain ?? 0}</bdi></p>
+    <p class="sub">${t("توکن اندازه‌گیری‌شده", "Measured tokens")} <bdi>${modelRegistry.usage.attemptsWithReceipts ? modelRegistry.usage.measuredTokens : "—"}</bdi> ·
       ${t("تلاش بدون اندازه‌گیری", "Unmeasured attempts")} <bdi>${modelRegistry.usage.unmeasured}</bdi> ·
       ${t("سقف هزینهٔ خارجی", "External spend cap")} <bdi>${modelRegistry.dailySpendMicros}</bdi></p>
     ${modelRegistry.lastSelection ? `<p class="sub">${t("آخرین انتخاب", "Last selection")} · <bdi>${safe(modelRegistry.lastSelection.model)} · ${safe(modelRegistry.lastSelection.strategy)} · ${safe(modelRegistry.lastSelection.status)}</bdi></p>` : ""}
     ${providers}${modelRegistry.routes.map((route) => `<div class="auditrow split"><bdi>${safe(route.model)}</bdi>
       <span>${route.eligible ? (route.paused ? t("متوقف", "Paused") : health[route.health]) : t("در انتظار تأیید", "Approval pending")}</span>
+      <bdi>${safe(route.allowedPlans.join(" / "))}</bdi>
       ${route.estimatedSpendMicros === 0 ? `<span>${t("هزینهٔ برآوردی مسیر: صفر", "Estimated route cost: zero")}</span>` : ""}
       ${route.requestsRemaining !== null ? `<span>${t("سهمیهٔ محلی باقی‌مانده", "Remaining local request quota")} · <bdi>${route.requestsRemaining}</bdi></span>` : ""}
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
   return (
-    title("admin") +
-    `<div class="surface stack"><h2>${t("کاربران", "Users")}</h2>${users ? users.map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi><span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")}</span>${session?.sessionAdmin && u.role === "member" ? button("revoke-member-" + safe(u.name), t("ابطال نشست‌ها", "Revoke sessions")) : ""}
-    ${guardianState && u.role === "member" ? (guardianState.suspended.includes(u.name)
-      ? button("guardian-restore-" + safe(u.name), t("رفع تعلیق", "Restore"))
-      : button("guardian-suspend-" + safe(u.name), t("تعلیق حساب", "Suspend account"))) : ""}</div>`).join("") : `<p class="sub">${t("فهرست حساب‌ها فقط در نشست سازنده در دسترس است.", "The account list requires a Creator session.")}</p>`}
- ${sessionAudit}${diagnostics}${models}${adminSkills()}${guardianControls()}</div>` + adminOperations() + deviceUI.admin() + bootstrapUI.view()
+    title("admin") + (commandCenter ? `<div class="controls" role="group" aria-label="${t("بخش‌های مدیریت", "Administration sections")}">
+      ${sections.map(([id, label]) => button("admin-section-" + id, label, "outline")).join("")}</div>` : "") +
+    adminOverview() + `<section id="admin-users" class="surface stack"><h2>${t("کاربران", "Users")}</h2>
+      ${users ? `<form id="admin-account-search" class="controls"><label>${t("جست‌وجوی حساب", "Search accounts")}
+        <input type="search" name="query" maxlength="48" value="${safe(accountQuery)}"></label>
+        <button type="submit" class="outline">${t("جست‌وجو", "Search")}</button></form>` : ""}
+      ${(users ?? []).map((u) => `<div class="auditrow split"><bdi>${safe(u.name)}</bdi>
+        <span>${u.role === "creator" ? t("سازنده", "Creator") : t("عضو", "Member")} · ${states[u.state]}</span>
+        <span>${t("ثبت‌نام", "Registered")} <bdi>${accountDate(u.created)}</bdi> ·
+          ${t("نشست فعال", "Active sessions")} ${u.sessions} ·
+          <bdi>${safe(u.plan ?? "—")}${u.expires ? " · " + accountDate(u.expires) : ""}</bdi></span>
+        ${u.role === "member" && u.state !== "revoked" ? `<div class="controls">
+          ${button("revoke-member-" + u.name, t("ابطال نشست‌ها", "Revoke sessions"))}
+          ${button("guardian-" + (u.state === "suspended" ? "restore-" : "suspend-") + u.name,
+            u.state === "suspended" ? t("رفع تعلیق", "Restore") : t("تعلیق حساب", "Suspend account"))}
+          ${button("guardian-revoke-" + u.name, t("ابطال دائمی حساب", "Permanently revoke account"))}
+          ${button("recover-member-" + u.name, t("صدور کد بازیابی", "Issue recovery code"))}</div>` : ""}</div>`).join("")}
+        ${commandCenter?.next ? button("admin-accounts-next", t("صفحهٔ بعد", "Next page"), "outline") : ""}
+        ${accountAfter ? button("admin-accounts-first", t("صفحهٔ اول", "First page"), "outline") : ""}
+    </section>` + adminCodes() + adminOperations() +
+    `<section id="admin-models" class="surface stack">${diagnostics}${models || `<p>${t("هیچ مسیر مدل تأییدشده‌ای بارگذاری نشده است.", "No approved model route is loaded.")}</p>`}</section>
+    <section id="admin-security" class="surface stack">${adminSkills()}${guardianControls()}</section>
+    <section id="admin-audit" class="surface stack"><h2>${t("ممیزی و عملیات", "Audit and operations")}</h2>
+      ${sessionAudit}${(commandCenter?.audit ?? []).map((row) => `<p><bdi>${safe(row.actor)} · ${safe(row.operation)}
+        · ${safe(row.target ?? "—")} · ${accountDate(row.recorded)}</bdi></p>`).join("")}</section>` + deviceUI.admin() + bootstrapUI.view()
   );
 }
 function shell() {
-  const creator = session?.role === "creator" || review;
+  const creator = session?.sessionAdmin || review;
   return `<div class="shell${page === "voice" ? " voice-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
- <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (session?.role === "creator" || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
+ <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
  <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${!review ? nav("guide") : ""}${creator ? nav("admin") : ""}</nav>
  <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span>${button("logout", icon("logout") + t("خروج", "Sign out"), "navbtn")}</div></aside>
  <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><strong class="topname">${productName()}</strong><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
@@ -1229,6 +1357,8 @@ function errorText(code) {
     reminder_invalid: t("زمانی در آینده و حداکثر تا یک سال دیگر انتخاب کنید.", "Choose a future time within the next year."),
     task_closed: t("یادآور فقط برای وظیفهٔ باز تنظیم می‌شود.", "Reminders can be scheduled for open tasks."),
     workspace_query: t("عبارت جست‌وجو نامعتبر است.", "The search phrase is invalid."),
+    recent_login: t("برای این تغییر حساس، دوباره وارد شوید.", "Sign in again to make this sensitive change."),
+    account_revoked: t("این حساب باطل شده است.", "This account has been revoked."),
     task_missing: t("این وظیفه در پروژه پیدا نشد.", "This task was not found in the project."),
     task_invalid: t("عنوان معتبر وظیفه را وارد کنید.", "Enter a valid task title."),
     task_cap: t("حداکثر ۱۰۰ وظیفه در هر پروژه مجاز است.", "Each project can hold up to 100 tasks."),
@@ -1399,8 +1529,21 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
   micState = t("به فارسی صحبت کنید.", "Speak in Persian.");
   syncVoice();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
-  let started, timing, completed = false;
+  let started, timing, completed = false, admissionTimer;
   try {
+    await api("voice/admission", undefined, signal);
+    admissionTimer = setInterval(() => {
+      void api("voice/admission", undefined, signal).catch((error) => {
+        if (signal.aborted) return;
+        if (error.message === "auth") returnToGate();
+        else if (error.message === "feature_paused") {
+          controller.abort(error);
+          demoState = "paused";
+          micState = errorText(error.message);
+          syncVoice();
+        }
+      });
+    }, 3000);
     do {
       started = performance.now();
       timing = {};
@@ -1434,7 +1577,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
       const { reply, turn } = await api("chat", {
-        message, stream: true, projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}), ...(routingChoice ? { routing: routingChoice } : {}),
+        message, channel: "voice", stream: true, projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}), ...(routingChoice ? { routing: routingChoice } : {}),
       }, signal, (text) => {
         if (signal.aborted || voiceRun !== controller || session !== requester) return;
         voiceReply += text;
@@ -1480,6 +1623,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       }
     }
   } finally {
+    clearInterval(admissionTimer);
     if (session === requester && timing) timing.totalMs ??= Math.round(performance.now() - started);
     if (voiceRun === controller) {
       voiceRun = null;
@@ -1510,6 +1654,34 @@ app.addEventListener("submit", async (event) => {
         state.busy = false;
         if (page === "workspace") render();
       }
+    }
+    return;
+  }
+  if (form.id === "plan-redeem" && page === "plans" && session?.role === "member") {
+    const requester = session;
+    const { code } = Object.fromEntries(new FormData(form));
+    form.querySelector("button").disabled = true;
+    try {
+      const result = await api("subscription", { code });
+      if (session !== requester || page !== "plans") return;
+      if (requester.customer) requester.entitlement = result.membership;
+      else requester.membership = result.membership;
+      feedback = t("طرح آزمایشی فعال شد.", "Test plan activated.");
+    } catch (error) {
+      if (session !== requester || page !== "plans") return;
+      if (error.message === "auth") return returnToGate();
+      feedback = errorText(error.message);
+    }
+    render();
+    return;
+  }
+  if (page === "admin" && session?.sessionAdmin && ["admin-account-search", "admin-plan-issue"].includes(form.id)) {
+    const values = Object.fromEntries(new FormData(form));
+    if (form.id === "admin-account-search") await refreshAdmin(values.query.trim(), "");
+    else if (confirm(t("کد اختصاصی این حساب صادر شود؟", "Issue an account-bound code?"))) {
+      form.querySelector("button").disabled = true;
+      await changeAdmin({ operation: "plan_issue", ...values });
+      app.querySelector("#admin-codes")?.scrollIntoView({ block: "start" });
     }
     return;
   }
@@ -2035,6 +2207,27 @@ app.addEventListener("click", async (event) => {
     await runPersianTurn(true);
     return;
   }
+  if (page === "admin" && session?.sessionAdmin) {
+    const section = /^admin-section-(overview|users|plans|codes|models|security|health|audit)$/u.exec(action)?.[1];
+    if (section) {
+      app.querySelector("#admin-" + section)?.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (action === "admin-accounts-first" || action === "admin-accounts-next") {
+      await refreshAdmin(accountQuery, action === "admin-accounts-next" ? commandCenter.next : "");
+      return;
+    }
+    if (action.startsWith("recover-member-") || action.startsWith("plan-revoke-")) {
+      const recovery = action.startsWith("recover-member-");
+      if (!confirm(recovery
+        ? t("هویت مالک حساب را بررسی کرده‌اید و کد خصوصی تحویل می‌شود؟", "Have you verified the account holder and will you deliver the code privately?")
+        : t("کد این طرح باطل شود؟", "Revoke this plan code?"))) return;
+      control.disabled = true;
+      await changeAdmin(recovery ? { operation: "recovery_issue", account: action.slice(15), verified: true }
+        : { operation: "plan_revoke", ref: action.slice(12) });
+      return;
+    }
+  }
   if (action.startsWith("registration-") && page === "admin" && session?.sessionAdmin) {
     issuedInvite = "";
     if (action === "registration-hide") return render();
@@ -2057,13 +2250,13 @@ app.addEventListener("click", async (event) => {
     render();
     return;
   }
-  const guardAction = /^guardian-(pause|resume|suspend|restore)-([a-zA-Z0-9_.-]+)$/u.exec(action);
+  const guardAction = /^guardian-(pause|resume|suspend|restore|revoke)-([a-zA-Z0-9_.-]+)$/u.exec(action);
   if (guardAction && page === "admin" && session?.sessionAdmin) {
     const [, operation, target] = guardAction;
-    if (["pause", "suspend"].includes(operation) &&
-        !confirm(target === "all"
+    if (!confirm(target === "all"
           ? t("استنتاج، اقدامات دستگاه، ضبط، استودیو و بازبینی مهارت متوقف شوند؟",
             "Pause inference, device actions, meeting recording, Studio and skill review?")
+          : operation === "revoke" ? t("این حساب برای همیشه باطل شود؟", "Permanently revoke this account?")
           : t("این تغییر دسترسی اعمال شود؟", "Apply this access change?"))) return;
     const requester = session;
     control.disabled = true;
@@ -2072,6 +2265,8 @@ app.addEventListener("click", async (event) => {
       const updated = ["pause", "resume"].includes(operation) ? await api("session") : null;
       if (page !== "admin" || session !== requester) return;
       guardianState = result;
+      await loadCommandCenter();
+      if (page !== "admin" || session !== requester) return;
       if (updated) Object.assign(requester, updated);
       if (["inference", "all"].includes(target) && adminHealth) {
         adminHealth.inference = operation === "pause" ? "paused"
@@ -2626,6 +2821,8 @@ app.addEventListener("click", async (event) => {
     syncVoice();
     control.disabled = true;
     try {
+      if (!review && action === "mic") await api("voice/admission");
+      if (epoch !== voiceEpoch || page !== "voice") return;
       if ((await signal.start(action)) && epoch === voiceEpoch) {
         demoState = action === "mic" ? "listening" : "speaking";
         micState =
@@ -2641,8 +2838,9 @@ app.addEventListener("click", async (event) => {
       }
     } catch (error) {
       if (epoch === voiceEpoch) {
-        demoState = "error";
-        micState = errorText(error.name === "NotAllowedError" ? "speech_permission" : "speech_mic");
+        demoState = error.message === "feature_paused" ? "paused" : "error";
+        micState = errorText(error.message === "feature_paused" ? error.message :
+          error.name === "NotAllowedError" ? "speech_permission" : "speech_mic");
       }
     } finally {
       audioOpening = false;
@@ -2659,8 +2857,8 @@ app.addEventListener("click", async (event) => {
   } else if (action.startsWith("remove-")) files.splice(Number(action.slice(7)), 1);
   else if (["month", "year"].includes(action)) period = action;
   else if (["main", "voice", "vision", "research", "workspace", "monitor", "studio", "meetings", "plans", "admin", "guide"].includes(action)) {
-    if (action === "meetings" && (review || (!session?.customer && session?.role !== "creator"))) return;
-    if (action === "admin" && !review && session?.role !== "creator") return;
+    if (action === "meetings" && (review || (!session?.customer && !meetingsAllowed()))) return;
+    if (action === "admin" && !review && !session?.sessionAdmin) return;
     if (["vision", "research", "studio"].includes(action) && (review || session?.role !== "creator")) return;
     stopAudio();
     demoState = "idle";
@@ -2670,18 +2868,22 @@ app.addEventListener("click", async (event) => {
       demoState = session?.chatConnection === "paused" ? "paused" : "disconnected";
     drawer = false;
     users = null;
-    registration = adminHealth = null;
+    registration = adminHealth = commandCenter = null;
+    accountQuery = accountAfter = "";
     issuedInvite = "";
     revocations = [];
     guardianState = null;
     skillInventory = null;
     skillReviews = null;
     modelRegistry = providerDiagnostic = null;
-    if (page === "plans" && session?.customer) {
+    if (page === "plans" && session?.role === "member") {
       const requester = session;
       try {
-        const current = await api("entitlement");
-        if (session === requester) requester.entitlement = current;
+        const { membership } = await api("subscription");
+        if (session === requester && page === "plans") {
+          if (requester.customer) requester.entitlement = membership;
+          else requester.membership = membership;
+        }
       } catch (error) {
         if (session !== requester) return;
         if (error.message === "auth") returnToGate();
@@ -2691,16 +2893,12 @@ app.addEventListener("click", async (event) => {
     if (page === "admin" && !review) {
       try {
         const requester = session;
-        const [result, registry, security] = await Promise.all([
-          api("admin"),
+        const [, registry, security] = await Promise.all([
+          loadCommandCenter(),
           requester.modelAdmin ? api("models") : null,
           requester.sessionAdmin ? api("guardian") : null,
         ]);
         if (page !== "admin" || session !== requester) return;
-        users = result.users;
-        registration = result.registration ?? null;
-        adminHealth = result.health ?? null;
-        revocations = result.revocations ?? [];
         modelRegistry = registry;
         guardianState = security;
       } catch (err) {
@@ -2719,7 +2917,7 @@ app.addEventListener("click", async (event) => {
   if (action === "monitor" && session && !review) void updateConnector();
   if (action === "studio" && session) void updateStudio();
   if (action === "research" && session) void research.loadProjects();
-  if (action === "meetings" && (session?.role === "creator" || session?.entitlement?.limits.meetings))
+  if (action === "meetings" && meetingsAllowed())
     void meetingUI.load();
   if (privateProjects() && (!projectsLoaded || ["workspace", "tab-projects"].includes(action))) void updateProjects();
   if (workspaceMemory() && loadedMemoryScope !== memoryScope()) void loadWorkspaceMemory();

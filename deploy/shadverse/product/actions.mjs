@@ -67,7 +67,7 @@ export function openActions(db, projectLimit = () => 50) {
       )
         return { error: "project_invalid" };
       const project =
-        insert.get(randomUUID(), owner, name, Date.now(), owner, projectLimit()) ?? find.get(owner, name);
+        insert.get(randomUUID(), owner, name, Date.now(), owner, projectLimit(owner)) ?? find.get(owner, name);
       if (!project) return { error: "project_cap" };
       return {
         status: "completed",

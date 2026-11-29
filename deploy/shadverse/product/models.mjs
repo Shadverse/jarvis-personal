@@ -216,7 +216,8 @@ export function createModelRegistry(db, policy) {
     SELECT COALESCE(SUM(CASE WHEN total IS NOT NULL THEN total WHEN status <> 'rejected'
       THEN reserved ELSE 0 END),0) AS chargedTokens,
       COALESCE(SUM(total),0) AS measuredTokens,
-      COUNT(*) AS attempts,
+      COUNT(*) AS attempts, COUNT(total) AS attemptsWithReceipts,
+      SUM(CASE WHEN status IN ('uncertain','rejected') THEN 1 ELSE 0 END) AS failedOrUncertain,
       COALESCE(SUM(CASE WHEN status <> 'rejected' AND total IS NULL THEN 1 ELSE 0 END),0) AS unmeasured
     FROM model_attempts WHERE started >= ?
   `)

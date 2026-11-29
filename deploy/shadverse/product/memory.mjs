@@ -91,7 +91,7 @@ export function openMemory(db, noteLimit = () => 100) {
             db.exec("ROLLBACK");
             return "note_duplicate";
           }
-          if (!insert.run(randomUUID(), owner, text, Date.now(), projectId, kind, 0, owner, noteLimit()).changes) {
+          if (!insert.run(randomUUID(), owner, text, Date.now(), projectId, kind, 0, owner, noteLimit(owner)).changes) {
             db.exec("ROLLBACK");
             return "note_cap";
           }
@@ -142,7 +142,7 @@ export function openMemory(db, noteLimit = () => 100) {
             ? update.run(text, now, kind, consent, owner, projectId, existing.id).changes
               ? null
               : "note_missing"
-            : insert.run(randomUUID(), owner, text, now, projectId, kind, consent, owner, noteLimit()).changes
+            : insert.run(randomUUID(), owner, text, now, projectId, kind, consent, owner, noteLimit(owner)).changes
               ? null
               : "note_cap";
         }

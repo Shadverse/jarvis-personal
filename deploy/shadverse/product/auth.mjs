@@ -8,6 +8,7 @@ import { bindCustomerStore, customerRuntime } from "./customer-runtime.mjs";
 const derive = promisify(scrypt);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const token = () => randomBytes(32).toString("base64url");
+export { digest as codeDigest, token as generateCode };
 export const validCode = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{43}$/u.test(value);
 export const sessionAge = 4 * 3600;
 export const rememberedSessionAge = 7 * 86400;
@@ -58,6 +59,9 @@ export function openStore(dir, customer = customerRuntime()) {
     CREATE TABLE IF NOT EXISTS account_recovery (
       user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, digest TEXT NOT NULL, expires INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS registration_redemptions (
+      user INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, ref TEXT NOT NULL, recorded INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS registration_audit (
       id INTEGER PRIMARY KEY, actor INTEGER NOT NULL REFERENCES users(id),
       operation TEXT NOT NULL CHECK(operation IN ('issue','revoke')), recorded INTEGER NOT NULL
@@ -68,6 +72,13 @@ export function openStore(dir, customer = customerRuntime()) {
       member INTEGER NOT NULL REFERENCES users(id), count INTEGER NOT NULL, recorded INTEGER NOT NULL
     );
     `);
+    for (const [table, column, type] of [
+      ["users", "created", "INTEGER"], ["users", "registered_by_code", "INTEGER"],
+      ["sessions", "authenticated", "INTEGER"], ["member_suspensions", "revoked", "INTEGER"],
+    ]) {
+      if (!db.prepare(`PRAGMA table_info(${table})`).all().some(({ name }) => name === column))
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
     if (customer) {
       db.exec(`
         CREATE TRIGGER IF NOT EXISTS customer_identity_insert BEFORE INSERT ON users
@@ -86,7 +97,7 @@ export function openStore(dir, customer = customerRuntime()) {
   }
 }
 export async function addUser(db, name, password, role, code) {
-  if (!validName(name) || !validPassword(password)) return false;
+  if (!validName(name) || !validPassword(password) || (role === "member" && !validCode(code))) return false;
   const salt = token();
   const secret = await hash(password, salt);
   db.exec("BEGIN IMMEDIATE");
@@ -99,12 +110,14 @@ export async function addUser(db, name, password, role, code) {
       db.exec("ROLLBACK");
       return false;
     }
-    db.prepare("INSERT INTO users(name,role,salt,hash) VALUES (?,?,?,?)").run(
+    const created = db.prepare("INSERT INTO users(name,role,salt,hash,created,registered_by_code) VALUES (?,?,?,?,?,?)").run(
       name,
       role,
       salt,
-      secret.toString("hex"),
+      secret.toString("hex"), Date.now(), Number(role === "member"),
     );
+    if (role === "member")
+      db.prepare("INSERT INTO registration_redemptions VALUES (?,?,?)").run(created.lastInsertRowid, digest(code).slice(0, 24), Date.now());
     db.exec("COMMIT");
     return true;
   } catch (error) {
@@ -130,12 +143,12 @@ export async function login(db, name, password, remember = false) {
   db.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
   // The password or suspension may have changed while scrypt was running.
   const { changes } = db.prepare(`
-    INSERT INTO sessions(id,user,csrf,expires)
-    SELECT ?,id,?,? FROM users WHERE id=? AND hash=?
+    INSERT INTO sessions(id,user,csrf,expires,authenticated)
+    SELECT ?,id,?,?,? FROM users WHERE id=? AND hash=?
       AND NOT EXISTS (SELECT 1 FROM member_suspensions WHERE user=users.id)
-  `).run(digest(id), csrf, Date.now() + (remember ? rememberedSessionAge : sessionAge) * 1000, user.id, user.hash);
+  `).run(digest(id), csrf, Date.now() + (remember ? rememberedSessionAge : sessionAge) * 1000, Date.now(), user.id, user.hash);
   if (!changes) return null;
-  return { id, csrf, name: user.name, role: user.role };
+  return { id, csrf, userId: user.id, name: user.name, role: user.role };
 }
 export function getSession(db, cookie = "") {
   const match = /(?:^|;\s*)__Host-jarvis=([\w-]{43})(?:;|$)/.exec(cookie);
@@ -143,18 +156,18 @@ export function getSession(db, cookie = "") {
     match &&
     db
       .prepare(
-        "SELECT s.id,s.csrf,u.id AS userId,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user WHERE s.id=? AND s.expires>? AND NOT EXISTS (SELECT 1 FROM member_suspensions x WHERE x.user=u.id)",
+        "SELECT s.id,s.csrf,s.authenticated,u.id AS userId,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user WHERE s.id=? AND s.expires>? AND NOT EXISTS (SELECT 1 FROM member_suspensions x WHERE x.user=u.id)",
       )
       .get(digest(match[1]), Date.now())
   );
 }
-export function issueRecovery(db, name) {
+export function issueRecovery(db, name, memberOnly = false) {
   if (!validName(name)) return null;
   const code = token();
   const issued = db.prepare(`
-    INSERT INTO account_recovery(user,digest,expires) SELECT id,?,? FROM users WHERE name=?
+    INSERT INTO account_recovery(user,digest,expires) SELECT id,?,? FROM users WHERE name=? AND (?=0 OR (role='member' AND NOT EXISTS(SELECT 1 FROM member_suspensions s WHERE s.user=users.id AND s.revoked IS NOT NULL)))
     ON CONFLICT(user) DO UPDATE SET digest=excluded.digest, expires=excluded.expires
-  `).run(digest(code), Date.now() + 15 * 60_000, name);
+  `).run(digest(code), Date.now() + 15 * 60_000, name, Number(memberOnly));
   return issued.changes ? code : null;
 }
 
@@ -187,6 +200,8 @@ export function registrationView(db) {
   return {
     active: db.prepare("SELECT substr(id,1,24) AS ref, expires FROM codes WHERE expires>? ORDER BY expires DESC LIMIT 25")
       .all(Date.now()),
+    redemptions: db.prepare(`SELECT u.name AS account,r.ref,r.recorded FROM registration_redemptions r
+      JOIN users u ON u.id=r.user ORDER BY r.recorded DESC LIMIT 25`).all(),
     activity: db.prepare(`SELECT a.operation,a.recorded,u.name AS actor FROM registration_audit a
       JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 20`).all(),
   };

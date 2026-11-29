@@ -129,7 +129,7 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
   }
   function view() {
     const item = data?.meeting;
-    const allowed = user()?.role === "creator" || user()?.entitlement?.limits.meetings;
+    const allowed = user()?.role === "creator" || (user()?.entitlement ?? user()?.membership)?.limits.meetings;
     if (!allowed) return title("meetings") + `<p class="sub">${t("جلسات در طرح فعلی در دسترس نیست.", "Meetings are unavailable on the current plan.")}</p>`;
     const kindLabels = kinds(), modeLabels = modes();
     return title("meetings") + `<section class="surface stack" aria-busy="${busy}">

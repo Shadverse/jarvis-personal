@@ -146,6 +146,9 @@ test("Creator research invokes only approved read tools and keeps sources sessio
   assert.equal((await post("research", { ...search, tool: "browser" }, creator)).status, 400);
   assert.equal((await post("research", { ...search, query: token }, creator)).status, 400);
   assert.equal(requests.length, 0);
+  assert.equal((await post("guardian", { operation: "pause", target: "research" }, creator)).status, 200);
+  assert.deepEqual(await (await post("research", search, creator)).json(), { error: "feature_paused" });
+  assert.equal((await post("guardian", { operation: "resume", target: "research" }, creator)).status, 200);
   const found = await post("research", search, creator);
   assert.equal(found.status, 200);
   const { sources, checkedAt } = await found.json();

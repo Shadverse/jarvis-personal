@@ -158,6 +158,8 @@ async function copyPrivateState(source, destination, restore, { expectedSchema, 
       try {
         output.exec("DELETE FROM sessions; DELETE FROM codes; DELETE FROM attempts;");
         const present = output.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?");
+        if (present.get("plan_codes"))
+          output.prepare("UPDATE plan_codes SET revoked=? WHERE redeemed IS NULL AND revoked IS NULL").run(Date.now());
         if (present.get("account_recovery")) output.exec("DELETE FROM account_recovery");
         if (present.get("meeting_audio"))
           output.exec("UPDATE meeting_audio SET state='interrupted',session=NULL WHERE session IS NOT NULL");

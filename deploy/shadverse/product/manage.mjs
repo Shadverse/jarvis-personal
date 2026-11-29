@@ -2,12 +2,13 @@ import { openStore, addUser, invite, issueRecovery } from "./auth.mjs";
 import { checkGateway, loadGateway, probeResponses } from "./gateway.mjs";
 import { loadVisionAdmission } from "./vision.mjs";
 import { openEntitlements } from "./entitlements.mjs";
+import { openPlanCodes } from "./plan-codes.mjs";
 import { customerRuntime } from "./customer-runtime.mjs";
 process.umask(0o077);
 
 const [action, name] = process.argv.slice(2);
 const customer = customerRuntime();
-if (customer && !["invite", "revoke", "entitlement", "recovery"].includes(action))
+if (customer && !["invite", "revoke", "entitlement", "plan-code", "recovery"].includes(action))
   throw Error("Customer mode permits member invitation, verified recovery, session revocation and entitlement management.");
 if (action === "check-vision-gateway") {
   const result = await checkVisionGateway();
@@ -45,7 +46,20 @@ async function manageAccounts() {
   const db = openStore(process.env.JARVIS_STATE, customer);
   try {
     const entitlements = customer ? openEntitlements(db) : null;
-    if (action === "entitlement" && entitlements) {
+    if (action === "plan-code" && entitlements) {
+      const codes = openPlanCodes(db, entitlements);
+      const args = process.argv.slice(4);
+      if (name === "list" && !args.length) console.log(JSON.stringify(codes.view()));
+      else if (name === "revoke" && args.length === 1) {
+        if (codes.revoke(args[0]).status !== 200) throw Error("Code unavailable.");
+      } else if (name === "issue" && args.length === 3 && process.stdin.isTTY && process.stdout.isTTY) {
+        if (!entitlements.active()) throw Error("Renew inactive entitlement through the operator CLI first.");
+        const [plan, term, date] = args;
+        const result = codes.issue({ account: customer.account, plan, term, date });
+        if (!result.code) throw Error("Use an active registered member, known tier, term and future UTC date.");
+        console.log(result.code);
+      } else throw Error("Use a private interactive session for plan-code issue PLAN TERM YYYY-MM-DD, or use list or revoke REF.");
+    } else if (action === "entitlement" && entitlements) {
       const args = process.argv.slice(4);
       if (name === "show" && args.length === 0) console.log(JSON.stringify(entitlements.read()));
       else console.log(JSON.stringify(entitlements.override(name, args)));

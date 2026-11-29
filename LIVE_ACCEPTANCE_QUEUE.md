@@ -82,3 +82,12 @@ The visual handoff brief is ready for Creator review. Visual production and fina
 | Workspace, files and recovery | LIVE PENDING | Authorized private deployment with two synthetic accounts or tenants. Verify project files, authorized search, document formats, Persian RTL export and isolated recovery after an operator backup. |
 | Meeting recording and correction | LIVE PENDING | Physical desktop and mobile microphones on approved private HTTPS. Verify consent, denial, pause/resume, withdrawal and track cleanup. Confirm corrected transcript citations and review before publication. |
 | Automatic Persian transcription and speaker separation | BLOCKED PROVIDER | Admit an isolated zero-cost worker with documented executable and model-weight licenses, processing terms, bounded resources and no external fallback. Use a consented synthetic Persian recording with multiple speakers. Verify timestamps, speaker uncertainty, cancellation, source review and accuracy on the approved runtime. |
+
+### F05 live acceptance
+
+| Check | Status | Required evidence |
+| --- | --- | --- |
+| Commercial enrollment and renewals | LIVE PENDING | Authorized private enrollment with synthetic customers on distinct deployed runtimes. Verify registration, activation, expired-term renewal, consent, support and operator recovery. |
+| Independent tenant provisioning | LIVE PENDING | Verify distinct service UIDs, filesystem and proxy isolation, independent credentials, and recovery on approved infrastructure. |
+| Payment and settlement | BLOCKED | Creator approval of a legally usable provider, account, jurisdiction, terms, data handling and settlement workflow before any payment or financial reporting. |
+| Provider eligibility and accounting | BLOCKED | Record official account eligibility, verified zero marginal cost, reviewed quotas and retention, isolation and live receipts. Test diagnostics and emergency stop with the approved runtime. |

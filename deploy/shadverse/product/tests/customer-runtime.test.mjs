@@ -10,6 +10,8 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { addUser, openStore } from "../auth.mjs";
+import { openEntitlements } from "../entitlements.mjs";
+import { openPlanCodes } from "../plan-codes.mjs";
 import { openConversations } from "../conversations.mjs";
 import { copyState } from "../release.mjs";
 
@@ -171,7 +173,16 @@ test("two customer processes and the Creator own separate data and execution bou
   const schedule = { operation: "schedule", projectId: project.id, due: Date.now() + 60_000, cadence: "once" };
   assert.equal((await alice.api("workflows", schedule, a)).data.error, "plan_required");
   assert.equal((await bob.api("entitlement", undefined, b)).data.plan, "free");
-  assert.equal(override(alice, "set", "pro", "monthly", future).term, "monthly");
+  const enrollment = new DatabaseSync(join(alice.dir, "gate.sqlite"));
+  const codes = openPlanCodes(enrollment, openEntitlements(enrollment));
+  const issued = codes.issue({ account: "alice", plan: "pro", term: "monthly", date: future });
+  enrollment.close();
+  assert.equal(issued.status, 201);
+  assert.equal((await bob.api("subscription", { code: issued.code }, b)).status, 400);
+  const granted = await alice.api("subscription", { code: issued.code }, a);
+  assert.equal(granted.status, 200);
+  assert.equal(granted.data.membership.term, "monthly");
+  assert.equal((await alice.api("subscription", { code: issued.code }, a)).status, 400);
   assert.equal(override(bob, "set", "ultra", "annual", future).term, "annual");
   assert.equal((await alice.api("meetings", undefined, a)).status, 200);
   const privateMeeting = {

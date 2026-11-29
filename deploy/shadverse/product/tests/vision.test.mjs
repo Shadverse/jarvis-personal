@@ -520,8 +520,11 @@ test("restricted vision admission, image forwarding and usage through the authen
   const lastContext = JSON.parse(end.split("\n").find((line) => line.startsWith("data: ")).slice(6)).context;
   assert.equal((await ask({ context: lastContext }, account)).status, 409);
   const interruptedStream = await startStream();
-  const guardian = (operation) => post("guardian", { operation, target: "inference" }, account);
+  const guardian = (operation) => post("guardian", { operation, target: "vision" }, account);
   assert.equal((await guardian("pause")).status, 200);
+  assert.equal((await ask({ image: png(1) }, account)).status, 503);
+  const switches = await (await fetch(origin + "/api/guardian", { headers: account })).json();
+  assert.equal(switches.features.find(({ id }) => id === "inference").paused, false);
   assert.match(await interruptedStream.response.text(), /"error":"feature_paused"/u);
   interruptedStream.release();
   assert.equal((await history()).turns.length, 1);

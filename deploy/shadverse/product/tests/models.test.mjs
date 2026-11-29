@@ -273,7 +273,7 @@ test("private managed routing admits only eligible routes and reserves ambiguous
   assert.deepEqual(JSON.parse(metadata).usage, {
     chargedTokens: 1280,
     measuredTokens: 128,
-    attempts: 6,
+    attempts: 6, attemptsWithReceipts: 4, failedOrUncertain: 2,
     unmeasured: 1,
   });
 });

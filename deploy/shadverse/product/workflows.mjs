@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 const day = 86_400_000;
 const keyPattern = /^[a-f0-9-]{36}$/u;
 
-export function openWorkflows(db) {
+export function openWorkflows(db, memberPlans = false) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS workspace_workflow_settings (
       owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -70,6 +70,8 @@ export function openWorkflows(db) {
     FROM workspace_workflows w
     LEFT JOIN workspace_workflow_settings settings ON settings.owner=w.owner
     WHERE w.status='scheduled' AND w.next_due<=? AND COALESCE(settings.paused,0)=0
+      AND NOT EXISTS(SELECT 1 FROM member_suspensions s WHERE s.user=w.owner)
+      ${memberPlans ? "AND NOT EXISTS(SELECT 1 FROM member_plans m WHERE m.owner=w.owner AND (m.plan='free' OR m.expires<=?))" : ""}
     ORDER BY w.next_due,w.id LIMIT 8
   `);
   const counts = db.prepare(`
@@ -191,7 +193,7 @@ export function openWorkflows(db) {
     tick(now = Date.now()) {
       db.exec("BEGIN IMMEDIATE");
       try {
-        for (const item of due.all(now)) {
+        for (const item of due.all(...(memberPlans ? [now, now] : [now]))) {
           // Read and settle each local report in the same transaction. A restart
           // can repeat an uncommitted read, but cannot double-publish a result.
           const task = item.task ? ownedTask.get(item.task, item.project, item.owner) : null;

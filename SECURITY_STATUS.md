@@ -70,3 +70,10 @@ The meeting pipeline admits only complete validated audio into a non-dispatching
 - File placement checks destination ownership. Existing owner-only preview, analysis and download checks still apply. The SQLite migration preserves legacy personal documents and existing backup behavior.
 - Transcript corrections require active retained consent and the current source revision. The same SQLite transaction revokes linked knowledge and marks dependent entries for review. Stale approvals and new publication after withdrawal are denied. Meeting image review permits owned personal images and owned images from the meeting's own project.
 - The adapter contract requires validated audio provenance, reviewed source revisions, bounded time ranges and anonymous speaker labels. Provider registration, real ASR, physical microphones and OS-level staging isolation remain pending.
+
+### F05 administration and commercial boundary
+
+- The Command Center requires the configured session administrator and the Creator role on the Creator runtime. Model controls additionally require the existing Gateway owner. Customer and member routes cannot inherit these permissions. Sensitive mutations require CSRF and a sign-in within 15 minutes. Emergency pause remains available to a valid authorized session.
+- Registration and plan grants are single use. The plan grant is bound to an existing member and stores a digest with separate nonsecret reference. Reissue replaces the current outstanding grant. Revocation clears sessions, pending recovery and outstanding plan grants. Restored copies retain accepted grants and history, with outstanding codes invalidated.
+- Reports read account metadata and aggregate usage in the Creator instance. They omit prompts, sources, recordings, document bytes and credential data. Actual provider spend, revenue, unverified backup and update state are unavailable.
+- Guardian cancellation uses the existing abort boundaries. Dedicated vision and research pauses discard in-memory reviews. Foreground browser voice checks admission at entry and polls while a turn is active. Customer policies and runtime credentials remain isolated.

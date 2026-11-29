@@ -120,6 +120,7 @@ export async function openResearch(
 
   return {
     available: () => Date.now() < expires,
+    clearReviews() { contexts.clear(); },
     clear(sessionId) {
       contexts.delete(sessionId);
     },
