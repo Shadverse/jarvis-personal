@@ -1,6 +1,6 @@
 # SHADVERSE JARVIS development checkpoint
 
-Branch `feature/shadverse-product-recovery`. Reviewed base `acb5e444f16f0b627e367dbeb8d69dd8dc25f23c`. The first commit that contains this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
+Branch `feature/shadverse-product-recovery`. Reviewed base `acb5e444f16f0b627e367dbeb8d69dd8dc25f23c`. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
 
 ## Completed scope and decisions
 
@@ -11,7 +11,7 @@ Branch `feature/shadverse-product-recovery`. Reviewed base `acb5e444f16f0b627e36
 
 ## Verification and open gates
 
-The focused product suite passed 37 tests, with zero failures and zero skips. The product build and local Nginx candidate passed. The test command from the product directory is below. Set `NGINX_TEST_BINARY` to a trusted local Nginx binary.
+The focused product suite passed 37 tests, with zero failures and zero skips. The product build and local Nginx candidate passed. The source package includes both continuity documents. Repacking the previous revision retained its exact published archive checksum. The test command from the product directory is below. Set `NGINX_TEST_BINARY` to a trusted local Nginx binary.
 
 ```bash
 node build.mjs

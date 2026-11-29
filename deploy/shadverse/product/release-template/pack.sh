@@ -22,7 +22,7 @@ done < <(git -C "$repo" ls-tree -z --name-only "$commit:$product")
 
 continuity_files=()
 for file in MASTER_PRODUCT_SPEC.md DEVELOPMENT_CHECKPOINT.md; do
-  if git -C "$repo" cat-file -e "$commit:$file"; then continuity_files+=("$file"); fi
+  if git -C "$repo" cat-file -e "$commit:$file" 2>/dev/null; then continuity_files+=("$file"); fi
 done
 
 mkdir -m 0700 -- "$dest"
