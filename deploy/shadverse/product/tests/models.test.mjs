@@ -121,6 +121,7 @@ test("private managed routing admits only eligible routes and reserves ambiguous
       JARVIS_ORIGIN: origin,
       JARVIS_STATE: dir,
       JARVIS_GATEWAY_CREATOR: "creator",
+      JARVIS_ALLOW_UNMANAGED_TEST_GATEWAY: "1",
       JARVIS_GATEWAY_TOKEN_FILE: tokenFile,
       JARVIS_GATEWAY_PORT: String(gateway.address().port),
       JARVIS_MODEL_POLICY_FILE: policyFile,
@@ -270,7 +271,11 @@ test("private managed routing admits only eligible routes and reserves ambiguous
   const result = await get("/api/models", creator);
   const metadata = await result.text();
   assert.ok(!metadata.includes(token) && !metadata.includes("ترجمه: سلام"));
-  assert.deepEqual(JSON.parse(metadata).usage, {
+  const registry = JSON.parse(metadata);
+  assert.equal(registry.evidence, "simulated");
+  assert.equal(registry.routes[0].capabilities.imageGeneration, "unverified");
+  assert.equal(registry.routes[0].capabilities.videoGeneration, "unverified");
+  assert.deepEqual(registry.usage, {
     chargedTokens: 1280,
     measuredTokens: 128,
     attempts: 6, attemptsWithReceipts: 4, failedOrUncertain: 2,

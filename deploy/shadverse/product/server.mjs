@@ -52,6 +52,7 @@ import { openMeetings } from "./meetings.mjs";
 import { memoryImportLimit, openMemory } from "./memory.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch, openResearchHistory } from "./research.mjs";
+import { openReports, reportCsv, reportPeriod } from "./reports.mjs";
 import { openSkillApprovals } from "./skill-review.mjs";
 import { loadSkillInventory } from "./skills.mjs";
 import { artifactTypes } from "./studio-adapters.mjs";
@@ -93,6 +94,9 @@ if (
 )
   throw Error("Use HTTPS for an external application origin.");
 const localReview = !customer && ["localhost", "127.0.0.1"].includes(origin.hostname);
+const testGateway = localReview && origin.protocol === "http:" &&
+  process.env.JARVIS_ALLOW_UNMANAGED_TEST_GATEWAY === "1";
+const accounting = { evidence: testGateway ? "simulated" : localReview ? "local_unverified" : "unverified_runtime" };
 const gateway = customer ? null : await loadGateway();
 const mcp = customer ? null : openMcpConnector(db, await loadMcpProbe(process.env, gateway?.port).catch(() => {
   console.error("Invalid MCP connector profile.");
@@ -109,7 +113,7 @@ function integrationView(user, view = integrations.list(user.userId)) {
     ),
   };
 }
-const vision = customer ? null : await openVision(db, gateway, port).catch(() => {
+const vision = customer ? null : await openVision(db, gateway, port, undefined, accounting).catch(() => {
   console.error("Restricted vision admission is invalid. Vision dispatch is disabled.");
   return null;
 });
@@ -171,7 +175,8 @@ const modelPolicy = customer
   ? customerGateway && await loadModelPolicy(customerGateway.policyFile, { requireReview: true, requirePlans: true }).catch(() => null)
   : await loadModelPolicy(undefined, { requireReview: true });
 const conversationGateway = customer ? customerGateway : gateway;
-const models = modelPolicy && createModelRegistry(db, modelPolicy);
+const models = modelPolicy && createModelRegistry(db, modelPolicy, accounting);
+const creatorReports = customer ? null : openReports(db, process.env.JARVIS_STATE);
 const customerRoutes = new Set([
   "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
   "/api/actions", "/api/subscription", "/api/workspace/search", "/api/documents", "/api/memory", "/api/workflows", "/api/integrations",
@@ -212,10 +217,10 @@ const sessionInfo = (user) => ({
   ...(customer ? { customer: true, entitlement: entitlementView() } : {}),
   csrf: user.csrf,
   chatAvailable: customer ? canUseCustomerIntelligence(user) && models.hasTextRoute(entitlements.read().plan)
-    : canChat(user) && !guardian?.signal("inference").aborted && (models ? models.hasTextRoute() : localReview),
+    : canChat(user) && !guardian?.signal("inference").aborted && (models ? models.hasTextRoute() : testGateway),
   ...(customer ? { chatConnection: entitlementView().intelligence.status === "configured" ? "configured" : "closed" } : {}),
   ...(canChat(user) ? { chatConnection: guardian?.signal("inference").aborted ? "paused"
-    : models?.hasTextRoute() ? "configured" : localReview && !models ? "local_bridge" : "closed" } : {}),
+    : models?.hasTextRoute() ? "configured" : testGateway && !models ? "local_bridge" : "closed" } : {}),
   ...(canChat(user) && canRevokeMembers(user) ? { modelAdmin: true } : {}),
   ...(user.role === "member" && !customer ? { membership: planCodes.read(user.userId) } : {}),
   voicePaused: featurePaused("voice"),
@@ -605,6 +610,24 @@ const server = createServer(async (req, res) => {
         if (!guardian || !canRevokeMembers(session)) return json(403, { error: "forbidden" });
         return json(200, guardian.view());
       }
+      if (path === "/api/admin/reports") {
+        if (!canRevokeMembers(session)) return json(403, { error: "forbidden" });
+        if (rateLimit(db, "command-reports/" + session.userId, 30)) return json(429, { error: "limit" });
+        const period = reportPeriod(url.searchParams), format = url.searchParams.get("format") ?? "json";
+        if (!period || !["json", "csv"].includes(format)) return json(400, { error: "invalid" });
+        const registry = models?.inspect();
+        const report = creatorReports(period, {
+          quota: registry ? { ...registry.usage, dailyTokens: registry.dailyTokens, externalSpendCapMicros: 0 } : null,
+          health: { inference: featurePaused("inference") ? "paused" : models?.hasTextRoute() ? "configured" : "closed",
+            documentWorker: Boolean(documentProcessor), audioValidator: audioValidation.available },
+        });
+        if (format === "json") return json(200, report);
+        res.writeHead(200, {
+          "Content-Type": "text/csv; charset=UTF-8",
+          "Content-Disposition": 'attachment; filename="jarvis-report-' + period.from + '-' + period.to + '.csv"',
+        });
+        return res.end(reportCsv(report));
+      }
       if (path === "/api/admin") {
         if (!canRevokeMembers(session)) return json(403, { error: "forbidden" });
         if (rateLimit(db, "command-center/" + session.userId, 90)) return json(429, { error: "limit" });
@@ -621,7 +644,7 @@ const server = createServer(async (req, res) => {
             schema: db.prepare("PRAGMA user_version").get().user_version,
             node: process.versions.node, uptimeSeconds: Math.floor(process.uptime()), rssBytes: process.memoryUsage.rss(),
             inference: featurePaused("inference") ? "paused" :
-              models?.hasPersianRoute() ? "configured" : gateway && !models && localReview ? "legacy" : "closed",
+              models?.hasPersianRoute() ? "configured" : gateway && !models && testGateway ? "legacy" : "closed",
             documentWorker: Boolean(documentProcessor), audioValidator: audioValidation.available,
             backup: null, pendingUpdate: null, officialLiveAcceptance: false,
           },
@@ -1177,7 +1200,7 @@ const server = createServer(async (req, res) => {
       return json(200, models.inspect());
     }
     if (chat) {
-      if (!models && !localReview) return json(503, { error: "no_model" });
+      if (!models && !testGateway) return json(503, { error: "no_model" });
       const message = typeof body?.message === "string" ? body.message.trim() : "";
       if (!message || message.length > 4000 || message.includes(conversationGateway.token))
         return json(400, { error: "message" });

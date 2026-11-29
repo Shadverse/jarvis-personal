@@ -2369,3 +2369,38 @@ body:has(.orbit-shell)::before {
   .nexus-rail [role=group] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nexus-dashboard #admin-overview .nexus-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Keep the product dock clear of the active composer on narrow viewports. */
+@media (max-width: 720px) {
+  .orbit-shell:has(.orbit-chat-input:focus-within) .rail:not(.open) { visibility: hidden; }
+  .orbit-chat-input :is(#draft, #codex-preview) { scroll-margin-block-end: 110px; }
+}
+.codex-preview textarea { inline-size: 100%; min-block-size: 8em; }
+.report-dates:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
+#admin-reports { scroll-margin-block-start: 72px; }
+#admin-report-filter input, #admin-report-filter select { max-inline-size: 100%; font-size: max(16px, 1rem); }
+.report-values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; }
+.report-values dd { margin: 0; text-align: end; }
+.report-trend { max-block-size: 24rem; overflow: auto; }
+.report-trend > div { display: grid; grid-template-columns: minmax(0, 8em) repeat(3, minmax(0, 1fr)); gap: 12px; padding: 5px 0; }
+@media (max-width: 550px) {
+  .report-trend > div { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .report-trend > div > bdi { grid-column: 1 / -1; }
+}
+.report-trend progress { display: block; inline-size: 100%; accent-color: var(--ice); }
+#admin-reports th small { display: block; font-weight: normal; }
+@media print {
+  body.printing-report, body.printing-report .nexus-shell, body.printing-report #admin-reports {
+    background: white !important;
+    color: black !important;
+  }
+  body.printing-report :is(.rail, .scrim, .top, .nexus-rail, .main > :not(.page), .main > .page > :not(.nexus-dashboard),
+    .nexus-content > :not(#admin-reports), #admin-report-filter, .report-actions) { display: none !important; }
+  body.printing-report :is(.nexus-shell, .main, .page, .nexus-dashboard, .nexus-content, #admin-reports) {
+    display: block; margin: 0; padding: 0; max-inline-size: none; overflow: visible;
+  }
+  body.printing-report #admin-reports :is(h2, h3, p, dt, dd, th, td) { color: black !important; }
+  body.printing-report #admin-reports::after { display: none; }
+  body.printing-report .report-trend { max-block-size: none; overflow: visible; }
+  body.printing-report :is(.report-trend > div, tr) { break-inside: avoid; }
+}

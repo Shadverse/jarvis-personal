@@ -496,3 +496,9 @@ F03 targeted regression passed 15 of 15 tests. The dedicated Research suite pass
 - The robot uses the existing CC0 point buffer, four visual states, the existing Web Audio envelope, adaptive rendering, reduced-motion handling and a Canvas 2D fallback. The distributable bundle retains third-party notices and imports no visual framework.
 - The local build passed 25 functional regressions. Chromium checked 320, 375, 390, 768 and 1440 CSS px and captured eleven product views with synthetic data. WebGL state changes and sample amplitude, reduced motion and the Canvas fallback were exercised locally.
 - Readiness is F07 5/10, F08 6/10, development 59/100 and live 0/100. Creator visual acceptance, physical devices, real provider admission and private staging remain pending. [Visual captures and contact sheet](deploy/shadverse/product/review/f07-f08/README.md)
+
+## AI engine and Creator reporting
+
+- Extended the existing OpenClaw policy registry and made the unmanaged bridge fail closed by default, including on localhost. The explicit test-only bridge is scoped to HTTP loopback. Provider telemetry carries its evidence category. No new live route was admitted.
+- The NEXUS Command Center now includes measured period reports, CSV and Persian print. An isolated SQLite simulation verifies credit funding, reservation, reconciliation, refunds and emergency pause. Real settlement and paid dispatch are disabled. The chat composer adds local Codex prompt preparation and clears the narrow-screen dock while typing.
+- Existing development readiness remains 59/100 using the published rubric. Accepted live readiness remains 0/100. The reported temporarily unrestricted staging perimeter, live Persian inference and physical-device voice acceptance remain pending. [Implementation and operator handoff](deploy/shadverse/product/AI_ENGINE_CONTROL_CENTER.md)

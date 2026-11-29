@@ -122,7 +122,7 @@ test("two customer processes and the Creator own separate data and execution bou
     return { cookie: result.cookie, csrf: result.data.csrf };
   }
   const origin = "http://localhost:" + port;
-  await start({ ...privilege, PORT: String(port), JARVIS_STATE: creatorDir, JARVIS_ORIGIN: origin });
+  await start({ ...privilege, JARVIS_ALLOW_UNMANAGED_TEST_GATEWAY: "1", PORT: String(port), JARVIS_STATE: creatorDir, JARVIS_ORIGIN: origin });
   const creator = client(origin, { host: "127.0.0.1", port });
   const alice = await customer("alice");
   const bob = await customer("bobby");

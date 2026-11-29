@@ -112,3 +112,12 @@ Use the operator pass/fail checklist. [F06 live security gate](F06_LIVE_SECURITY
 | Creator AI connection and private staging | BLOCKED | Separate approval, verified provider eligibility and zero-cost isolated route, and the F06 live security gate. Keep existing staging restrictions until authorized. |
 
 [Local browser captures](deploy/shadverse/product/review/f07-f08/README.md) · [F06 live security gate](F06_LIVE_SECURITY_GATE.md)
+
+## AI engine and Creator Reporting
+
+| Acceptance | Status and evidence required |
+| --- | --- |
+| Provider admission | PENDING. Official public documentation was reviewed. Verify the actual account region, model license, Persian and modality support, data rules, quota, disabled billing and fallback, and restricted tool policy. Then run the authorized Gateway probe without inference and obtain permission for one synthetic Persian streaming turn and follow-up with token evidence. |
+| Browser speech and responsive acceptance | PENDING on physical iPhone Safari and other supported clients. Test Persian recognition and synthesis, repeated foreground turns, interruption, audio cleanup and the composer with the native keyboard. Chromium narrow-viewport and fixture results are local evidence. |
+| Secure staging | PENDING. Creator reports temporary removal of the IP restrictions. Verify and re-establish approved private access, then run the complete F06 live security gate, exact hash verification and rehearsed rollback before considering unrestricted access. No staging changes in this checkpoint. |
+| Commercial settlement | PENDING. Simulated ledger tests are local. Live funding, settlement, refund/chargeback verification, truly global cross-instance spend limits and authorized paid usage have no approved integration. |

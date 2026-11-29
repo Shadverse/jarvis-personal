@@ -110,12 +110,12 @@ export async function loadVisionAdmission(
   };
 }
 
-export async function openVision(db, creatorGateway, productPort, path) {
+export async function openVision(db, creatorGateway, productPort, path, accounting) {
   const admission = await loadVisionAdmission(creatorGateway, productPort, path);
   if (!admission) return null;
   const { port, token, readConfig, expires, imageBytes, imageSide, sessionMs, reuse, policy } =
     admission;
-  const registry = createModelRegistry(db, policy);
+  const registry = createModelRegistry(db, policy, accounting);
   const contexts = new Map();
   let active = null;
   return {

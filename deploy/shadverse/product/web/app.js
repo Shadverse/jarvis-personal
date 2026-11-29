@@ -48,6 +48,8 @@ let tab = "history",
   issuedInvite = "",
   adminHealth = null,
   commandCenter = null,
+  reportSnapshot = null,
+  codexDraft = "",
   accountQuery = "",
   accountAfter = "",
   revocations = [],
@@ -137,11 +139,11 @@ function stopAudio() {
   }
 }
 function clearWorkspace() {
-  registration = adminHealth = commandCenter = null;
+  registration = adminHealth = commandCenter = reportSnapshot = null;
   accountQuery = accountAfter = "";
   issuedInvite = "";
   guideUI.clear();
-  guideDraft = "";
+  guideDraft = codexDraft = "";
   voiceTiming = null;
   voiceStopAt = null;
   voiceTranscript = voiceReply = "";
@@ -484,6 +486,12 @@ function home() {
  ${connected && selectedMemory ? `<div class="controls selected-memory"><bdi>${t("یادداشت همراه این پیام به مدل تنظیم‌شده ارسال می‌شود", "Note sent to the configured model with this message")} · ${safe(selectedMemory.text)}</bdi>${button("memory-unselect", t("برداشتن یادداشت", "Remove selected note"))}</div>` : ""}
  ${connected && !selectedMemory ? memoryComposer() : ""}
  ${connected ? modelControls() : ""}
+ <div class="controls">${button("codex-draft", t("دستور Codex", "Codex prompt"), "textbtn")}</div>
+ ${codexDraft ? `<section class="stack codex-preview"><label for="codex-preview">${t("پیش‌نمایش دستور Codex", "Codex prompt preview")}</label>
+ <textarea id="codex-preview" dir="auto" readonly>${safe(codexDraft)}</textarea>
+ <div class="controls">${button("codex-use", t("جایگزینی پیش‌نویس", "Replace draft"))}
+ ${button("codex-dismiss", t("بستن", "Close"))}</div></section>` : ""}
+
  ${actionComposer()}
  <div id="attachments">${files.map((f, i) => `<span class="chip"><bdi>${safe(f.name)}</bdi>${button("remove-" + i, icon("close"), "remove")}</span>`).join("")}</div>
  <div class="tools">${button("attach", icon("attach"), "iconbtn")}<input type="file" multiple id="file" hidden>${button("save-draft", icon("layers") + t("ذخیرهٔ پیش‌نویس", "Save draft"), "textbtn")}
@@ -1188,6 +1196,100 @@ async function refreshAdmin(query, after, command) {
   if (page === "admin" && session === requester) render();
 }
 const changeAdmin = (command) => refreshAdmin(accountQuery, accountAfter, command);
+function reportPanel() {
+  const snapshot = reportSnapshot;
+  const data = snapshot?.data;
+  const value = (number) => number == null ? "—" : safe(new Intl.NumberFormat(lang).format(number));
+  const metric = (caption, number) => `<dt>${caption}</dt><dd><bdi>${value(number)}</bdi></dd>`;
+  const mib = (bytes) => bytes == null ? null : Math.round(bytes / 1048576);
+  const qs = new URLSearchParams(snapshot?.params);
+  const period = qs.get("period") ?? "week";
+  const choices = [["day", t("روزانه", "Daily")], ["week", t("هفتگی", "Weekly")],
+    ["month", t("۳۰ روز اخیر", "Last 30 days")], ["custom", t("بازهٔ دلخواه", "Custom range")]];
+  const filters = `<form id="admin-report-filter" class="controls">
+    <label>${t("دورهٔ گزارش (UTC)", "Reporting period (UTC)")} <select name="period">
+      ${choices.map(([id, caption]) => `<option value="${id}" ${id === period ? "selected" : ""}>${caption}</option>`).join("")}
+    </select></label><div class="report-dates" ${period === "custom" ? "" : "hidden"}>
+    <label>${t("از", "From")} <input name="from" type="date" value="${safe(qs.get("from") ?? "")}"></label>
+    <label>${t("تا", "To")} <input name="to" type="date" value="${safe(qs.get("to") ?? "")}"></label></div>
+    <button class="outline" type="submit" ${snapshot?.busy ? "disabled" : ""}>${t("نمایش گزارش", "Show report")}</button>
+  </form>`;
+  let detail = "";
+  if (data) {
+    const { accounts, period: dates, models, credits, financial, system, quota } = data;
+    const max = Math.max(1, ...data.trend.flatMap(({ turns, attempts, simulatedAttempts }) => [turns, attempts ?? 0, simulatedAttempts ?? 0]));
+    const evidence = {
+      simulated: t("شبیه‌سازی", "Simulated"),
+      local_unverified: t("محلی، بدون پذیرش زنده", "Local, live unverified"),
+      unverified_runtime: t("اجرای ثبت‌شده، بدون پذیرش زنده", "Recorded runtime, live unverified"),
+      legacy_unknown: t("سابقه با منشأ نامشخص", "Legacy, evidence unknown"),
+    };
+    const modelRows = models.map((m) => `<tr><th scope="row"><bdi>${safe(m.model)}</bdi>
+      <small><bdi>${safe(m.route)} · ${safe(evidence[m.evidence] ?? m.evidence)}</bdi></small></th><td>${value(m.attempts)}</td>
+      <td>${value(Math.round(100 * m.completed / m.attempts))}٪</td><td>${value(m.rejected + m.uncertain)}</td>
+      <td>${value(m.pending)}</td><td>${value(m.tokens)} / ${value(m.receipts)}</td><td>${value(m.averageLatencyMs)}</td></tr>`).join("");
+    qs.set("format", "csv");
+    detail = `<div class="controls report-actions">
+      <a class="outline" href="/api/admin/reports?${safe(qs.toString())}" download>CSV</a>
+      ${button("admin-report-print", t("چاپ گزارش", "Print report"))}</div>
+      <p><bdi>${dates.from} → ${dates.to} · UTC</bdi></p>
+      <dl class="report-values">
+        ${metric(t("ثبت‌نام", "Registrations"), accounts.registered)}
+        ${metric(t("حساب‌های فعال در گفتگو", "Accounts active in chat"), accounts.activeAccounts)}
+        ${metric(t("رفت‌وبرگشت ثبت‌شده", "Recorded conversation turns"), accounts.turns)}
+        ${metric(t("فعال‌سازی اشتراک", "Plan activations"), data.subscriptions.reduce((sum, plan) => sum + plan.redeemed, 0))}
+      </dl>
+      <h3>${t("روند روزانه", "Daily activity")}</h3>
+      <div class="report-trend">
+      ${data.trend.map(({ date, turns, attempts, simulatedAttempts }) => `<div><bdi>${date}</bdi>
+        <label>${t("گفتگو", "Turns")} · ${value(turns)} <progress value="${turns}" max="${max}"></progress></label>
+        <label>${t("تلاش ثبت‌شدهٔ مدل", "Recorded model attempts")} · ${value(attempts)}
+          ${attempts == null ? "" : `<progress value="${attempts}" max="${max}"></progress>`}</label>
+        ${simulatedAttempts ? `<label>${t("تلاش شبیه‌سازی", "Simulated attempts")} · ${value(simulatedAttempts)}
+          <progress value="${simulatedAttempts}" max="${max}"></progress></label>` : ""}</div>`).join("")}</div>
+      <h3>${t("اشتراک و تمدید", "Plan activations and renewals")}</h3>
+      <dl class="report-values">${data.subscriptions.map(({ plan, term, redeemed }) => metric(safe(plan + " / " + term), redeemed)).join("") ||
+        metric(t("فعال‌سازی یا تمدید در بازه", "Activations or renewals in the period"), 0)}</dl>
+      <h3>${t("عملکرد مدل‌ها", "Model performance")}</h3>
+      <p class="sub">${t("مسیرهای استقرار و محلی در گزارش تفکیک شده‌اند. پذیرش زنده همچنان در انتظار است.",
+        "Runtime and local evidence are listed separately. Live acceptance is pending.")}</p>
+      ${modelRows ? `<div class="nexus-table-scroll"><table class="nexus-account-table"><thead><tr>${[
+        t("مدل و مسیر", "Model and route"), t("تلاش", "Attempts"), t("موفقیت", "Success"), t("رد یا نامشخص", "Rejected or uncertain"),
+        t("در جریان", "Pending"), t("توکن / رسید", "Tokens / receipts"), t("میانگین تأخیر (ms)", "Mean latency (ms)"),
+      ].map((caption) => `<th scope="col">${caption}</th>`).join("")}</tr></thead><tbody>${modelRows}</tbody></table></div>` :
+        `<p>${data.modelRecorded ? t("هیچ تلاشی در این بازه ثبت نشده است.", "No attempts were recorded for this period.")
+          : t("حسابداری مدل هنوز در این نمونه راه‌اندازی نشده است.", "Model accounting is unconfigured on this instance.")}</p>`}
+      <dl class="report-values">${metric(t("مصرف سهمیهٔ محلی / سقف امروز", "Local quota used / daily limit"),
+        quota?.chargedTokens)}${metric(t("سقف توکن روز", "Daily token cap"), quota?.dailyTokens)}</dl>
+      <h3>${t("مالی", "Financials")}</h3>
+      <p class="sub">${t("دلار آمریکا بر حسب یک‌میلیونیم. تسویهٔ واقعی متصل نیست. پرداخت و استنتاج پولی غیرفعال‌اند.",
+        "Amounts use USD micros. No settlement source is connected. Payments and paid inference are disabled.")}</p>
+      <dl class="report-values">
+        ${metric(t("درآمد واقعی", "Actual revenue"), financial.revenueMicros)}
+        ${metric(t("هزینهٔ واقعی ارائه‌دهنده", "Actual provider expense"), financial.providerExpenseMicros)}
+        ${metric(t("سود ناخالص واقعی", "Actual gross profit"), financial.grossProfitMicros)}
+        ${metric(t("حاشیهٔ سود ناخالص واقعی (٪)", "Actual gross margin (%)"), financial.grossMarginPercent)}
+        ${metric(t("ماندهٔ شبیه‌سازی‌شده", "Simulated credit balance"), credits.balanceMicros)}
+        ${metric(t("اعتبار رزروشدهٔ شبیه‌سازی‌شده", "Simulated credit held"), credits.heldMicros)}
+        ${metric(t("تأمین اعتبار شبیه‌سازی‌شده در بازه", "Simulated funding in period"), credits.fundingMicros)}
+        ${metric(t("مصرف شبیه‌سازی‌شده در بازه", "Simulated usage in period"), credits.usageMicros)}
+        ${metric(t("بازپرداخت شبیه‌سازی‌شده در بازه", "Simulated refunds in period"), credits.refundMicros)}
+      </dl>
+      <h3>${t("نمونهٔ فعلی سامانه", "Current system sample")}</h3>
+      <dl class="report-values">
+        ${metric(t("زمان CPU فرایند (ثانیه)", "Process CPU time (seconds)"), Math.round((system.cpu.user + system.cpu.system) / 1000) / 1000)}
+        ${metric(t("حافظهٔ فرایند (MiB)", "Process memory (MiB)"), mib(system.rssBytes))}
+        ${metric(t("فضای قابل‌استفاده (MiB)", "Available filesystem space (MiB)"), mib(system.disk?.availableBytes))}
+        ${metric(t("زمان کار سرویس (ثانیه)", "Service uptime (seconds)"), system.uptimeSeconds)}
+        <dt>${t("مسیر استنتاج", "Inference route")}</dt><dd><bdi>${safe(system.inference)}</bdi></dd>
+      </dl>
+      <h3>${t("رویدادهای نگهداری‌شدهٔ امنیت و ممیزی", "Retained security and audit events")}</h3>
+      <dl class="report-values">${data.security.map(({ operation, count }) => metric(`<bdi>${safe(operation)}</bdi>`, count)).join("") ||
+        metric(t("رویداد در نسخهٔ نگهداری‌شده", "Events in retained records"), 0)}</dl>`;
+  }
+  return `<section id="admin-reports" class="surface stack"><h2>${t("مرکز گزارش", "Reporting center")}</h2>
+    ${filters}<p role="status">${snapshot?.busy ? t("در حال دریافت گزارش…", "Loading report…") : safe(snapshot?.error ?? "")}</p>${detail}</section>`;
+}
 function admin() {
   if (!review && !session?.sessionAdmin) return title("admin");
   const states = { active: t("فعال", "Active"), suspended: t("معلق", "Suspended"), revoked: t("باطل", "Revoked") };
@@ -1197,6 +1299,7 @@ function admin() {
     ["plans", t("اشتراک‌ها", "Subscriptions")], ["codes", t("کدها", "Codes")],
     ["models", t("مدل و مصرف", "Models and usage")], ["security", t("امنیت و مجوزها", "Security and permissions")],
     ["health", t("سلامت و نسخه", "Health and release")], ["audit", t("ممیزی", "Audit")],
+    ["reports", t("مرکز گزارش", "Reporting center")],
   ];
   const sessionAudit = session?.sessionAdmin && revocations.length
     ? `<h2>${t("ابطال‌های اخیر", "Recent session revocations")}</h2>
@@ -1245,7 +1348,7 @@ function admin() {
   return (
     `<div class="nexus-dashboard">${commandCenter ? `<aside class="nexus-rail"><h2>${label("admin")}</h2>
       <div role="group" aria-label="${t("بخش‌های مدیریت", "Administration sections")}">
-      ${sections.map(([id, caption], i) => button("admin-section-" + id, icon(["core","user","plan","key","wave","shield","memory","clock"][i]) + caption)).join("")}</div></aside>` : ""}
+      ${sections.map(([id, caption], i) => button("admin-section-" + id, icon(["core","user","plan","key","wave","shield","memory","clock","layers"][i]) + caption)).join("")}</div></aside>` : ""}
       <div class="nexus-content">${title("admin")}` +
     adminOverview() + `<section id="admin-users" class="surface stack"><h2>${t("کاربران", "Users")}</h2>
       ${users ? `<form id="admin-account-search" class="controls"><label>${t("جست‌وجوی حساب", "Search accounts")}
@@ -1277,7 +1380,7 @@ function admin() {
     <section id="admin-security" class="surface stack">${adminSkills()}${guardianControls()}</section>
     <section id="admin-audit" class="surface stack"><h2>${t("ممیزی و عملیات", "Audit and operations")}</h2>
       ${sessionAudit}${(commandCenter?.audit ?? []).map((row) => `<p><bdi>${safe(row.actor)} · ${safe(row.operation)}
-        · ${safe(row.target ?? "—")} · ${accountDate(row.recorded)}</bdi></p>`).join("")}</section>` + deviceUI.admin() + bootstrapUI.view() + "</div></div>"
+        · ${safe(row.target ?? "—")} · ${accountDate(row.recorded)}</bdi></p>`).join("")}</section>` + deviceUI.admin() + bootstrapUI.view() + (commandCenter ? reportPanel() : "") + "</div></div>"
   );
 }
 function shell() {
@@ -1692,6 +1795,10 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
     }
   }
 }
+app.addEventListener("change", (event) => {
+  if (event.target.matches("#admin-report-filter [name=period]"))
+    event.target.form.querySelector(".report-dates").hidden = event.target.value !== "custom";
+});
 app.addEventListener("submit", async (event) => {
   const form = event.target;
   if (form.id === "auth" && !standalone) {
@@ -1706,6 +1813,33 @@ app.addEventListener("submit", async (event) => {
     return;
   }
   event.preventDefault();
+  if (form.id === "admin-report-filter" && page === "admin" && session?.sessionAdmin) {
+    if (reportSnapshot?.busy) return;
+    const formData = new FormData(form);
+    const params = new URLSearchParams({ period: formData.get("period") });
+    if (formData.get("period") === "custom") {
+      params.set("from", formData.get("from"));
+      params.set("to", formData.get("to"));
+    }
+    const requester = session;
+    const snapshot = reportSnapshot = { params, busy: true };
+    form.querySelector("button").disabled = true;
+    form.nextElementSibling.textContent = t("در حال دریافت گزارش…", "Loading report…");
+    try {
+      snapshot.data = await api("admin/reports?" + params);
+    } catch (error) {
+      if (session !== requester || page !== "admin" || snapshot !== reportSnapshot) return;
+      if (error.message === "auth") returnToGate();
+      else snapshot.error = errorText(error.message);
+    } finally {
+      snapshot.busy = false;
+      if (session === requester && page === "admin" && snapshot === reportSnapshot) {
+        render();
+        app.querySelector("#admin-report-filter button")?.focus({ preventScroll: true });
+      }
+    }
+    return;
+  }
   if (form.id === "workspace-search" && session && !review && page === "workspace") {
     const query = new FormData(form).get("query").trim();
     if (!query || workspaceSearch?.busy) return;
@@ -2250,10 +2384,31 @@ app.addEventListener("click", async (event) => {
     await runPersianTurn(true);
     return;
   }
+  if (page === "main" && ["codex-draft", "codex-use", "codex-dismiss"].includes(action)) {
+    if (action === "codex-draft") {
+      const task = (app.querySelector("#draft")?.value ?? "").trim().slice(0, 3500);
+      codexDraft = t(
+        "هدف\n" + (task || "[هدف دقیق را وارد کنید]") + "\n\nقیود\nرفتار و امنیت موجود را حفظ کن. تغییر را محدود به هدف نگه دار. ابهام‌های مؤثر را روشن کن.\n\nتحویل\nتغییر، آزمون متمرکز و محدودیت‌های باقی‌مانده را گزارش کن.",
+        "Goal\n" + (task || "[Enter the precise goal]") + "\n\nConstraints\nPreserve existing behavior and security. Keep the change scoped. Clarify material ambiguities.\n\nDeliverable\nReport the change, focused verification, and remaining limitations.",
+      );
+    } else {
+      if (action === "codex-use") draft = codexDraft;
+      codexDraft = "";
+    }
+    render();
+    app.querySelector(action === "codex-draft" ? "#codex-preview" : "#draft")?.focus();
+    return;
+  }
   if (page === "admin" && session?.sessionAdmin) {
-    const section = /^admin-section-(overview|users|plans|codes|models|security|health|audit)$/u.exec(action)?.[1];
+    const section = /^admin-section-(overview|users|plans|codes|models|security|health|audit|reports)$/u.exec(action)?.[1];
     if (section) {
       app.querySelector("#admin-" + section)?.scrollIntoView({ block: "start" });
+      return;
+    }
+    if (action === "admin-report-print" && reportSnapshot?.data) {
+      document.body.classList.add("printing-report");
+      try { window.print(); }
+      finally { document.body.classList.remove("printing-report"); }
       return;
     }
     if (action === "admin-accounts-first" || action === "admin-accounts-next") {
@@ -2907,7 +3062,7 @@ app.addEventListener("click", async (event) => {
       demoState = session?.chatConnection === "paused" ? "paused" : "disconnected";
     drawer = false;
     users = null;
-    registration = adminHealth = commandCenter = null;
+    registration = adminHealth = commandCenter = reportSnapshot = null;
     accountQuery = accountAfter = "";
     issuedInvite = "";
     revocations = [];

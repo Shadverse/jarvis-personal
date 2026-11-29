@@ -65,6 +65,7 @@ test(
         JARVIS_ORIGIN: origin,
         JARVIS_STATE: dir,
         JARVIS_GATEWAY_CREATOR: "creator",
+        JARVIS_ALLOW_UNMANAGED_TEST_GATEWAY: "1",
         JARVIS_GATEWAY_TOKEN_FILE: file,
         JARVIS_GATEWAY_PORT: String(gateway.address().port),
       },

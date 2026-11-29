@@ -113,6 +113,7 @@ test(
       PORT: String(port),
       JARVIS_STATE: dir,
       JARVIS_ORIGIN: origin,
+      JARVIS_ALLOW_UNMANAGED_TEST_GATEWAY: "1",
       JARVIS_GATEWAY_TOKEN_FILE: tokenFile,
       JARVIS_GATEWAY_PORT: String(gateway.address().port),
       JARVIS_GATEWAY_CREATOR: "creator",

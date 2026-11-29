@@ -82,3 +82,7 @@ The meeting pipeline admits only complete validated audio into a non-dispatching
 ### F06 ingress and credential handling
 
 Browser login, activation and recovery use same-origin native POST with no credentials in redirect parameters. Operator recovery codes are only delivered through private native downloads or the existing TTY command. Protected product socket ownership gates trusted client-IP handling. A TCP peer cannot set its own auth bucket. Account authorization remains independent of IP. Nginx enforcement, OS isolation and real network acceptance remain pending. [F06 live security gate](F06_LIVE_SECURITY_GATE.md)
+
+## AI engine and Creator Reporting
+
+The unmanaged Gateway bridge is off by default. The explicit HTTP loopback test setting is for simulated fixtures only. Authenticated reports require the designated Creator role and account, are rate-limited and use no-store responses. Reports expose redacted aggregates rather than raw conversation or credential data. The simulated credit ledger has no live mutation or dispatch endpoint. The temporary unrestricted staging access reported by the Creator remains an open ingress risk and has not been independently verified. [Acceptance and rollback](deploy/shadverse/product/AI_ENGINE_CONTROL_CENTER.md)

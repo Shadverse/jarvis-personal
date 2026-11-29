@@ -120,11 +120,14 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         input,
         capabilities: {
           text: input.includes("text"),
+          reasoning: route.tasks.includes("analysis"),
           vision: input.includes("image"),
           multimodal: input.length > 1,
           // OpenClaw's model inventory reports input modalities, not speech services.
           speechRecognition: "unverified",
           speechSynthesis: "unverified",
+          imageGeneration: "unverified",
+          videoGeneration: "unverified",
         },
         contextWindow,
         available,
@@ -160,7 +163,7 @@ export function readUsage(usage) {
     : null;
 }
 
-export function createModelRegistry(db, policy) {
+export function createModelRegistry(db, policy, { evidence = "unverified_runtime" } = {}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS model_pauses (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS model_attempts (
@@ -178,6 +181,8 @@ export function createModelRegistry(db, policy) {
       db.exec("ALTER TABLE model_attempts ADD COLUMN strategy TEXT NOT NULL DEFAULT 'free-first'");
     if (!columns.some(({ name }) => name === "task"))
       db.exec("ALTER TABLE model_attempts ADD COLUMN task TEXT");
+    if (!columns.some(({ name }) => name === "evidence"))
+      db.exec("ALTER TABLE model_attempts ADD COLUMN evidence TEXT NOT NULL DEFAULT 'legacy_unknown'");
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -240,6 +245,7 @@ export function createModelRegistry(db, policy) {
       return {
         routes: policy.routes.map((route) => publicRoute(route, now)),
         routingModes,
+        evidence,
         lastSelection:
           db
             .prepare(`
@@ -279,7 +285,7 @@ export function createModelRegistry(db, policy) {
       message,
       exclude,
       input = message,
-      { image = false, routeId = null, strategy = "free-first", plan = null } = {},
+      { image = false, capability = image ? "vision" : "text", routeId = null, strategy = "free-first", plan = null } = {},
     ) {
       const now = Date.now();
       const task = taskFor(message);
@@ -294,6 +300,7 @@ export function createModelRegistry(db, policy) {
               route.eligible &&
               matchesPlan(route, plan) &&
               (strategy !== "quality" || route.qualityRank !== null) &&
+              route.capabilities[capability] === true &&
               (!image || route.capabilities.vision) &&
               (routeId === null || route.id === routeId) &&
               !route.paused &&
@@ -325,8 +332,8 @@ export function createModelRegistry(db, policy) {
             : candidates.every(({ requestsRemaining }) => requestsRemaining === 0) ? "route_quota" : "token_budget" };
         }
         const id = randomUUID();
-        db.prepare(`INSERT INTO model_attempts(id,route,model,started,reserved,status,strategy,task)
-          VALUES (?,?,?,?,?,'pending',?,?)`).run(
+        db.prepare(`INSERT INTO model_attempts(id,route,model,started,reserved,status,strategy,task,evidence)
+          VALUES (?,?,?,?,?,'pending',?,?,?)`).run(
           id,
           route.id,
           route.model,
@@ -334,6 +341,7 @@ export function createModelRegistry(db, policy) {
           route.contextWindow + route.maxOutputTokens,
           strategy,
           task,
+          evidence,
         );
         db.exec("COMMIT");
         return { id, route, now };
