@@ -95,10 +95,13 @@ function number(value) {
     .trim()
     .replace(/[۰-۹]/gu, (digit) => String(digit.charCodeAt(0) - 1776))
     .replace(/[٠-٩]/gu, (digit) => String(digit.charCodeAt(0) - 1632))
+    .replace("−", "-")
     .replace("٫", ".");
-  return /^-?\d+(?:\.\d+)?$/u.test(normalized) && Number.isFinite(Number(normalized))
-    ? Number(normalized)
-    : null;
+  // Persian and English thousands separators both require complete three-digit groups.
+  if (!/^[+-]?(?:\d+|\d{1,3}(?:٬\d{3})+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/u.test(normalized))
+    return null;
+  const parsed = Number(normalized.replace(/[,٬]/gu, ""));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export function analyzeDocument(name, extracted, question) {

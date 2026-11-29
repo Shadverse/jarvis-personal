@@ -171,6 +171,12 @@ test("private UTF-8 document intake preserves bytes and denies cross-account acc
     { label: "مبلغ", count: 2, total: 30, min: 12, max: 18 },
   ]);
   assert.equal((await analyze([csv], "اوریون", creator)).status, 404);
+  const localized = await uploadBytes("ارقام.csv",
+    Buffer.from('مبلغ\n۱٬۲۳۴٫۵\n−۲۳۴٫۵\n"1,000"\n۱٬۲۳\n"2,5"').toString("base64"));
+  const localizedReport = (await (await analyze([localized], "")).json()).result[0];
+  assert.deepEqual(localizedReport.tables[0].columns, [
+    { label: "مبلغ", count: 3, total: 2000, min: -234.5, max: 1234.5 },
+  ]);
   if (fixtures) {
     const ids = {};
     for (const format of ["pdf", "docx", "xlsx", "pptx", "png"])

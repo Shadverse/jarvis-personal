@@ -24,6 +24,8 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681
 
 - Phase VII surfaces passive microphone, camera and screen API readiness together. Permission queries never request capture. Screen sharing still requires the browser picker and unavailable screen capture points to a screenshot upload. Four focused voice, device and Vision fixtures passed. OS features and physical acceptance remain device-dependent.
 
+- Phase VIII improves local Persian spreadsheet analysis with grouped thousands, Unicode negative signs and decimal parsing. Invalid numeric grouping remains text. The two document and Vision cases passed. OCR, actual multimodal inference and provider admission remain open.
+
 ## Verification and open gates
 
 Phase V passed the product build and complete product regression with 61 passes, zero failures and zero skips, including Nginx and the isolated customer runtimes. Four additional lifecycle cases cover same-version reapproval, stale grants, consent withdrawal before dispatch, ticket replay, owner and tenant substitution, extra arguments, cancellation draining, deadlines, legacy audit redaction and audit-write failures. Three focused cases also failed on the unchanged Phase IV implementation as expected. Live execution, external inference and physical-device voice acceptance remain pending.
