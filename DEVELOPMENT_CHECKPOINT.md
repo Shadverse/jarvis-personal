@@ -1,6 +1,6 @@
 # SHADVERSE JARVIS development checkpoint
 
-Branch `feature/shadverse-product-recovery`. Reviewed Phase IV base `992ad54e7eaded8d7d44afba96fef903c1bfe358`. The remote matched this revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
+Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681e9faa845a6dce246e7fa9f15f2cc`. The remote matched this revision before implementation. The most recent commit that updates this checkpoint is the continuation revision. Its exact hash can be obtained with `git log -1 --format=%H -- DEVELOPMENT_CHECKPOINT.md` after fetching the branch. On continuation, verify the remote head and read this document's history for any later updates.
 
 ## Completed scope and decisions
 
@@ -18,7 +18,11 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase IV base `992ad54e7ea
 - Phase IV adds owner retention with isolated cleanup and distinct expired totals. Scoped replacement evidence and per-run improvement proposals create inactive versions.
 - Added authenticated tenant/session-bound tool preflight, single-use confirmation, audit and cancellation. The server supplies no executor and denies every tool execution; a deterministic count adapter is possible only via explicit local test injection.
 
+- Phase V adds per-approval grants, dispatch and publication revalidation, one outstanding ticket per owner, bounded fixture execution, cancel draining, redacted audit correlation and fail-closed audit writes. The review separates fixed local defects from OS isolation, credential custody and audit blockers. [Skill security review](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)
+
 ## Verification and open gates
+
+Phase V passed the product build and complete product regression with 61 passes, zero failures and zero skips, including Nginx and the isolated customer runtimes. Four additional lifecycle cases cover same-version reapproval, stale grants, consent withdrawal before dispatch, ticket replay, owner and tenant substitution, extra arguments, cancellation draining, deadlines, legacy audit redaction and audit-write failures. Three focused cases also failed on the unchanged Phase IV implementation as expected. Live execution, external inference and physical-device voice acceptance remain pending.
 
 Phase IV passed the complete product suite of 57 cases with no failures or skips, including Nginx and two isolated tenant processes. The initial focused mobile run timed out on the replacement checkbox because the associated RTL label intercepted its pointer target. Retesting through the actual label verified the checked state and saved the inactive draft. The updated lifecycle suite independently passed retention, exact-version denial, consent withdrawal, loss of session during the mock, cancellation and rollback. The product service denied tool execution even for an approved version and the test allowlisted tool.
 
@@ -40,4 +44,4 @@ NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/*.test.mjs
 
 ## Exact next slice
 
-Continue from `skill-tool-boundary.mjs` and the installed-skill inventory. Before any real tool connector, require independent review of isolated runtime identity and credential custody, verified adapter/version and parameter pins, deny-all egress by default, enforceable resource limits and interruption, and tenant-safe audit. Then obtain separate live authorization for one nonmutating tool. Keep OpenClaw, provider and physical iPhone acceptance as separate gates.
+The next operational action, under separate authorization, is to validate an isolated runtime with synthetic state and gather evidence for service identity, credential custody, deny-all egress, resource enforcement, revocation, cancellation and independent audit. Verify that the runtime cannot reach shared Gateway owner authority. Only after that evidence is approved, authorize one named read-only OpenClaw tool trial. Keep OpenRouter zero-cost admission and physical iPhone voice as separate acceptance tracks. [Readiness requirements](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)

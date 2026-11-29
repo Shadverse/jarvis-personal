@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { addUser, invite, openStore } from "../auth.mjs";
 import { openActions } from "../actions.mjs";
 import { openMemory } from "../memory.mjs";
@@ -157,6 +158,7 @@ test("mock boundary denies unbound, changed, unapproved, paid and unauthorized t
   assert.equal((await skills.tool(actor, { operation: "tool-cancel", ticket: first })).status, 200);
   assert.equal((await pending).error, "skill_tool_canceled");
   unblock?.();
+  await nextTurn();
   assert.equal((await skills.tool(actor, confirmFirst)).status, 404);
 
   const pause = new AbortController();
@@ -192,4 +194,154 @@ test("mock boundary denies unbound, changed, unapproved, paid and unauthorized t
   assert.ok(audit.some(({ state }) => state === "canceled"));
   assert.ok(audit.some(({ state }) => state === "completed"));
   assert.ok(!JSON.stringify(audit).includes("ترجیح خصوصی"));
+});
+
+async function toolFixture(t, adapter) {
+  const fixture = await setup(t, adapter);
+  const { tenant, owner, note, skill, call, skills } = fixture;
+  const ref = note("شاهد خصوصی برای آزمون");
+  const id = skill([ref]).id;
+  const actor = { tenant, owner, session: "first-session", current: () => true };
+  const request = { operation: "tool-prepare", id, expected: 1, projectId: null,
+    tool: "evidence_count", spendMicros: 0 };
+  const approve = () => assert.equal(call("approve", { id, expected: 1 }).skill.approved, 1);
+  approve();
+  const prepare = async () => {
+    const prepared = await skills.tool(actor, request);
+    assert.equal(prepared.status, 200);
+    return prepared.ticket.id;
+  };
+  const invoke = (ticket, operation = "tool-confirm", scope = actor) =>
+    skills.tool(scope, { operation, ticket });
+  return { ...fixture, ref, id, actor, request, approve, prepare, invoke };
+}
+
+test("same-version reapproval invalidates tickets before confirmation, dispatch and publication", async (t) => {
+  let launches = 0;
+  let release;
+  const { call, id, approve, prepare, invoke, ref, memory, owner } = await toolFixture(t, mockSkillExecutor(() => {
+    launches++;
+    return new Promise((resolve) => { release = resolve; });
+  }));
+  const oldest = await prepare();
+  assert.equal(call("revoke", { id, expected: 1 }).skill.approved, null);
+  approve();
+  assert.equal((await invoke(oldest)).status, 403);
+
+  const pendingDispatch = invoke(await prepare());
+  approve();
+  assert.equal((await pendingDispatch).status, 403);
+  assert.equal(launches, 0);
+
+  const pendingResult = invoke(await prepare());
+  await nextTurn();
+  assert.equal(launches, 1);
+  approve();
+  release();
+  assert.equal((await pendingResult).status, 403);
+
+  const afterRevocation = invoke(await prepare());
+  assert.equal(memory.change(owner, { operation: "edit", id: ref.id, text: "شاهد خصوصی برای آزمون",
+    contextAllowed: false }, null), null);
+  assert.equal((await afterRevocation).status, 403);
+  assert.equal(launches, 1);
+});
+
+test("ticket replay, substitution and extra arguments are denied and redacted from owner and tenant audit", async (t) => {
+  let release;
+  const { db, tenant, peer, skills, actor, request, prepare, invoke } = await toolFixture(t,
+    mockSkillExecutor(() => new Promise((resolve) => { release = resolve; })));
+  const token = await prepare();
+  assert.equal((await skills.tool(actor, { ...request, owner: peer })).status, 400);
+  assert.equal((await skills.tool(actor, { operation: "tool-confirm", ticket: token,
+    args: { source: "private-argument" } })).status, 400);
+  assert.equal((await invoke(token, "tool-confirm", { ...actor, owner: peer })).status, 404);
+  assert.equal((await invoke(token, "tool-confirm", { ...actor, session: "second-session" })).status, 404);
+  const foreignTenant = openPersonalSkills(db, { tenant: "customer:another", mock: mockSkillExecutor() });
+  assert.equal((await foreignTenant.tool(actor, { operation: "tool-audit" })).status, 403);
+  assert.deepEqual((await foreignTenant.tool({ ...actor, tenant: "customer:another" },
+    { operation: "tool-audit" })).audit, []);
+  assert.deepEqual((await skills.tool({ ...actor, owner: peer }, { operation: "tool-audit" })).audit
+    .map(({ correlation, skill }) => [correlation, skill]), [[null, null]]);
+
+  const pending = invoke(token);
+  assert.equal((await invoke(token)).status, 404);
+  await nextTurn();
+  release();
+  assert.equal((await pending).status, 200);
+  assert.equal((await invoke(token)).status, 404);
+  const { audit } = await skills.tool(actor, { operation: "tool-audit" });
+  assert.equal(audit.filter(({ state }) => state === "completed").length, 1);
+  assert.equal(new Set(audit.filter(({ correlation }) => correlation).map(({ correlation }) => correlation)).size, 1);
+  assert.ok(audit.every(({ correlation }) => correlation === null || /^[a-f0-9]{64}$/.test(correlation)));
+  assert.ok(!JSON.stringify(audit).includes(token));
+  assert.ok(!JSON.stringify(audit).includes("private-argument"));
+  assert.ok(db.prepare("SELECT COUNT(*) AS n FROM private_skill_tool_audit WHERE tenant=? AND ticket=?")
+    .get(tenant, token).n === 0);
+
+  // A Phase IV audit row remains readable without returning the former ticket value.
+  db.prepare(`INSERT INTO private_skill_tool_audit (tenant,owner,ticket,state,recorded) VALUES(?,?,?,?,?)`)
+    .run(tenant, actor.owner, token, "prepared", 1);
+  assert.ok(!JSON.stringify(await skills.tool(actor, { operation: "tool-audit" })).includes(token));
+});
+
+test("cancel and deadline suppress results and a draining fixture still occupies its owner's slot", async (t) => {
+  let release;
+  const { skills, actor, request, advance, prepare, invoke } = await toolFixture(t,
+    mockSkillExecutor(() => new Promise((resolve) => { release = resolve; })));
+  const token = await prepare();
+  const pending = invoke(token);
+  await nextTurn();
+  assert.equal((await invoke(token, "tool-cancel")).status, 200);
+  assert.equal((await pending).error, "skill_tool_canceled");
+  assert.equal((await skills.tool({ ...actor, session: "second-session" }, request)).status, 409);
+  assert.equal((await invoke(token)).status, 404);
+  release();
+  await nextTurn();
+
+  const expired = invoke(await prepare());
+  await nextTurn();
+  advance(5_001);
+  release();
+  assert.equal((await expired).error, "skill_tool_canceled");
+  const old = await prepare();
+  advance(60_001);
+  assert.equal((await invoke(old)).status, 403);
+  const { audit } = await skills.tool(actor, { operation: "tool-audit" });
+  assert.ok(audit.some(({ state }) => state === "cancel_requested"));
+  assert.ok(!audit.some(({ state }) => state === "completed"));
+});
+
+test("only the built-in fixture is accepted and audit write errors stop dispatch and publication", async (t) => {
+  let launches = 0;
+  let release;
+  const { db, tenant, id, skills, actor, request, approve, prepare, invoke, call } = await toolFixture(t,
+    mockSkillExecutor(() => {
+      launches++;
+      return new Promise((resolve) => { release = resolve; });
+    }));
+  const untrusted = openPersonalSkills(db, { tenant, mock: () => assert.fail("untrusted adapter called") });
+  assert.equal((await untrusted.tool(actor, request)).status, 403);
+
+  db.exec("DELETE FROM private_skill_approval_grants");
+  assert.equal(call("execute", { id, expected: 1 }).status, 200);
+  assert.equal((await skills.tool(actor, request)).status, 403);
+  approve();
+
+  const token = await prepare();
+  const obstruct = (state) => db.exec(`CREATE TEMP TRIGGER obstruct_audit BEFORE INSERT ON private_skill_tool_audit
+    WHEN NEW.state='${state}' BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END;`);
+  obstruct("started");
+  assert.equal((await invoke(token)).status, 503);
+  assert.equal(launches, 0);
+  db.exec("DROP TRIGGER obstruct_audit");
+
+  const pending = invoke(await prepare());
+  await nextTurn();
+  assert.equal(launches, 1);
+  obstruct("completed");
+  release();
+  assert.equal((await pending).status, 503);
+  db.exec("DROP TRIGGER obstruct_audit");
+  assert.equal((await invoke(await prepare(), "tool-cancel")).status, 200);
 });

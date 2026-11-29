@@ -834,7 +834,11 @@ const server = createServer(async (req, res) => {
           const { status, ...result } = await personalSkills.tool({
             owner: session.userId, session: session.id, tenant: skillTenant, disconnected: disconnected.signal,
             paused: guardian?.signal("skill_review"),
-            current: () => getSession(db, req.headers.cookie)?.id === session.id && (!entitlements || entitlements.active()),
+            current: () => {
+              const current = getSession(db, req.headers.cookie);
+              return current?.id === session.id && current.userId === session.userId &&
+                (!entitlements || entitlements.active());
+            },
           }, body);
           if (!res.destroyed) return json(status, result);
           return;

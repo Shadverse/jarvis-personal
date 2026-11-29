@@ -64,6 +64,11 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
       PRIMARY KEY(owner,id,version),
       FOREIGN KEY(owner,id,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS private_skill_approval_grants (
+      owner INTEGER NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, grant_id TEXT NOT NULL,
+      PRIMARY KEY(owner,id,version),
+      FOREIGN KEY(owner,id,version) REFERENCES personal_skill_versions(owner,id,version) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS personal_skill_outcomes (
       owner INTEGER NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, outcome TEXT NOT NULL,
       PRIMARY KEY(owner,id,version),
@@ -165,6 +170,9 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
   const readReview = db.prepare("SELECT expires FROM personal_skill_reviews WHERE owner=? AND id=? AND version=?");
   const review = db.prepare(`INSERT INTO personal_skill_reviews VALUES(?,?,?,?)
     ON CONFLICT(owner,id,version) DO UPDATE SET expires=excluded.expires`);
+  const readGrant = db.prepare("SELECT grant_id FROM private_skill_approval_grants WHERE owner=? AND id=? AND version=?");
+  const grantApproval = db.prepare(`INSERT INTO private_skill_approval_grants VALUES(?,?,?,?)
+    ON CONFLICT(owner,id,version) DO UPDATE SET grant_id=excluded.grant_id`);
   const readOutcome = db.prepare("SELECT outcome FROM personal_skill_outcomes WHERE owner=? AND id=? AND version=?");
   const saveOutcome = db.prepare(`INSERT INTO personal_skill_outcomes VALUES(?,?,?,?)
     ON CONFLICT(owner,id,version) DO UPDATE SET outcome=excluded.outcome`);
@@ -305,12 +313,14 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
     const skill = find.get(owner, id);
     if (!skill || skill.latest !== expected || skill.approved !== expected) return null;
     const row = version.get(owner, id, expected);
-    if (expiry(owner, skill, row) <= clock()) return null;
+    const validUntil = expiry(owner, skill, row);
+    const approvalId = readGrant.get(owner, id, expected)?.grant_id;
+    if (!approvalId || validUntil <= clock()) return null;
     const manifest = JSON.parse(row.manifest);
     const refs = JSON.parse(row.evidence);
     if (!manifest.permissions.includes(permission) || !inScope(owner, refs, project)) return null;
     const evidence = resolveEvidence(owner, refs, manifest, true);
-    return evidence ? { evidenceCount: evidence.length } : null;
+    return evidence ? { approvalId, validUntil, evidenceCount: evidence.length } : null;
   } });
 
   function appendRevision(owner, skill, row, manifest, evidence, operation, restoredFrom = null) {
@@ -523,6 +533,7 @@ export function openPersonalSkills(db, { clock = Date.now, analyzer = analyzeAda
         if (!evidence) return stale;
         if (operation === "approve") {
           review.run(owner, id, expected, clock() + approvalWindow);
+          grantApproval.run(owner, id, expected, randomUUID());
           setApproved.run(expected, owner, id);
           return detail(owner, id);
         }
