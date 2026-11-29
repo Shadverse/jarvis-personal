@@ -1216,6 +1216,8 @@ function adminOverview() {
     <section id="admin-plans" class="surface stack"><h2>${t("طرح‌های اشتراک", "Subscription plans")}</h2>
       ${Object.entries(plans).map(([id, limits]) => `<p><bdi>${safe(id.toUpperCase())}</bdi> ·
         ${t("حساب‌های تخصیص‌یافته", "Assigned accounts")} ${report.accounts.byPlan.find(({ plan }) => plan === id)?.count ?? 0} ·
+        ${t("فعال ماهانه", "Active monthly")} ${report.accounts.activeTerms.find(({ plan, term }) => plan === id && term === "monthly")?.count ?? 0} ·
+        ${t("فعال سالانه", "Active annual")} ${report.accounts.activeTerms.find(({ plan, term }) => plan === id && term === "annual")?.count ?? 0} ·
         ${limits.projects} ${t("پروژه", "projects")} · ${limits.notes} ${t("یادداشت", "notes")} ·
         ${limits.files} ${t("فایل", "files")} · ${limits.storageBytes / 1048576} MiB ·
         ${limits.meetings ? t("جلسات و پیگیری", "Meetings and follow-ups") : t("فضای کار پایه", "Basic workspace")}</p>`).join("")}

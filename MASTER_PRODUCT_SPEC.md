@@ -41,7 +41,7 @@ The reviewed product boundary is `deploy/shadverse/product`, its release templat
 | Research capabilities | PARTIALLY IMPLEMENTED | Restricted Gateway adapter, citation handling and private history tested. Approved live source retrieval pending. |
 | Meetings and reminders | PARTIALLY IMPLEMENTED | Consented capture, manual transcripts, UTF-8 minutes with source references, reminders/acknowledgement and audio validation tested locally. Automatic Persian ASR and speaker separation are blocked pending an admitted adapter. |
 | User management | IMPLEMENTED AND LOCALLY TESTED | Designated Creator controls, recovery, suspension, revocation and session rotation. Live operating drill pending. |
-| Free, Pro and Ultra subscriptions | PARTIALLY IMPLEMENTED | Local terms, codes, tier limits and entitlement checks. Live commercial onboarding, payment and settlement require separate authorization. |
+| Free, Pro and Ultra subscriptions | PARTIALLY IMPLEMENTED | Monthly and annual local terms, account-bound codes, tier limits, entitlement checks and active term counts by tier. Live commercial onboarding, payment and settlement require separate authorization. |
 | Registration codes | IMPLEMENTED AND LOCALLY TESTED | Expiring single-use registration plus separate account-bound plan code redemption and revocation. |
 | Central administration | IMPLEMENTED AND LOCALLY TESTED | User/model monitoring, measured local metrics, report windows, CSV, Persian print and Guardian. Live source and service health pending. |
 | Usage and financial controls | PARTIALLY IMPLEMENTED | Reservation, measured receipts, zero-spend gate and isolated settlement simulation. Actual finance connector and revenue remain unavailable. |

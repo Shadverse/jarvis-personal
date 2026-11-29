@@ -22,6 +22,11 @@ export function openCommandCenter(db) {
       COUNT(CASE WHEN m.expires<=? THEN 1 END) AS expired
     FROM users u LEFT JOIN member_suspensions s ON s.user=u.id LEFT JOIN member_plans m ON m.owner=u.id`);
   const byPlan = db.prepare("SELECT plan,COUNT(*) AS count FROM member_plans GROUP BY plan ORDER BY plan");
+  const activeTerms = db.prepare(`SELECT m.plan,m.term,COUNT(*) AS count FROM member_plans m
+    JOIN users u ON u.id=m.owner
+    LEFT JOIN member_suspensions s ON s.user=m.owner
+    WHERE m.expires>? AND s.user IS NULL AND u.role='member'
+    GROUP BY m.plan,m.term ORDER BY m.plan,m.term`);
   const activations = db.prepare("SELECT COUNT(redeemed) AS redeemed FROM plan_codes");
   const workspace = db.prepare(`SELECT (SELECT COUNT(*) FROM workspace_projects) AS projects,
     (SELECT COUNT(*) FROM private_documents) AS documents,
@@ -41,7 +46,7 @@ export function openCommandCenter(db) {
       const now = Date.now(), today = Math.floor(now / 86400_000);
       return {
         scope: "creator_instance", commercialMode: "test",
-        accounts: { ...accounts.get(now, now + 30 * 86400_000, now), byPlan: byPlan.all(), ...activations.get() },
+        accounts: { ...accounts.get(now, now + 30 * 86400_000, now), byPlan: byPlan.all(), activeTerms: activeTerms.all(now), ...activations.get() },
         workspace: workspace.get(now, now, today, today),
         actualProviderSpendMicros: null, revenueMicros: null,
       };

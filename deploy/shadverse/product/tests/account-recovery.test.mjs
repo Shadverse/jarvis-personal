@@ -92,6 +92,7 @@ test("verified recovery, remembered sessions and registration controls through P
     return (await response.json()).code;
   };
   assert.equal((await post("admin", { ...offer, date: "2025-02-30" }, admin)).status, 400);
+  const adminSnapshot = async () => (await (await get("admin", admin)).json());
   const firstCode = await issuePlan();
   const planCode = await issuePlan("ultra", "annual");
   const redeem = (code, actor = deviceOne) => post("subscription", { code }, actor);
@@ -102,6 +103,8 @@ test("verified recovery, remembered sessions and registration controls through P
   assert.deepEqual(redemptions.map(({ status }) => status).sort(), [200, 400]);
   assert.equal((await (await get("subscription", deviceOne)).json()).membership.plan, "ultra");
   assert.equal((await get("meetings", deviceOne)).status, 200);
+  assert.deepEqual((await adminSnapshot()).report.accounts.activeTerms,
+    [{ plan: "ultra", term: "annual", count: 1 }]);
 
   const create = (name) => post("actions", { action: "project.create", input: { name } }, deviceOne);
   for (let i = 0; i < 5; i++) assert.equal((await create("Synthetic project " + i)).status, 200);
@@ -114,6 +117,8 @@ test("verified recovery, remembered sessions and registration controls through P
 
   const renewal = await issuePlan();
   assert.equal((await redeem(renewal)).status, 200);
+  assert.deepEqual((await adminSnapshot()).report.accounts.activeTerms,
+    [{ plan: "pro", term: "monthly", count: 1 }]);
   db.exec("UPDATE member_plans SET expires=0");
   assert.equal((await get("meetings", deviceOne)).status, 403);
   assert.equal((await (await get("subscription", deviceOne)).json()).membership.status, "expired");
@@ -121,7 +126,6 @@ test("verified recovery, remembered sessions and registration controls through P
   db.exec("UPDATE plan_codes SET expires=0 WHERE redeemed IS NULL AND revoked IS NULL");
   assert.equal((await redeem(expiredCode)).status, 400);
   const revokedCode = await issuePlan();
-  const adminSnapshot = async () => (await (await get("admin", admin)).json());
   const snapshot = await adminSnapshot();
   const pending = snapshot.planCodes.find((row) => !row.redeemed && !row.revoked && row.expires > Date.now());
   assert.equal((await post("admin", { operation: "plan_revoke", ref: pending.ref }, admin)).status, 200);
@@ -130,6 +134,7 @@ test("verified recovery, remembered sessions and registration controls through P
   assert.equal(snapshot.report.actualProviderSpendMicros, null);
   assert.equal(snapshot.report.revenueMicros, null);
   assert.equal(snapshot.report.accounts.redeemed, 3);
+  assert.deepEqual(snapshot.report.accounts.activeTerms, []);
   assert.equal(snapshot.health.backup, null);
   assert.equal(snapshot.health.officialLiveAcceptance, false);
   assert.ok(snapshot.registration.redemptions.some(({ account }) => account === member.name));
