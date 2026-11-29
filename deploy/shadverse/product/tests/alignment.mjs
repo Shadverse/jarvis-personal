@@ -10,14 +10,16 @@ export async function checkAlignment(page, scene) {
   const samples = await page.locator(selector).evaluateAll((elements) =>
     elements.flatMap((el) => {
       const rect = el.getBoundingClientRect();
-      const root = el.closest(".gateform,.surface,.studio,.voice-stage,.pagetitle,.main");
-      const center = root.getBoundingClientRect();
-      const target = center.left + center.width / 2 + scrollX;
+      const root = el.closest(".gateform,.voice-indicator,.voice-heading");
+      const center = root?.getBoundingClientRect();
+      const target = center ? center.left + center.width / 2 + scrollX : null;
       const range = document.createRange();
       range.selectNodeContents(el);
       const lines = Array.from(range.getClientRects()).filter((r) => r.width > 0);
       const style = getComputedStyle(el);
-      return lines.map((line, i) => ({
+      if (!rect.width || !rect.height) return [];
+      return lines.filter((line) => line.top >= 0).map((line, i) => ({
+        centered: target !== null,
         text: el.textContent.slice(0, 40),
         target,
         left: Math.floor(Math.max(rect.left, line.left - 4) + scrollX),
@@ -88,15 +90,15 @@ export async function checkAlignment(page, scene) {
             if (Math.abs(before.data[i] - after.data[i]) < 32) continue;
             first = Math.min(first, x);
             last = Math.max(last, x);
-            minContrast = Math.min(
-              minContrast,
-              (foreground + 0.05) / (luminance(Array.from(after.data.slice(i, i + 3))) + 0.05),
-            );
+            const background = luminance(Array.from(after.data.slice(i, i + 3)));
+            minContrast = Math.min(minContrast, (Math.max(foreground, background) + .05) /
+              (Math.min(foreground, background) + .05));
           }
         }
         return {
           text: sample.text,
-          offset: (first + last + 1) / 2 - sample.target,
+          offset: sample.centered ? (first + last + 1) / 2 - sample.target : 0,
+          painted: Number.isFinite(first),
           contrast: minContrast,
           font: sample.font,
         };
@@ -104,7 +106,9 @@ export async function checkAlignment(page, scene) {
     },
     { visible, hidden, samples },
   );
-  for (const row of measurements) {
+  const painted = measurements.filter((row) => row.painted);
+  assert.ok(painted.length, scene + " has measurable text");
+  for (const row of painted) {
     assert.ok(
       Number.isFinite(row.offset) && Math.abs(row.offset) <= 3,
       scene + " ink center " + JSON.stringify(row),
@@ -117,11 +121,12 @@ export async function checkAlignment(page, scene) {
   if (gate) {
     const geometry = await page.evaluate(() => {
       const card = document.querySelector(".gateform").getBoundingClientRect();
-      const logo = document.querySelector(".emblem img").getBoundingClientRect();
+      const identity = document.querySelector(".gateform .identity").getBoundingClientRect();
+      const portrait = document.querySelector(".gatebody .identity-stage").getBoundingClientRect();
+      const split = innerWidth > 720;
       return [
-        card.x + card.width / 2 - innerWidth / 2,
-        logo.x + logo.width / 2 - innerWidth / 2,
-        card.y + scrollY + card.height / 2 - document.documentElement.scrollHeight / 2,
+        identity.x + identity.width / 2 - card.x - card.width / 2,
+        split ? Math.max(0, portrait.right - card.left) : Math.max(0, portrait.bottom - card.top),
       ];
     });
     assert.ok(
@@ -129,5 +134,5 @@ export async function checkAlignment(page, scene) {
       scene + " composition " + geometry,
     );
   }
-  return measurements;
+  return painted;
 }

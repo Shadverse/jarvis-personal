@@ -32,7 +32,8 @@ export function matrixField(canvas) {
       if (!ctx || (!force && previous >= 0 && time - previous < 1 / 22)) return;
       previous = time;
       ctx.clearRect(0, 0, width, height);
-      for (const { layer, seed, x, speed, length } of streams) {
+      for (const [index, { layer, seed, x, speed, length }] of streams.entries()) {
+        if (width < 600 && index % 2) continue;
         const unit = 11 + layer * 5;
         const y = (time * speed + seed * height * 1.7) % (height + length * unit);
         const position = x * width;

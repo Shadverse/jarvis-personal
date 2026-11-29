@@ -257,6 +257,7 @@ const glyph = {
 const label = (k) => names()[k];
 const productName = () => t("جارویس شادوِرس", "SHADVERSE JARVIS");
 const emblem = () => '<div class="emblem"><img src="./icon-192.png" alt=""></div>';
+const identityStage = () => `<div class="identity-stage" aria-hidden="true">${energyCore("idle", true)}</div>`;
 const brand = () =>
   `<div class="brand"><img src="./icon-192.png" alt=""><strong>${productName()}</strong></div>`;
 const language = () =>
@@ -288,7 +289,7 @@ const notice = () => `<p class="notice" role="status">${safe(feedback)}</p>`;
 const previewLabel = () => t("پیش‌نمایش", "Preview");
 const offline = () => ({
   paused: t("نگهبان استنتاج را متوقف کرده است.", "Guardian paused inference."),
-  closed: t("مسیر مصوب مدل برای گفتگو در دسترس نیست.", "No approved model route is available for chat."),
+  closed: t("مسیر مصوب مدل برای گفت‌وگو در دسترس نیست.", "No approved model route is available for chat."),
 })[session?.chatConnection] ?? t("گفت‌وگو برای این نشست در دسترس نیست.", "Chat is unavailable for this session.");
 const attribution = () =>
   `<a href="./OpenClaw-LICENSE.txt" target="_blank" rel="noopener">OpenClaw · MIT</a>`;
@@ -321,7 +322,7 @@ function gatePanel(contextual = false) {
 }
 function gate() {
   return `<main class="gate"><header class="bar">${language()}</header><div class="gatebody">
- ${gatePanel()}${orbitArtwork()}</div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
+ ${gatePanel()}${identityStage()}</div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
 }
 function guestModules() {
   return Object.fromEntries(modules.map((id) => {
@@ -341,7 +342,7 @@ const guestIcons = { chat: "chat", voice: "wave", vision: "eye", projects: "laye
 function guest() {
   const modules = guestModules();
   const current = modules[guestModule];
-  return `<div class="shell orbit-shell guest-shell"><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+  return `<div class="shell orbit-shell guest-shell"><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
       <nav class="navgroup" aria-label="${t("بخش‌های جارویس", "JARVIS sections")}">${Object.entries(modules).map(([key, module]) =>
         `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""} aria-label="${safe(module.name)}">${icon(guestIcons[key])}<span class="orbit-label">${safe(module.name)}</span></button>`
       ).join("")}</nav>
@@ -454,28 +455,28 @@ function conversationCatalog() {
   const list = conversationThreads;
   const selected = currentThread;
   return `<section class="surface stack orbit-conversations" aria-labelledby="conversation-catalog-title">
-    <h2 id="conversation-catalog-title">${t("گفتگوها", "Conversations")}</h2>
-    <p aria-live="polite">${t("گفتگوی فعال", "Active conversation")} · <bdi>${safe(selected?.title ?? t("تاریخچهٔ پیشین", "Previous history"))}</bdi></p>
-    ${!list ? button("thread-load", t("نمایش گفتگوها", "Show conversations"), "outline", catalogBusy) : `
+    <h2 id="conversation-catalog-title">${t("گفت‌وگوها", "Conversations")}</h2>
+    <p aria-live="polite">${t("گفت‌وگوی فعال", "Active conversation")} · <bdi>${safe(selected?.title ?? t("تاریخچهٔ پیشین", "Previous history"))}</bdi></p>
+    ${!list ? button("thread-load", t("نمایش گفت‌وگوها", "Show conversations"), "outline", catalogBusy) : `
       <form id="thread-search" class="controls">
-        <label>${t("جست‌وجوی گفتگو", "Search conversations")} <input name="query" type="search" dir="auto" maxlength="120" value="${safe(conversationQuery)}"></label>
+        <label>${t("جست‌وجوی گفت‌وگو", "Search conversations")} <input name="query" type="search" dir="auto" maxlength="120" value="${safe(conversationQuery)}"></label>
         <button type="submit" ${catalogBusy ? "disabled" : ""}>${t("جست‌وجو", "Search")}</button>
       </form>
       <form id="thread-create" class="controls">
-        <label>${t("عنوان گفتگوی تازه", "New conversation name")} <input name="title" dir="auto" maxlength="120" required></label>
+        <label>${t("عنوان گفت‌وگوی تازه", "New conversation name")} <input name="title" dir="auto" maxlength="120" required></label>
         <label>${t("پروژه", "Project")} <select name="project">
           <option value="">${t("شخصی", "Personal")}</option>
           ${[...projectIds].map(([name,id]) => `<option value="${safe(id)}" ${name === activeProject ? "selected" : ""}>${safe(name)}</option>`).join("")}
         </select></label>
-        <button type="submit" ${sending || catalogBusy ? "disabled" : ""}>${t("ایجاد گفتگو", "Create conversation")}</button>
+        <button type="submit" ${sending || catalogBusy ? "disabled" : ""}>${t("ایجاد گفت‌وگو", "Create conversation")}</button>
       </form>
       ${button("thread-previous", t("تاریخچهٔ پیشین", "Previous history"), "outline", !selected || sending || catalogBusy)}
       ${list.length ? `<ul>${list.map((thread) => `<li>${button("thread-open-" + thread.id,
         `<bdi>${safe(thread.title)}${thread.projectId ? " · " + safe(projectName(thread.projectId)) : ""}</bdi>`,
         thread.id === selected?.id ? "primary" : "outline", sending || catalogBusy)}</li>`).join("")}</ul>`
-        : `<p>${t("گفتگویی پیدا نشد.", "No conversations found.")}</p>`}
+        : `<p>${t("گفت‌وگویی پیدا نشد.", "No conversations found.")}</p>`}
       ${selected ? `<form id="thread-rename" class="controls">
-        <label>${t("عنوان گفتگو", "Conversation title")} <input name="title" dir="auto" maxlength="120" required value="${safe(selected.title)}"></label>
+        <label>${t("عنوان گفت‌وگو", "Conversation title")} <input name="title" dir="auto" maxlength="120" required value="${safe(selected.title)}"></label>
         <button type="submit" ${sending || catalogBusy ? "disabled" : ""}>${t("تغییر نام", "Rename")}</button>
         ${button("thread-delete", t("حذف تاریخچهٔ محلی", "Delete local history"), "outline", sending || catalogBusy)}</form>` : ""}
     `}
@@ -488,9 +489,13 @@ function home() {
   const catalog = conversationCatalog();
   return `<div class="studio orbit-chat${catalog ? "" : " orbit-chat-simple"}">
   ${catalog}<section class="composearea orbit-chat-canvas" aria-label="${t("گفت‌وگو", "Conversation")}">
+  <header class="assistant-stage">${identityStage()}<div>
+    <h1>${turns.length || partialReply ? t("گفت‌وگو", "Conversation") : t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1>
+    <p class="sub"><bdi>${safe(currentThread?.title ?? t("فضای شخصی", "Personal workspace"))}</bdi></p>
+  </div></header>
   <div class="orbit-message-scroll">
-  ${turns.length || partialReply ? "" : `<section class="greeting orbit-empty-chat"><div class="assistant-welcome">${emblem()}
-    <h1>${t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1><div class="starters">${Object.entries(starters())
+  ${turns.length || partialReply ? "" : `<section class="greeting orbit-empty-chat"><div class="assistant-welcome">
+    <div class="starters">${Object.entries(starters())
       .map(([key, [caption]]) => button("prompt-" + key, caption, "starter")).join("")}</div></div></section>`}
 
  ${historyBefore !== null || historyError ? button("conversation-history", t("بارگیری پیام‌های پیشین", "Load earlier messages")) : ""}
@@ -520,7 +525,7 @@ function home() {
    ? button("chat-retry", t("تلاش دوباره برای همین پیام", "Retry this message")) : ""}
  ${textLatency?.firstTextMs != null ? `<p class="sub">${t("زمان تا نخستین متن", "Time to first text")} · ${textLatency.firstTextMs} ms</p>` : ""}
  <p class="status" role="status" aria-live="polite">${sending ? t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…") : safe(chatFeedback || (connected ? "" : offline()))}</p></div></section>
- <aside class="library orbit-chat-context surface stack"><h2>${t("زمینهٔ گفتگو", "Conversation context")}</h2>
+ <aside class="library orbit-chat-context surface stack"><h2>${t("زمینهٔ گفت‌وگو", "Conversation context")}</h2>
  <p class="sub"><bdi>${safe(currentThread?.projectId ? projectName(currentThread.projectId) : activeProject || t("فضای شخصی", "Personal workspace"))}</bdi></p>
  <div class="shortcuts">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, icon(glyph[k]) + "<span>" + label(k) + "</span>", "shortcut")).join("")}</div></aside></div>`;
 }
@@ -563,6 +568,7 @@ function voice() {
   return `<section class="voice-stage cinematic-voice" data-state="${demoState}" aria-labelledby="voice-title">
     <header class="voice-heading"><h1 id="voice-title">${label("voice")}</h1></header>
     <div class="voice-chamber">
+      <div class="voice-aperture" aria-hidden="true"></div>
       ${energyCore(demoState)}
       <div class="voice-indicator"><i aria-hidden="true"></i><h2 id="state-title" aria-live="polite">${stateLabel(demoState)}</h2></div>
     </div>
@@ -599,7 +605,7 @@ function voice() {
       <p id="voice-transcript" dir="auto" hidden></p>
       <p id="voice-reply" dir="auto" hidden></p>
       <div class="controls">
-        <span id="voice-edit" hidden>${button("voice-edit-transcript", t("ویرایش در گفتگوی متنی", "Edit in text chat"))}</span>
+        <span id="voice-edit" hidden>${button("voice-edit-transcript", t("ویرایش در گفت‌وگوی متنی", "Edit in text chat"))}</span>
         <span id="voice-retry" hidden>${button("voice-retry-transcript", t("ارسال دوبارهٔ همین متن", "Retry this transcript"))}</span>
         ${session?.role === "creator" ? button("voice-use-image",
           t("انتخاب تصویر برای این پرسش", "Choose an image for this question")) : ""}
@@ -1361,14 +1367,14 @@ function reportPanel() {
       <p><bdi>${dates.from} → ${dates.to} · UTC</bdi></p>
       <dl class="report-values">
         ${metric(t("ثبت‌نام", "Registrations"), accounts.registered)}
-        ${metric(t("حساب‌های فعال در گفتگو", "Accounts active in chat"), accounts.activeAccounts)}
+        ${metric(t("حساب‌های فعال در گفت‌وگو", "Accounts active in chat"), accounts.activeAccounts)}
         ${metric(t("رفت‌وبرگشت ثبت‌شده", "Recorded conversation turns"), accounts.turns)}
         ${metric(t("فعال‌سازی اشتراک", "Plan activations"), data.subscriptions.reduce((sum, plan) => sum + plan.redeemed, 0))}
       </dl>
       <h3>${t("روند روزانه", "Daily activity")}</h3>
       <div class="report-trend">
       ${data.trend.map(({ date, turns, attempts, simulatedAttempts }) => `<div><bdi>${date}</bdi>
-        <label>${t("گفتگو", "Turns")} · ${value(turns)} <progress value="${turns}" max="${max}"></progress></label>
+        <label>${t("گفت‌وگو", "Turns")} · ${value(turns)} <progress value="${turns}" max="${max}"></progress></label>
         <label>${t("تلاش ثبت‌شدهٔ مدل", "Recorded model attempts")} · ${value(attempts)}
           ${attempts == null ? "" : `<progress value="${attempts}" max="${max}"></progress>`}</label>
         ${simulatedAttempts ? `<label>${t("تلاش شبیه‌سازی", "Simulated attempts")} · ${value(simulatedAttempts)}
@@ -1518,7 +1524,7 @@ function admin() {
 }
 function shell() {
   const creator = session?.sessionAdmin || review;
-  return `<div class="shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+  return `<div class="shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
  <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
  <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${!review ? nav("guide") : ""}${creator ? nav("admin") : ""}</nav>
  <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span><button type="button" class="navbtn" data-action="logout" aria-label="${t("خروج", "Sign out")}">
@@ -1581,6 +1587,9 @@ function render() {
       .querySelectorAll(`[data-action="${action}"]`)
       .forEach((el) => el.setAttribute("aria-label", t(fa, en)));
   }
+  const menu = app.querySelector(".mobilemenu");
+  menu?.setAttribute("aria-expanded", String(drawer));
+  menu?.setAttribute("aria-controls", "product-navigation");
   app
     .querySelectorAll(".remove")
     .forEach((el) => el.setAttribute("aria-label", t("حذف پیوست", "Remove attachment")));
@@ -1645,8 +1654,8 @@ function errorText(code) {
     provider_quota: t("ارائه‌دهنده به سقف مصرف رسیده است. پیش‌نویس حفظ شد. پس از آزاد شدن سهمیه دوباره تلاش کنید.",
       "The provider quota was reached. Your draft was kept. Try again after the quota resets."),
     route_quota: t("سقف درخواست‌های این مسیر برای امروز پر شده است.", "The route’s daily request limit has been reached."),
-    conversation_missing: t("گفتگو یا پروژهٔ آن در دسترس نیست.", "The conversation or its project is unavailable."),
-    conversation_cap: t("سقف گفتگوهای ذخیره‌شده پر است.", "The saved conversation limit has been reached."),
+    conversation_missing: t("گفت‌وگو یا پروژهٔ آن در دسترس نیست.", "The conversation or its project is unavailable."),
+    conversation_cap: t("سقف گفت‌وگوهای ذخیره‌شده پر است.", "The saved conversation limit has been reached."),
     gateway_timeout: t("زمان انتظار پاسخ پایان یافت. می‌توانید دوباره تلاش کنید.", "The response timed out. You can retry."),
     gateway: t(
       "دریافت پاسخ از جارویس ممکن نشد. دوباره تلاش کنید.",
@@ -2539,7 +2548,7 @@ app.addEventListener("click", async (event) => {
       return;
     }
     if (action === "thread-delete") {
-      if (currentThread && confirm(t("تاریخچهٔ محلی این گفتگو حذف شود؟", "Delete this conversation’s local history?")))
+      if (currentThread && confirm(t("تاریخچهٔ محلی این گفت‌وگو حذف شود؟", "Delete this conversation’s local history?")))
         await updateConversationCatalog("delete", { id: currentThread.id });
       return;
     }

@@ -1,5 +1,8 @@
 # SHADVERSE JARVIS | Voice screen review
 
+Phase XV uses the existing generic CC0 robot position and normal buffer with geometry-based shading and procedural brow, cheek and jaw traces. The Gate and assistant draw a static projection. Voice retains reactive motion, density adaptation, reduced motion and Canvas fallback. [Current screenshots and recordings](review/phase-xv/README.md)
+
+
 The signed-in voice screen and its local review route render the same robotic
 particle head. Microphone input is analysed in the browser. The English sample is confined to visual review. The signed-in product uses on-device Persian speech where supported, with streaming text, local synthesis and text fallback. Physical device and live inference acceptance are pending. [F02 browser workflow](VOICE_VISION_DEVICES.md)
 

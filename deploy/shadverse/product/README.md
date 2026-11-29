@@ -102,9 +102,9 @@ node --test tests/auth.test.mjs tests/assistant.test.mjs
 node tests/workspace.mjs
 node tests/visual.mjs
 node tests/mobile-performance.mjs
-node tests/record-review.mjs
-# Optional packaging step (Python, Pillow, DejaVu Sans)
-python3 tests/package-review.py
+node tests/record-review.mjs /absolute/review-mobile.mp4
+# Signed-in Chromium captures, isolated fixture server, optional MP4s and measurements
+JARVIS_RECORD_REVIEW=1 node tests/cinematic-review.mjs /absolute/review-directory
 ```
 
 From the repository root, run the upstream regression selection.

@@ -1,0 +1,79 @@
+{
+  "files": [
+    "01-guest.png",
+    "02-persian-gate.png",
+    "03-assistant.png",
+    "08-plans.png",
+    "04-voice.png",
+    "05-vision.png",
+    "06-workspace.png",
+    "14-memory.png",
+    "15-skills.png",
+    "13-studio.png",
+    "07-creator.png",
+    "10-mobile-login.png",
+    "09-mobile-assistant.png",
+    "11-mobile-navigation.png",
+    "12-mobile-creator.png",
+    "16-mobile-voice.png",
+    "voice-idle.png",
+    "voice-listening.png",
+    "voice-thinking.png",
+    "voice-speaking.png"
+  ],
+  "evidence": [
+    "1440px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "768px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "390px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "375px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "320px guest, Persian Gate, contextual dialog, assistant and plan comparison",
+    "WebGL point sprites, four state controls, independent drift and reactive sample amplitude",
+    "Canvas 2D fallback and reduced-motion mobile layout"
+  ],
+  "measurements": [
+    {
+      "viewport": "1280 × 900",
+      "seconds": 2.633200000000001,
+      "portraitFrames": 10,
+      "animationFrames": 9,
+      "p95Ms": 500,
+      "points": 10500,
+      "renderer": "WebGL2",
+      "throttle": 1,
+      "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+      "chromiumCpuSeconds": 3.11,
+      "summedRssMiB": 784
+    },
+    {
+      "viewport": "390 × 844",
+      "seconds": 2.9999000000000016,
+      "portraitFrames": 6,
+      "animationFrames": 7,
+      "p95Ms": 783,
+      "points": 15500,
+      "renderer": "WebGL2",
+      "throttle": 4,
+      "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+      "chromiumCpuSeconds": 4.34,
+      "summedRssMiB": 969
+    }
+  ],
+  "recordings": [
+    {
+      "name": "desktop-motion.mp4",
+      "capturedFrames": 130,
+      "captureMs": 11678,
+      "audio": "not recorded",
+      "durationSeconds": 7.58,
+      "capture": "isolated Chromium compositor"
+    },
+    {
+      "name": "mobile-motion.mp4",
+      "capturedFrames": 126,
+      "captureMs": 9657,
+      "audio": "not recorded",
+      "durationSeconds": 7.38,
+      "capture": "isolated Chromium compositor"
+    }
+  ]
+}

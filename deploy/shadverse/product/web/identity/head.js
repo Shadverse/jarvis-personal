@@ -22,7 +22,7 @@ void main(){
   seed = fract(float(gl_VertexID) * .618034);
   float phase = seed * 6.283185;
   float hold = kind == 1. || halo ? 1. : smoothstep(.3, .76, particle.w);
-  float front = smoothstep(-.12,.46,p.z);
+  float front = smoothstep(.19,.61,p.z);
   float ripple = sin(flow.z - p.y * 8.6 - p.z * 4.4 + p.x * 1.5);
   float offset = flow.y * (.67 + .33 * ripple * motion) - flow.x;
   p.xy *= 1. + offset * .32;
@@ -46,12 +46,12 @@ void main(){
   float z = p.z * c - p.x * s;
   float perspective = 4.1 / (4.1 - z);
   float scale = min(viewport.y, viewport.x * 1.52);
-  gl_Position = vec4(vec2((p.x * c + p.z * s) * .96, p.y - .075) * (1.005 * perspective * scale / viewport), 0., 1.);
+  gl_Position = vec4(vec2((p.x * c + p.z * s) * .96, p.y - .067) * (1.005 * perspective * scale / viewport), 0., 1.);
   float flash = smoothstep(.935, 1., seed) * smoothstep(.47,.96,particle.w);
-  float sprite = scale * (.0021 + .0029 * particle.w + flash * .008) * (.62 + seed * .76);
+  float sprite = scale * (.0017 + .0030 * particle.w + flash * .006) * (.61 + seed * .72);
   if (kind == 1.) sprite *= 1.18;
   if (filament) sprite *= 2.18;
-  gl_PointSize = halo ? clamp(scale * .157 * perspective, 14., 110.) : clamp(sprite * perspective, 1.05, 8.3);
+  gl_PointSize = halo ? clamp(scale * .133 * perspective, 10., 98.) : clamp(sprite * perspective, 1.05, 8.3);
   wave = (flow.y * 2.2 + state.y * .11) * (.5 + .5 * ripple) * motion;
   float flicker = filament ? .22 * pulse : .10 * sin(time * (1. + seed) + phase);
   light = particle.w * (.72 + .27 * seed + .10 * front + wave + state.y * .08 + motion * flicker);
@@ -69,7 +69,7 @@ void main(){
   float d = dot(uv, uv);
   if (d > 1.) discard;
   float alpha = min(.94, light * (1.72 * exp(-d * 4.8) + .35 * exp(-d * 2.45)));
-  vec3 ice = mix(vec3(.22,.66,1.), vec3(.93,.99,1.),
+  vec3 ice = mix(vec3(.20,.61,.99), vec3(.93,.99,1.),
     clamp(light * 1.14 + seed * seed * .35 + wave, 0., 1.));
   if (kind == 3.) {
     vec2 axes = abs(mat2(.986,-.166,.166,.986) * uv);
@@ -224,7 +224,7 @@ function software(canvas) {
         const z = cloud[j + 2] + offset * 0.92 + motion * push * ripple * 0.055;
         const perspective = 4.1 / (4.1 - z * c + x * s);
         const px = width / 2 + (x * c + z * s) * 0.4824 * scale * perspective;
-        const py = height / 2 - (y - 0.075) * 0.5025 * scale * perspective;
+        const py = height / 2 - (y - 0.067) * 0.5025 * scale * perspective;
         if (kind === 3) {
           const radius = scale * 0.076;
           const light = ctx.createRadialGradient(px, py, 0, px, py, radius);
@@ -292,8 +292,10 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
     wave = 0,
     converging = false;
   const host = canvas.parentElement;
-  const backdrop = host.closest(".voice-shell").querySelector(".voice-matrix");
-  const field = matrixField(backdrop);
+  const passive = host.hasAttribute("data-passive");
+  const backdrop = host.closest(".voice-shell")?.querySelector(".voice-matrix");
+  const field = backdrop ? matrixField(backdrop) : null;
+  const animate = () => !passive && !motion.matches;
   function resize() {
     const dpr = Math.min(
         devicePixelRatio,
@@ -302,7 +304,7 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
       box = host.getBoundingClientRect();
     canvas.width = Math.max(1, Math.round(box.width * dpr));
     canvas.height = Math.max(1, Math.round(box.height * dpr));
-    field.resize();
+    field?.resize();
     schedule(true);
   }
   function lost(e) {
@@ -329,11 +331,11 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
       canvas.height = Math.max(1, Math.round(box.height * ratio));
     }
     last = now;
-    if (!motion.matches) {
+    if (animate()) {
       pose += dt / 1000;
       look += ((Number(host.dataset.look) || 0) - look) * 0.065;
     }
-    const blend = motion.matches ? 1 : 1 - Math.exp(-dt / 150);
+    const blend = passive || motion.matches ? 1 : 1 - Math.exp(-dt / 150);
     state = state.map((v, i) => v + (target[i] - v) * blend);
     converging = state.some((v, i) => Math.abs(v - target[i]) > 0.004);
     const mobile = host.clientWidth < 620;
@@ -341,6 +343,7 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
     let tier = Math.max(10500, Math.round(available * quality));
     if (mobile) tier = low || quality < 0.32 ? 8200 : 15500;
     if (backend.name === "Canvas 2D") tier = mobile ? 5200 : 8400;
+    if (passive) tier = Math.min(tier, host.clientWidth < 250 ? 5500 : 11500);
     const count = Math.max(0, Math.min(tier, available) - eyeHaloCount);
     const [level, spectrum] = readSignal();
     // The two-time-constant pulse follows syllables and releases between phrases.
@@ -349,17 +352,17 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
     const strength = Math.min(1, Math.sqrt(envelope * 1.7));
     const pull = state[0] * (0.018 + 0.15 * strength);
     const push = state[2] * (0.022 + 0.22 * strength);
-    if (!motion.matches)
+    if (animate())
       wave = (wave + (dt / 1000) * (3.2 + 1.5 * spectrum + 2.1 * strength)) % (Math.PI * 2);
-    field.draw(motion.matches ? 0 : pose, force);
+    field?.draw(animate() ? pose : 0, force);
 
     backend.draw({
       count,
       t: pose,
-      yaw: -.18 + (motion.matches ? 0 : 0.10 * Math.sin(pose * 0.52) + look * 0.11),
+      yaw: -.11 + (animate() ? 0.11 * Math.sin(pose * 0.52) + look * 0.11 : 0),
       state,
       flow: [pull, push, wave],
-      motion: motion.matches ? 0 : 1,
+      motion: Number(animate()),
     });
     host.dataset.renderer = backend.name;
     host.dataset.points = count ? count + eyeHaloCount : 0;
@@ -371,12 +374,12 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
     frame = 0;
     if (closed || document.hidden) return;
     update(now);
-    if (!motion.matches || converging || hasAudio()) schedule();
+    if (animate() || (!passive && (converging || hasAudio()))) schedule();
   }
   function schedule(force = false) {
     if (closed || document.hidden) return;
     if (force) update(performance.now(), true);
-    if (!frame && (!motion.matches || converging || hasAudio()))
+    if (!frame && (animate() || (!passive && (converging || hasAudio()))))
       frame = requestAnimationFrame(tick);
   }
   function visibility() {
@@ -395,10 +398,12 @@ export function mountHead(original, readSignal, hasAudio = () => false) {
   };
   const observer = new ResizeObserver(resize);
   observer.observe(host);
-  observer.observe(backdrop);
+  if (backdrop) observer.observe(backdrop);
   resize();
-  host.addEventListener("pointermove", pointer);
-  host.addEventListener("pointerleave", leave);
+  if (!passive) {
+    host.addEventListener("pointermove", pointer);
+    host.addEventListener("pointerleave", leave);
+  }
   document.addEventListener("visibilitychange", visibility);
   motion.addEventListener("change", visibility);
   return {

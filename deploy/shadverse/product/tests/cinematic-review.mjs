@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { measureParticles, recordCompositor } from "./review-capture.mjs";
+import { readFile } from "node:fs/promises";
 import { addUser, openStore } from "../auth.mjs";
 import { openActions } from "../actions.mjs";
 import { openConversations } from "../conversations.mjs";
@@ -39,13 +41,18 @@ const port = reservation.address().port;
 await new Promise((resolve) => reservation.close(resolve));
 const server = spawn(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url))], {
   env: { PATH: process.env.PATH, PORT: String(port), JARVIS_STATE: state, JARVIS_SESSION_ADMIN: "review-creator",
-    JARVIS_ORIGIN: "http://localhost:" + port },
+    JARVIS_ORIGIN: "http://localhost:" + port,
+    JARVIS_MEDIA_LOCAL: process.env.JARVIS_MEDIA_LOCAL ?? "",
+    JARVIS_OCR_TESSDATA: process.env.JARVIS_OCR_TESSDATA ?? "",
+    JARVIS_DOCUMENT_PYTHON: process.env.JARVIS_DOCUMENT_PYTHON ?? "" },
 });
 const stopped = once(server, "exit");
 const origin = "http://localhost:" + port;
 const evidence = [];
 let browser;
 const files = [];
+const measurements = [];
+const recordings = [];
 try {
   await Promise.race([once(server.stdout, "data"), stopped.then(() => { throw Error("Product failed to start"); })]);
   browser = await chromium.launch({
@@ -70,6 +77,8 @@ try {
   }
   async function snapshot(page, name, fullPage = false) {
     await clean(page, name);
+    const portrait = page.locator(".portrait");
+    if (await portrait.count()) await portrait.locator("canvas").waitFor();
     await page.screenshot({ path: join(output, name + ".png"), fullPage, animations: "disabled" });
     files.push(name + ".png");
   }
@@ -105,6 +114,7 @@ try {
     await page.locator("#draft").fill("برای جلسهٔ آینده یک دستور کار کوتاه آماده کن. SHADVERSE 2026");
     const direction = await page.locator("#draft").evaluate((node) => getComputedStyle(node).direction);
     assert.equal(direction, "rtl");
+    await page.locator("#draft").blur();
     await clean(page, width + " assistant");
     await page.locator(".orbit-chat-canvas").waitFor();
     assert.equal(await page.locator(".orbit-conversations").count(), 1);
@@ -150,6 +160,45 @@ try {
       await page.locator('[data-action^="project-tasks-"]').first().click();
       await page.locator(".orbit-kanban-lane").last().getByText("جمع‌آوری منابع").waitFor();
       await snapshot(page, "06-workspace");
+      const current = await (await page.request.get(origin + "/api/session")).json();
+      const post = async (route, data) => {
+        const res = await page.request.post(origin + "/api/" + route, { data,
+          headers: { Origin: origin, "X-CSRF-Token": current.csrf } });
+        assert.ok(res.ok(), route + " " + res.status());
+        return res.json();
+      };
+      const preference = "گزارش هفتگی را با خلاصهٔ تصمیم‌ها و جدول پیگیری آغاز کن";
+      await post("memory", { operation: "add", text: preference, kind: "preference", contextAllowed: true });
+      const found = await post("personal-skills", { operation: "discover", query: "گزارش هفتگی" });
+      const { kind, id, revision } = found.evidence[0];
+      const authored = await post("personal-skills", { operation: "generate", title: "آماده‌سازی گزارش هفتگی",
+        recipe: "style", evidence: [{ kind, id, revision }] });
+      await post("personal-skills", { operation: "approve", id: authored.skill.id, expected: 1 });
+      await page.locator('[data-action="tab-memory"]').click();
+      await page.locator("#project-filter").selectOption("");
+      await page.getByText(preference, { exact: true }).waitFor();
+      await snapshot(page, "14-memory");
+      await page.locator('[data-action="tab-skills"]').click();
+      await page.locator('[data-action="personal-open-' + authored.skill.id + '"]').click();
+      await snapshot(page, "15-skills");
+      const csv = Buffer.from("عنوان,تعداد\nدرخواست,۳۲\nانجام‌شده,۲۴");
+      const image = await readFile(new URL("../web/icon-192.png", import.meta.url));
+      for (const [name, bytes] of [["گزارش آزمایشی.csv", csv], ["تصویر آزمایشی.png", image]])
+        await post("documents", { operation: "add", name, content: bytes.toString("base64") });
+      if (process.env.JARVIS_MEDIA_LOCAL === "1") {
+        const video = join(state, "synthetic-clip.mp4");
+        const audio = join(state, "synthetic-tone.wav");
+        execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=blue:s=160x120:r=20:d=1",
+          "-c:v", "libx264", "-threads", "1", video]);
+        execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", audio]);
+        for (const [name, path] of [["ویدئوی آزمایشی.mp4", video], ["صدای آزمایشی.wav", audio]])
+          await post("documents", { operation: "add", name, content: (await readFile(path)).toString("base64") });
+      }
+      await navigate(page, "studio");
+      await page.locator("#studio-job-view").waitFor();
+      if (process.env.JARVIS_MEDIA_LOCAL === "1")
+        await page.getByText("ویرایش ویدئو", { exact: true }).click();
+      await snapshot(page, "13-studio", true);
       await navigate(page, "admin");
       await page.locator(".nexus-stat").first().waitFor();
       await snapshot(page, "07-creator");
@@ -158,13 +207,16 @@ try {
       await navigate(page, "admin");
       await page.locator(".nexus-account-table").waitFor();
       await snapshot(page, "12-mobile-creator");
+      await navigate(page, "voice");
+      await page.locator(".voice-stage .portrait[data-points]").waitFor();
+      await snapshot(page, "16-mobile-voice");
     }
     assert.deepEqual(errors, [], width + " browser errors");
     evidence.push(width + "px guest, Persian Gate, contextual dialog, assistant and plan comparison");
     await context.close();
   }
 
-  const motion = await load(1024, 820, "no-preference");
+  const motion = await load(1280, 900, "no-preference");
   await motion.context.grantPermissions(["microphone"], { origin });
   await motion.page.goto(origin + "/review");
   await motion.page.locator("[data-action=review]").click();
@@ -173,15 +225,42 @@ try {
   await portrait.locator("canvas").waitFor();
   const first = await portrait.locator("canvas").screenshot();
   // The visual review uses state demonstrations and the existing audio sample.
-  for (const name of ["listening", "thinking", "speaking", "idle"]) {
+  const states = ["idle", "listening", "thinking", "speaking"];
+  for (const name of states) {
     await motion.page.locator("[data-action=demo-" + name + "]").click();
     await portrait.locator("canvas").waitFor();
     assert.equal(await portrait.getAttribute("data-state"), name);
+    await motion.page.waitForTimeout(430);
+    await snapshot(motion.page, "voice-" + name);
   }
   assert.notDeepEqual(first, await portrait.locator("canvas").screenshot());
   await motion.page.locator("[data-action=sample]").click();
   await motion.page.waitForFunction(() => Number(document.querySelector(".portrait")?.dataset.amplitude) > .005);
   evidence.push("WebGL point sprites, four state controls, independent drift and reactive sample amplitude");
+  if (process.env.JARVIS_RECORD_REVIEW === "1") {
+    await motion.page.waitForFunction(() => document.querySelector(".portrait").dataset.state === "idle");
+    measurements.push({ viewport: "1280 × 900", ...await measureParticles(browser, motion.page, 1) });
+    const transitions = async (page) => {
+      for (const name of ["idle", "listening", "thinking", "speaking", "idle"]) {
+        await page.locator("[data-action=demo-" + name + "]").click();
+        await page.waitForTimeout(1150);
+      }
+      await page.locator("[data-action=sample]").click();
+      await page.waitForFunction(() => Number(document.querySelector(".portrait")?.dataset.amplitude) > .005);
+      await page.waitForTimeout(900);
+    };
+    recordings.push({ name: "desktop-motion.mp4", ...await recordCompositor(motion.page, join(output, "desktop-motion.mp4"),
+      () => transitions(motion.page)) });
+    const mobile = await load(390, 844, "no-preference");
+    await mobile.page.goto(origin + "/review");
+    await mobile.page.locator("[data-action=review]").click();
+    await navigate(mobile.page, "voice");
+    await mobile.page.locator(".voice-stage .portrait[data-points]").waitFor();
+    measurements.push({ viewport: "390 × 844", ...await measureParticles(browser, mobile.page, 4) });
+    recordings.push({ name: "mobile-motion.mp4", ...await recordCompositor(mobile.page, join(output, "mobile-motion.mp4"),
+      () => transitions(mobile.page)) });
+    await mobile.context.close();
+  }
   await motion.context.close();
 
   const fallback = await load(390, 844);
@@ -198,7 +277,7 @@ try {
   await clean(fallback.page, "fallback");
   evidence.push("Canvas 2D fallback and reduced-motion mobile layout");
   await fallback.context.close();
-  await writeFile(join(output, "verification.json"), JSON.stringify({ files, evidence }, null, 2));
+  await writeFile(join(output, "verification.json"), JSON.stringify({ files, evidence, measurements, recordings }, null, 2));
   console.log(evidence.join("\n"));
 } finally {
   await browser?.close();

@@ -8,7 +8,7 @@ const requireUi = createRequire(
   new URL("../../../ui/package.json", new URL("../", import.meta.url)),
 );
 const { chromium } = requireUi("playwright");
-const output = fileURLToPath(new URL("../review/", import.meta.url));
+const output = process.env.JARVIS_VISUAL_OUTPUT ? process.env.JARVIS_VISUAL_OUTPUT + "/" : fileURLToPath(new URL("../review/", import.meta.url));
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
@@ -77,9 +77,9 @@ try {
     );
     await page.locator("[name=name]").fill("");
     if (mobile) {
-      assert.equal(
-        await page.locator("[name=name]").evaluate((el) => getComputedStyle(el).fontSize),
-        "16px",
+      assert.ok(
+        await page.locator("[name=name]").evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 16),
+        "Mobile input font avoids focus zoom",
       );
       await page.setViewportSize({ width, height: 470 });
       await page.locator("[name=password]").focus();
@@ -94,7 +94,7 @@ try {
     }
     await page.click("[data-action=activation]");
     await snap("activation");
-    await page.click("[data-action=activation]");
+    await page.click("[data-action=auth-back]");
     await page.click("[data-action=review]");
     await snap("main", true);
     assert.equal(

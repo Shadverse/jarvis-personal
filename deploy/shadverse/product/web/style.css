@@ -2404,3 +2404,243 @@ body:has(.orbit-shell)::before {
   body.printing-report .report-trend { max-block-size: none; overflow: visible; }
   body.printing-report :is(.report-trend > div, tr) { break-inside: avoid; }
 }
+
+/* SHADVERSE optics and shared surfaces. Layout and controls keep their original workflows. */
+:root {
+  --ink: #f0f5ff;
+  --muted: #b5bfd5;
+  --violet: #c9c5f4;
+  --ice: #a4e8ff;
+  --line: #a1b3e235;
+  --night: #070710;
+  --glass-deep: #111322;
+  --glass-line: #abc6f235;
+  --glass-face: linear-gradient(152deg, #22243cee, #121425f6 53%, #14192c);
+  --glass-shadow: inset 0 1px #d8e7ff26, 0 18px 40px -24px #000e;
+  --panel-radius: 22px;
+  background: var(--night);
+}
+
+body { background: var(--night); }
+body::before, body:has(.orbit-shell)::before {
+  background:
+    radial-gradient(ellipse at 46% -15%, #37244f 0, transparent 52%),
+    radial-gradient(ellipse at 4% 94%, #17223f 0, transparent 37%),
+    radial-gradient(ellipse at 91% 65%, #1e142e 0, transparent 37%),
+    var(--night);
+}
+body:has(.voice-shell)::before {
+  background:
+    radial-gradient(ellipse at 50% 47%, #10223c 0, #0c1428 27%, transparent 59%),
+    radial-gradient(ellipse at 70% 0, #241932 0, transparent 58%),
+    #060710;
+}
+
+.glass, .surface, .orbit-shell .surface:not(.nexus-stat), .orbit-shell .guest-tile {
+  background: var(--glass-face);
+  border-color: var(--glass-line);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.orbit-shell .top, .voice-shell .top {
+  background: #0b0a16eb;
+  border-color: #b5c9fb21;
+  box-shadow: none;
+}
+.orbit-shell .rail, .voice-shell .rail,
+.orbit-shell .rail.open, .voice-shell .rail.open {
+  background: linear-gradient(162deg, #1a1b31f8, #10101df8 57%, #101c2df5);
+  border-color: var(--glass-line);
+  box-shadow: var(--glass-shadow);
+}
+.shell .rail .navbtn.selected {
+  color: #f1fbff;
+  background: #22344e;
+  border-color: #a2dcff5c;
+  box-shadow: inset -2px 0 #a8eaff, inset 0 1px #d9f1ff30;
+}
+[dir=ltr] .shell .rail .navbtn.selected { box-shadow: inset 2px 0 #a8eaff, inset 0 1px #d9f1ff30; }
+.topname { font-size: 15px; font-weight: 730; color: #ebefff; }
+.orbit-shell .page { padding-inline: clamp(14px, 3vw, 48px); }
+:is(.pagetitle, .page > section[aria-labelledby]) h1 { color: #f3f7ff; }
+.pagetitle { border-block-end-color: #bed0fc33; }
+.pagetitle h1 { font-weight: 750; }
+:where(.surface, .glass, .voice-dock) :is(p, bdi, label, summary) { overflow-wrap: anywhere; }
+:where(.surface, .glass) :is(input:not([type=checkbox],[type=radio]), select, textarea) { max-inline-size: 100%; }
+:where(.surface, .glass) :is(select, textarea, input:not([type=checkbox],[type=radio],[type=file])) {
+  border-color: #8499c654;
+  background-color: #0c0f1d;
+}
+:is(button, a, input, textarea, select):focus-visible { outline-color: #a3eaff; }
+.primary, .gateform .primary {
+  background: linear-gradient(115deg, #d3eaff, #8ed5ff 64%, #b4b9f8);
+  color: #101c35;
+  border-color: #eaf5ff;
+  box-shadow: inset 0 1px #fff9, 0 7px 24px #5597ff35;
+}
+.primary:disabled { color: #b4c3de; background: #2b3851; border-color: #9db5e239; box-shadow: none; }
+.outline, .starter, .voicebtn { border-color: #b3c5f141; color: #e7efff; background: #202740aa; }
+.outline:not(:disabled):hover, .starter:hover, .voicebtn:hover { background: #314261; border-color: #a3e8ff94; }
+:is(.notice, .status):not(:empty) {
+  color: #def1ff;
+  border-inline-start: 2px solid #83c5f3a1;
+  padding: 4px 9px;
+  text-align: start;
+}
+.empty { color: var(--muted); }
+
+.gatebody { column-gap: clamp(24px, 6vw, 88px); }
+.gatebody .gateform { justify-self: end; }
+.gateform {
+  border-radius: calc(var(--panel-radius) + 7px);
+  border-color: #b3c9f659;
+  background: linear-gradient(148deg, #22243de8, #121523fb 54%, #172237);
+  box-shadow: inset 0 1px #eaf0ff38, 0 22px 55px #0009;
+}
+.gateform .emblem { box-shadow: inset 0 1px #f4f3ff57, 0 4px 32px #79aaff30; }
+.gateform .sub { color: #bfc9df; }
+.gatebody .identity-stage { justify-self: stretch; align-self: center; min-height: 440px; }
+.identity-stage, .voice-aperture { position: relative; isolation: isolate; min-inline-size: 0; }
+.identity-stage::before, .voice-aperture::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 3% 6%;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 50% 48%, #2f6b9f8a, #392a655c 34%, transparent 67%),
+    repeating-radial-gradient(circle closest-side at center, #b4d4ff16 0 1px, transparent 1px 22%);
+  pointer-events: none;
+}
+.identity-stage::after, .voice-aperture::after {
+  content: "";
+  position: absolute;
+  inset: 12% 16%;
+  border: 1px solid #afc9f446;
+  border-block-start-color: #a6e3ff90;
+  border-inline-color: #9286f065;
+  border-radius: 50%;
+  box-shadow: inset 0 0 28px #928cf31a, 0 0 32px #68b2ff17;
+  pointer-events: none;
+}
+.identity-stage .portrait { position: absolute; inset: 0; width: 100%; height: 100%; }
+.identity-stage .portrait canvas { filter: drop-shadow(0 0 7px #4c9aff49); }
+
+.assistant-stage {
+  display: grid;
+  grid-template-columns: minmax(95px, 25%) minmax(0, 1fr);
+  gap: 17px;
+  align-items: center;
+  border-block-end: 1px solid var(--glass-line);
+  padding: 4px 14px 9px;
+  background: linear-gradient(110deg, #1a1e314f, #17152891 62%, #29214382);
+  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+}
+.assistant-stage .identity-stage { height: 114px; }
+.assistant-stage h1 { font-size: clamp(22px, 2.6vw, 33px); font-weight: 750; }
+.assistant-stage .sub { margin: 1px 0; }
+.orbit-shell .orbit-chat-canvas { background: #101220c9; border: 1px solid var(--glass-line); border-radius: var(--panel-radius); }
+.orbit-message-scroll { padding-inline: 15px; }
+.orbit-empty-chat { min-height: 0; }
+.orbit-chat-input { padding-inline: 12px; }
+.turn.human, .turn.assistant {
+  max-width: min(100%, 69ch);
+  border: 1px solid #9eb6ef30;
+  border-radius: 17px;
+  background: #211c35;
+}
+.turn.assistant { background: #171f33; border-inline-start: 2px solid #81ccf58a; }
+.turn.assistant strong { color: #aadfff; }
+.composer { border-color: #accaf658; background: #11182b; box-shadow: inset 0 1px #dbedff21, 0 8px 22px #03071780; }
+
+.orbit-shell .orbit-workspace-context .surface, .orbit-shell .nexus-dashboard .surface,
+.orbit-shell .nexus-dashboard .nexus-stat, .plan-tile, .orbit-kanban-lane {
+  border-color: var(--glass-line);
+  background: var(--glass-face);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: none;
+}
+.nexus-dashboard { background: #0c0b17b8; }
+.orbit-shell .nexus-dashboard .surface::after { opacity: 0; }
+.nexus-dashboard .nexus-stat dd, #admin-overview .nexus-stat-head .ico { color: var(--ice); }
+.work-row, .orbit-kanban-stack .work-row {
+  background: #141a2c;
+  border-block-end-color: #b9c8fa24;
+}
+.work-row:focus-within { border-block-end-color: var(--ice); }
+
+.voice-chamber .voice-aperture {
+  position: absolute;
+  inset: 2% 0 12%;
+  width: min(100%, 640px);
+  margin-inline: auto;
+  pointer-events: none;
+}
+.voice-aperture::before { inset: -1% 6%; }
+.voice-aperture::after { inset: 7% 13%; }
+.voice-shell .cinematic-voice .portrait canvas { filter: drop-shadow(0 0 6px #478dff56); }
+.voice-shell .voice-heading h1 { text-shadow: 0 0 24px #6bbaff5e; font-weight: 740; }
+.voice-shell .voice-dock {
+  width: min(100%, 680px);
+  border-radius: var(--panel-radius);
+  background: linear-gradient(151deg, #1c2440f0, #101523f5 61%, #17192e);
+  border-color: #accbf453;
+  box-shadow: var(--glass-shadow);
+  padding-block: 8px;
+}
+.voice-shell .voice-dock .audio-buttons .voice-main-control { --mic-size: 66px; }
+.voice-main-control .ico {
+  padding: 19px;
+  background: radial-gradient(circle at 32% 17%, #c1f4ff9e, transparent 42%),
+    linear-gradient(153deg, #336d9f, #18375a 59%, #283e6b);
+  box-shadow: inset 0 1px #fff9, inset 0 -2px #9adcff36, 0 4px 24px #6bbcff52;
+}
+.voice-shell .voice-tools :is(button, summary) { min-height: 44px; }
+.voice-shell .voice-tools summary { align-content: center; }
+
+@media (max-width: 720px) {
+  .gate { padding: max(10px, env(safe-area-inset-top)) 16px max(10px, env(safe-area-inset-bottom)); }
+  .gatebody { grid-template-columns: minmax(0, 1fr); gap: 6px; padding-block: 0 10px; }
+  .gatebody .gateform { justify-self: center; padding: 16px 19px; }
+  .gatebody .identity-stage { grid-row: 1; min-height: 0; height: clamp(146px, 27svh, 220px); }
+  .gatebody .identity-stage::before { inset-inline: 11%; }
+  .gatebody .identity-stage::after { inset-inline: 22%; }
+  .gateform h1 { font-size: clamp(20px, 5.6vw, 26px); }
+  .gateform .identity .emblem { display: none; }
+  .gateform .field { min-height: 47px; }
+  .gateform .field input, .orbit-chat-input #draft { font-size: max(16px, 1rem); }
+  .orbit-shell .page { padding-inline: 11px; }
+  .assistant-stage { grid-template-columns: minmax(78px, 27%) minmax(0, 1fr); gap: 11px; padding: 2px 10px; }
+  .assistant-stage .identity-stage { height: 94px; }
+  .orbit-message-scroll { min-height: 95px; padding-inline: 8px; }
+  .orbit-chat-input { padding-inline: 7px; }
+  .shell .rail.open { padding-block: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-bottom)); }
+  .shell .rail.open .navbtn { min-height: 44px; }
+  .voice-shell .voice-dock .audio-buttons { grid-template-columns: minmax(0, 1fr) 82px minmax(0, 1fr); }
+  .voice-shell .voice-dock .audio-buttons .voice-main-control { --mic-size: 63px; width: 82px; }
+  .voice-aperture::after { inset-inline: 12%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell :is(button, .rail, .scrim), .gate button { transition-duration: 0s; animation: none; }
+}
+
+.orbit-message-scroll:has(.turn) { max-block-size: 39svh; }
+@media (max-width: 720px) {
+  .orbit-message-scroll:has(.turn) { max-block-size: clamp(138px, 27svh, 242px); }
+  .orbit-chat-input .composer { padding: 8px; }
+  .orbit-chat-input .composer .controls { gap: 4px 7px; }
+}
+.voice-aperture::after {
+  mask-image: conic-gradient(#000 31deg, transparent 32deg 68deg, #000 69deg 142deg,
+    transparent 143deg 159deg, #000 160deg 217deg, transparent 218deg 250deg,
+    #000 251deg 317deg, transparent 318deg 339deg, #000 340deg);
+}
+
+@media (min-width: 721px) {
+  .voice-shell { height: auto; min-height: 100svh; }
+  .voice-shell .page { flex: 1 0 auto; }
+  .voice-shell .cinematic-voice { grid-template-rows: auto minmax(clamp(245px, 48svh, 520px), 1fr) auto auto; }
+}

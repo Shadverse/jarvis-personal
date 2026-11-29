@@ -1,5 +1,8 @@
 # SHADVERSE visual handoff
 
+The Phase XV visual candidate awaits separate Creator approval. Actual Chromium images, recordings, device emulation widths, and renderer measurements are collected in the [Phase XV review](review/phase-xv/README.md). The earlier design and acceptance notes below describe previous candidates.
+
+
 Design review follows the functional milestones. This brief prepares Creator approval. Implementation starts only after that approval.
 
 | Surface | Review requirement |

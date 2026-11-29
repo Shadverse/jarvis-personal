@@ -83,7 +83,8 @@ try {
   const page = await fallback.newPage();
   await page.goto("http://localhost:3000/review");
   await page.click("[data-action=review]");
-  const fullCount = (await stat(new URL("../web/identity/face.points", import.meta.url))).size / 10;
+  await page.click(".voicebtn");
+  const fullCount = (await stat(new URL("../web/identity/robot.points", import.meta.url))).size / 10;
   const tierCount = Number(await page.locator(".portrait").getAttribute("data-points"));
   assert.ok(tierCount > 0 && tierCount < fullCount);
   await fallback.close();
@@ -113,11 +114,11 @@ Each row samples requestAnimationFrame callbacks for ${duration / 1000} seconds 
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 ${rows.join("\n")}
 
-Portrait draws/s counts completed JavaScript submissions to the graphics API during the measurement. Login uses DOM and glass surfaces. The renderer reduces particle count under sustained frame delays, caps pixel ratio, suspends hidden tabs, and holds the pose for reduced motion. The suite also exercised the two-processor quality tier and a forced Canvas 2D fallback. Physical mobile GPU presentation, battery and thermal behavior remain unmeasured.
+Portrait draws/s counts completed JavaScript submissions to the graphics API during the measurement. Login and Main use passive portrait projections. The renderer reduces particle count under sustained frame delays, caps pixel ratio, suspends hidden tabs, and holds the pose for reduced motion. The suite also exercised the two-processor quality tier and a forced Canvas 2D fallback. Physical mobile GPU presentation, battery and thermal behavior remain unmeasured.
 
 Run \`node tests/mobile-performance.mjs\` from the product directory with the preview running on port 3000.
 `;
-  await writeFile(new URL("../review/mobile-performance.md", import.meta.url), report);
+  await writeFile(process.env.JARVIS_PERFORMANCE_OUTPUT ?? new URL("../review/mobile-performance.md", import.meta.url), report);
   console.log(report);
 } finally {
   await browser.close();
