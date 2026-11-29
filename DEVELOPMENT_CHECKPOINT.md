@@ -20,6 +20,8 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681
 
 - Phase V adds per-approval grants, dispatch and publication revalidation, one outstanding ticket per owner, bounded fixture execution, cancel draining, redacted audit correlation and fail-closed audit writes. The review separates fixed local defects from OS isolation, credential custody and audit blockers. [Skill security review](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)
 
+- Phase VI adds a persistent, reversible, owner-only context suggestion window. It applies to eligible notes and earlier questions, keeps explicit note sharing and export available, and leaves underlying data intact. Provider-assisted learning and actual Persian inference remain pending. The build and all three focused application, memory and workspace cases passed.
+
 ## Verification and open gates
 
 Phase V passed the product build and complete product regression with 61 passes, zero failures and zero skips, including Nginx and the isolated customer runtimes. Four additional lifecycle cases cover same-version reapproval, stale grants, consent withdrawal before dispatch, ticket replay, owner and tenant substitution, extra arguments, cancellation draining, deadlines, legacy audit redaction and audit-write failures. Three focused cases also failed on the unchanged Phase IV implementation as expected. Live execution, external inference and physical-device voice acceptance remain pending.

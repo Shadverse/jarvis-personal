@@ -333,14 +333,17 @@ function lookupContext(session, options, message, threadId = null) {
     !memory.ownsScope(session.userId, options.projectId)
   )
     return null;
+  const since = memory.contextSince(session.userId);
   return rankContext(
     message,
     [
-      ...memory.list(session.userId, options.projectId),
+      ...memory.list(session.userId, options.projectId).filter(({ updated }) => updated >= since),
       ...meetings.context(session.userId, options.projectId),
       ...(options.includeBootstrap ? bootstrap.context(session.userId, options.projectId) : []),
     ],
-    options.includeHistory ? conversations.recentQuestions(session.userId, options.projectId, threadId) : [],
+    options.includeHistory
+      ? conversations.recentQuestions(session.userId, options.projectId, threadId).filter(({ created }) => created >= since)
+      : [],
     conversationGateway.token,
   );
 }
@@ -614,7 +617,10 @@ const server = createServer(async (req, res) => {
             'attachment; filename="jarvis-personal-memory.json"',
           );
         }
-        return json(200, { notes: memory.list(session.userId, projectId) });
+        return json(200, { notes: memory.list(session.userId, projectId),
+          ...(url.searchParams.get("policy") === "1" && url.searchParams.get("export") !== "1"
+            ? { contextDays: memory.contextDays(session.userId) } : {}),
+        });
       }
       if (path === "/api/models") {
         if (!canChat(session) || !canRevokeMembers(session)) return json(403, { error: "forbidden" });
@@ -1215,6 +1221,11 @@ const server = createServer(async (req, res) => {
       return json(200, { context });
     }
     if (manageMemory) {
+      if (body?.operation === "context-window") {
+        if (Object.keys(body).length !== 2 || !Object.hasOwn(body, "days") ||
+            !memory.setContextDays(session.userId, body.days)) return json(400, { error: "invalid" });
+        return json(200, { contextDays: memory.contextDays(session.userId) });
+      }
       const projectId = body?.projectId ?? null;
       if (!memory.ownsScope(session.userId, projectId))
         return json(404, { error: "project_missing" });

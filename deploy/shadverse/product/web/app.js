@@ -106,6 +106,7 @@ let projects = [],
   notes = [],
   memoryNotes = [],
   loadedMemoryScope,
+  memoryContextDays = null,
   selectedMemory = null,
   rankedMemory = null,
   includeEarlierQuestions = false,
@@ -177,6 +178,7 @@ function clearWorkspace() {
   notes = [];
   memoryNotes = [];
   loadedMemoryScope = undefined;
+  memoryContextDays = null;
   selectedMemory = null;
   rankedMemory = null;
   includeEarlierQuestions = false;
@@ -659,10 +661,11 @@ const voiceConnected = () => Boolean(session?.chatAvailable && !session.customer
 const meetingsAllowed = () => Boolean(session?.role === "creator" || (session?.entitlement ?? session?.membership)?.limits.meetings);
 const chatScope = () => currentThread ? currentThread.projectId : memoryScope();
 const projectName = (id) => [...projectIds].find(([, value]) => value === id)?.[0] ?? t("پروژه", "Project");
-const memoryPath = (projectId, exportNotes = false) => {
+const memoryPath = (projectId, exportNotes = false, includePolicy = false) => {
   const params = new URLSearchParams();
   if (projectId !== null) params.set("project", projectId);
   if (exportNotes) params.set("export", "1");
+  if (includePolicy) params.set("policy", "1");
   return "memory" + (params.size ? "?" + params : "");
 };
 const visibleNotes = () => loadedMemoryScope === memoryScope() ? memoryNotes : [];
@@ -893,6 +896,10 @@ function space() {
    <label><input id="memory-eligible" type="checkbox" ${editing?.contextAllowed ? "checked" : ""}> ${t("مجاز برای جست‌وجوی حافظه", "Allow relevant retrieval")}</label>` : ""}
  ${editing ? button("memory-cancel", t("انصراف", "Cancel"), "outline") : ""}
  ${workspaceMemory() ? `<a href="/api/${safe(memoryPath(memoryScope(), true))}" class="outline">${t("خروجی حافظه", "Export memory")}</a>
+   ${loadedMemoryScope === memoryScope() ? `<label>${t("بازهٔ پیشنهاد حافظه", "Memory suggestion window")}
+    <select id="memory-context-days"><option value="">${t("همهٔ زمان‌ها", "Any time")}</option>
+     ${[30, 90, 365].map((days) => `<option value="${days}" ${memoryContextDays === days ? "selected" : ""}>${days} ${t("روز", "days")}</option>`).join("")}
+    </select></label><small>${t("این بازه برای پیشنهاد یادداشت‌ها و پرسش‌های قبلی است. داده‌ای حذف نمی‌شود.", "Applies to suggested notes and previous questions. Your data is kept.")}</small>` : ""}
    <input type="file" id="memory-import-file" accept=".json,application/json" hidden>
    ${button("memory-import", t("وارد کردن حافظهٔ خصوصی", "Import private memory"), "outline")}
    ${visibleNotes().length ? button("memory-csv", t("دریافت جدول CSV", "Download CSV"), "outline") : ""}` : ""}</div>` : ""}
@@ -2186,10 +2193,11 @@ async function loadWorkspaceMemory() {
   const requester = session;
   const projectId = memoryScope();
   try {
-    const result = await api(memoryPath(projectId));
+    const result = await api(memoryPath(projectId, false, true));
     if (session !== requester || !workspaceMemory() || memoryScope() !== projectId ||
         loadedMemoryScope === projectId) return;
     memoryNotes = result.notes;
+    memoryContextDays = result.contextDays;
     loadedMemoryScope = projectId;
   } catch (error) {
     if (session !== requester || !workspaceMemory() || memoryScope() !== projectId) return;
@@ -3251,6 +3259,23 @@ app.addEventListener("input", (event) => {
   }
 });
 app.addEventListener("change", async (event) => {
+  if (event.target.id === "memory-context-days" && workspaceMemory()) {
+    const requester = session;
+    const select = event.target;
+    select.disabled = true;
+    try {
+      const result = await api("memory", { operation: "context-window", days: select.value ? Number(select.value) : null });
+      if (session !== requester) return;
+      memoryContextDays = result.contextDays;
+      rankedMemory = null;
+    } catch (error) {
+      if (session !== requester) return;
+      if (error.message === "auth") returnToGate();
+      else feedback = errorText(error.message);
+    }
+    if (session === requester && workspaceMemory()) render();
+    return;
+  }
   if (event.target.id === "memory-import-file" && workspaceMemory()) {
     const file = event.target.files[0];
     if (!file) return;

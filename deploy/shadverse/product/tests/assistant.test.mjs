@@ -319,6 +319,26 @@ test(
       (await post("/api/memory", { operation: "delete", id: scoped.id }, owner)).status,
       404,
     );
+    const aged = await post("/api/memory", { operation: "add", text: "راهنمای بایگانی قدیمی",
+      contextAllowed: true }, owner);
+    const oldNote = (await aged.json()).notes.find(({ text }) => text === "راهنمای بایگانی قدیمی");
+    const agingStore = openStore(dir);
+    try {
+      agingStore.prepare("UPDATE personal_notes SET updated=? WHERE id=?")
+        .run(Date.now() - 31 * 86_400_000, oldNote.id);
+    } finally { agingStore.close(); }
+    const previewAged = () => post("/api/memory/context",
+      { message: "بایگانی قدیمی", projectId: null, includeHistory: false }, owner);
+    assert.equal((await (await previewAged()).json()).context[0].id, oldNote.id);
+    assert.equal((await post("/api/memory", { operation: "context-window", days: 30, owner: 1 }, other)).status, 400);
+    assert.equal((await post("/api/memory", { operation: "context-window", days: 30 }, owner)).status, 200);
+    assert.deepEqual((await (await previewAged()).json()).context, []);
+    assert.equal((await (await read("/api/memory?policy=1", other)).json()).contextDays, null);
+    assert.equal((await (await read("/api/memory?policy=1", owner)).json()).contextDays, 30);
+    assert.ok((await (await read("/api/memory?export=1", owner)).json()).notes.some(({ id }) => id === oldNote.id));
+    assert.equal((await post("/api/memory", { operation: "context-window", days: null }, owner)).status, 200);
+    assert.equal((await (await previewAged()).json()).context[0].id, oldNote.id);
+
     const dispatchCount = requests.length;
     for (const ref of [
       otherRef,

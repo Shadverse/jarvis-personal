@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { normalizeMemoryText } from "./memory-context.mjs";
 
 export const memoryImportLimit = 256 * 1024;
+const contextWindows = [null, 30, 90, 365];
 const kinds = ["note", "preference", "knowledge"];
 const validId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -12,6 +13,10 @@ export function openMemory(db, noteLimit = () => 100) {
       owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       text TEXT NOT NULL,
       updated INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS personal_memory_context_windows (
+      owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      days INTEGER NOT NULL CHECK(days IN (30,90,365))
     );
     CREATE INDEX IF NOT EXISTS personal_notes_owner ON personal_notes(owner, updated DESC, id);
   `);
@@ -31,6 +36,11 @@ export function openMemory(db, noteLimit = () => 100) {
     db.exec("ROLLBACK");
     throw error;
   }
+  const window = db.prepare("SELECT days FROM personal_memory_context_windows WHERE owner=?");
+  const setWindow = db.prepare(`INSERT INTO personal_memory_context_windows VALUES(?,?)
+    ON CONFLICT(owner) DO UPDATE SET days=excluded.days`);
+  const clearWindow = db.prepare("DELETE FROM personal_memory_context_windows WHERE owner=?");
+  const contextDays = (owner) => window.get(owner)?.days ?? null;
   const project = db.prepare("SELECT id FROM workspace_projects WHERE id=? AND owner=?");
   const list = db.prepare(`
     SELECT id, text, updated, kind, context_allowed AS contextAllowed FROM personal_notes WHERE owner=? AND project_id IS ?
@@ -60,6 +70,17 @@ export function openMemory(db, noteLimit = () => 100) {
   }
   return {
     ownsScope,
+    contextDays,
+    setContextDays(owner, days) {
+      if (!contextWindows.includes(days)) return false;
+      if (days === null) clearWindow.run(owner);
+      else setWindow.run(owner, days);
+      return true;
+    },
+    contextSince(owner, now = Date.now()) {
+      const days = contextDays(owner);
+      return days === null ? 0 : now - days * 86_400_000;
+    },
     list(owner, projectId = null) {
       return list.all(owner, projectId);
     },
