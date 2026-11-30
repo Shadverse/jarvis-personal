@@ -84,7 +84,9 @@ const safe = (value) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 const canPreview = standalone || ["localhost", "127.0.0.1"].includes(location.hostname);
-let modelChoices = null, routingChoice = null;
+let modelChoices = null, routingChoice = null, paidSubmission = null;
+const manualPaidRoute = () => routingChoice?.strategy === "manual" &&
+  modelChoices?.find((route) => route.id === routingChoice.routeId && route.cost === "paid");
 let textRun = null, partialReply = "", textLatency = null;
 let voiceTiming = null, voiceStopAt = null;
 const threadDrafts = new Map();
@@ -176,7 +178,7 @@ function clearWorkspace() {
   studioFocus = null;
   clearTimeout(studioPoll);
   modelChoices = null;
-  routingChoice = null;
+  routingChoice = paidSubmission = null;
   textRun?.abort();
   textRun = null;
   partialReply = "";
@@ -472,6 +474,53 @@ function actionComposer() {
         new Date(plan.due).toLocaleString(lang === "fa" ? "fa-IR" : "en")) : ""}</bdi>${button("intent-confirm", t("تأیید و اجرا", "Confirm and run"))}`}
       ${button("intent-cancel", t("لغو اقدام", "Cancel action"))}</div>` : ""}</div>`;
 }
+const paidLimitFields = () => [
+  ["dailyRials", t("سقف روزانهٔ کل", "Global daily limit")],
+  ["monthlyRials", t("سقف ماهانهٔ کل", "Global monthly limit")],
+  ["userDailyRials", t("سقف روزانهٔ حساب", "Account daily limit")],
+  ["userMonthlyRials", t("سقف ماهانهٔ حساب", "Account monthly limit")],
+];
+
+function paidModelPanel(paid, evidence) {
+  if (!paid) return "";
+  const { pricing, global, user, budget, terms } = paid;
+  const labels = {
+    unverified: t("شرایط اجرا و قیمت هنوز تأیید نشده‌اند.", "Runtime and pricing review is pending."),
+    disabled: t("در انتظار تأیید بودجهٔ سازنده", "Awaiting Creator budget approval"),
+    held: t("متوقف تا تطبیق مصرف نامشخص یا خارج از سقف", "Held for unresolved usage or overrun"),
+    approved: t("تأییدشده برای انتخاب دستی", "Approved for manual selection"),
+  };
+  const number = new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en", { maximumFractionDigits: 7 });
+  const money = (micros) => `${number.format(micros / 1e6)} ${t("ریال", "IRR")} · ${number.format(micros / 1e7)} ${t("تومان", "toman")}`;
+  const meter = (label, row) => `<p>${label} · ${t("هزینه بر پایهٔ توکن ثبت‌شده", "Cost from metered tokens")} <bdi>${money(row.metered)}</bdi> ·
+    ${t("رزرو باقی‌مانده", "Outstanding reservation")} <bdi>${money(row.reserved)}</bdi> ·
+    ${t("توکن", "Tokens")} <bdi>${number.format(row.tokens)}</bdi> ·
+    ${t("بدون اندازه‌گیری", "Unmetered")} <bdi>${number.format(row.unmetered)}</bdi></p>`;
+  return `<section class="stack">
+    <h3>${t("مصرف و بودجهٔ نبغه", "Nabeghe usage and budget")}</h3>
+    <p>${labels[paid.state]} · <bdi>UTC</bdi></p>
+    ${paid.state === "approved" && !paid.canReserve
+      ? `<p role="status">${t("ماندهٔ بودجه برای رزرو درخواست بعدی کافی نیست.", "Remaining budget cannot cover the next reservation.")}</p>` : ""}
+    <p class="sub">${evidence === "simulated" ? t("دادهٔ شبیه‌سازی‌شده", "Simulated data")
+      : t("محاسبه با نرخ تأییدشده و شمارش توکن درگاه. صورتحساب ارائه‌دهنده جداگانه بررسی می‌شود.",
+        "Calculated using the reviewed tariff and Gateway token counts. Verify provider invoices separately.")}</p>
+    ${meter(t("کل امروز", "Global today"), global.daily)}
+    ${meter(t("کل این ماه", "Global this month"), global.monthly)}
+    ${user ? meter(t("حساب من امروز", "My account today"), user.daily) + meter(t("حساب من این ماه", "My account this month"), user.monthly) : ""}
+    ${budget ? `<p class="sub">${paidLimitFields().map(([key,label]) => `${label} <bdi>${money(budget[key]*1e6)}</bdi>`).join(" · ")}</p>` : ""}
+    ${pricing ? `<p class="sub">${t("ورودی و خروجی به‌ازای یک میلیون توکن", "Input and output per million tokens")} ·
+      <bdi>${money(pricing.inputRialsPerMillion*1e6)} / ${money(pricing.outputRialsPerMillion*1e6)}</bdi></p>
+      <p class="sub">${t("حداکثر رزرو یک درخواست", "Maximum reservation per request")} ·
+      <bdi>${money(paid.maxRequestMicrorials)}</bdi></p>` : ""}
+    ${terms && !["held", "unverified"].includes(paid.state) ? `<form id="paid-budget" class="controls">
+      ${paidLimitFields().map(([key,label]) => `<label>${label} (${t("ریال", "IRR")})
+        <input name="${key}" dir="ltr" type="number" min="1" max="1000000000" step="1" required value="${budget?.[key] ?? ""}"></label>`).join("")}
+      <button type="submit" class="outline">${t("تأیید بودجه و اجازهٔ مصرف پولی", "Approve budget and authorize paid use")}</button>
+    </form>` : ""}
+    ${button("paid-stop", t("توقف اضطراری مصرف پولی", "Emergency stop for paid use"))}
+  </section>`;
+}
+
 function modelControls() {
   if (modelChoices === null)
     return button("routing-load", t("انتخاب مسیر مدل", "Choose model routing"));
@@ -487,7 +536,7 @@ function modelControls() {
       ${Object.entries(labels).map(([id, name]) => `<option value="${id}" ${(routingChoice?.strategy ?? "free-first") === id ? "selected" : ""}>${name}</option>`).join("")}
     </select></label>
     ${routingChoice?.strategy === "manual" ? `<label>${t("مدل", "Model")} <select id="routing-route">
-      ${modelChoices.map((route) => `<option value="${safe(route.id)}" ${route.id === routingChoice.routeId ? "selected" : ""}>${safe(route.model)}</option>`).join("")}
+      ${modelChoices.map((route) => `<option value="${safe(route.id)}" ${route.id === routingChoice.routeId ? "selected" : ""}>${safe(route.model)}${route.cost === "paid" ? t(" · پولی", " · Paid") : ""}</option>`).join("")}
     </select></label>` : ""}
   </div>`;
 }
@@ -1573,7 +1622,8 @@ function admin() {
     <p>${t("تلاش‌های مدل / ناموفق یا نامشخص", "Model attempts / failed or uncertain")} · <bdi>${modelRegistry.usage.attempts} / ${modelRegistry.usage.failedOrUncertain ?? 0}</bdi></p>
     <p class="sub">${t("توکن اندازه‌گیری‌شده", "Measured tokens")} <bdi>${modelRegistry.usage.attemptsWithReceipts ? modelRegistry.usage.measuredTokens : "—"}</bdi> ·
       ${t("تلاش بدون اندازه‌گیری", "Unmeasured attempts")} <bdi>${modelRegistry.usage.unmeasured}</bdi> ·
-      ${t("سقف هزینهٔ خارجی", "External spend cap")} <bdi>${modelRegistry.dailySpendMicros}</bdi></p>
+      ${t("هزینهٔ مسیرهای رایگان", "Free-route cost")} <bdi>${modelRegistry.dailySpendMicros}</bdi></p>
+    ${paidModelPanel(modelRegistry.paid, modelRegistry.evidence)}
     ${modelRegistry.lastSelection ? `<p class="sub">${t("آخرین انتخاب", "Last selection")} · <bdi>${safe(modelRegistry.lastSelection.model)} · ${safe(modelRegistry.lastSelection.strategy)} · ${safe(modelRegistry.lastSelection.status)}</bdi></p>` : ""}
     ${providers}${modelRegistry.routes.map((route) => `<div class="auditrow split"><bdi>${safe(route.model)}</bdi>
       <span>${route.eligible ? (route.paused ? t("متوقف", "Paused") : health[route.health]) : t("در انتظار تأیید", "Approval pending")}</span>
@@ -1865,6 +1915,12 @@ function errorText(code) {
       "Activation failed. Check the code and username.",
     ),
     memory_import: t("فایل حافظه معتبر نیست. خروجی JSON جارویس را انتخاب کنید.", "Invalid memory file. Use a JARVIS JSON export."),
+    paid_closed: t("مسیر پولی بسته است.", "The paid route is closed."),
+    paid_budget: t("سقف هزینه برای رزرو این درخواست کافی نیست.", "The budget cannot cover this reservation."),
+    paid_duplicate: t("این درخواست قبلاً ارسال شده است. وضعیت آن را در مدیریت مصرف بررسی کنید.", "This request was already sent. Check its status in usage management."),
+    paid_request_id: t("شناسهٔ درخواست پولی معتبر نیست.", "The paid request ID is invalid."),
+    paid_metering: t("مصرف درخواست قابل تطبیق نبود. مسیر پولی متوقف شد.", "Usage could not be reconciled. The paid route was stopped."),
+    paid_approval: t("بودجه یا شرایط تأیید معتبر نیست.", "The budget or approval terms are invalid."),
     provider_quota: t("ارائه‌دهنده به سقف مصرف رسیده است. پیش‌نویس حفظ شد. پس از آزاد شدن سهمیه دوباره تلاش کنید.",
       "The provider quota was reached. Your draft was kept. Try again after the quota resets."),
     route_quota: t("سقف درخواست‌های این مسیر برای امروز پر شده است.", "The route’s daily request limit has been reached."),
@@ -2115,7 +2171,8 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       syncVoice();
       const { reply, turn } = await api("chat", {
         message, channel: "voice", stream: true, ...(page === "business" ? { projectId: null } : {
-          projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}), ...(routingChoice ? { routing: routingChoice } : {}),
+          projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}),
+          ...(routingChoice && !manualPaidRoute() ? { routing: routingChoice } : {}),
         }),
       }, signal, (text) => {
         if (signal.aborted || voiceRun !== controller || session !== requester) return;
@@ -2200,6 +2257,25 @@ app.addEventListener("submit", async (event) => {
   if (page === "workspace" && tab === "skills" && session && !review &&
       ["personal-find", "personal-author", "personal-feedback", "personal-run-feedback", "personal-guidance", "personal-retention", "personal-evidence-review", "personal-rebuild", "adaptive-request", "adaptive-profile"].includes(form.id))
     return personalSkillsUI.submit(form, event.submitter);
+  if (form.id === "paid-budget" && page === "admin" && session?.modelAdmin) {
+    const requester = session;
+    const limits = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+    if (event.submitter) event.submitter.disabled = true;
+    try {
+      const registry = await api("models", { operation: "paid_approve", terms: modelRegistry.paid.terms, limits });
+      const updated = await api("session");
+      if (session === requester && page === "admin") {
+        modelRegistry = registry;
+        Object.assign(requester, updated);
+        routingChoice = null;
+        modelChoices = null;
+      }
+    } catch (error) {
+      if (session === requester) feedback = errorText(error.message);
+    }
+    if (session === requester && page === "admin") render();
+    return;
+  }
   if (form.id === "admin-report-filter" && page === "admin" && session?.sessionAdmin) {
     if (reportSnapshot?.busy) return;
     const formData = new FormData(form);
@@ -2306,6 +2382,13 @@ app.addEventListener("submit", async (event) => {
       form.parentElement.querySelector(".status").textContent = chatFeedback;
       return;
     }
+    const paidRoute = !businessTurn && manualPaidRoute();
+    if (paidRoute) {
+      if (!confirm(t("این پیام از بودجهٔ مدل پولی نبغه استفاده می‌کند. ارسال شود؟",
+        "This message uses the paid Nabeghe budget. Send it?"))) return;
+      if (paidSubmission?.route !== paidRoute.id || paidSubmission.message !== message)
+        paidSubmission = { route: paidRoute.id, message, id: crypto.randomUUID() };
+    }
     const requester = session;
     const run = new AbortController();
     textRun = run;
@@ -2325,6 +2408,7 @@ app.addEventListener("submit", async (event) => {
         projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}),
         ...(routingChoice ? { routing: routingChoice } : {}),
       }) };
+      if (paidRoute) payload.paidRequestId = paidSubmission.id;
       if (memory) payload.memory = memory.ref;
       else if (ranked?.context.length) {
         payload.memoryContext = { ...ranked.scope,
@@ -2341,6 +2425,7 @@ app.addEventListener("submit", async (event) => {
         }
       });
       if (session !== requester || run.signal.aborted) return;
+      if (paidRoute) paidSubmission = null;
       if (businessTurn) {
         historyLoaded = false;
         businessReply = reply ?? turn?.reply ?? partialReply;
@@ -2359,7 +2444,7 @@ app.addEventListener("submit", async (event) => {
         returnToGate();
         return;
       }
-      if (!businessTurn && !run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(err.message))
+      if (!businessTurn && !paidRoute && !run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(err.message))
         retryMessage = message;
       const status = run.signal.aborted ? t("پاسخ متوقف شد.", "Response stopped.") : errorText(err.message);
       if (businessTurn) businessFeedback = status;
@@ -3017,11 +3102,12 @@ app.addEventListener("click", async (event) => {
   }
   const modelAction = /^model-(pause|resume)-([a-z0-9-]+)$/.exec(action);
   const providerAction = /^provider-(pause|resume)-([a-z0-9_.-]+)$/iu.exec(action);
-  if ((modelAction || providerAction || action === "model-probe") && page === "admin" && session?.modelAdmin) {
+  if ((modelAction || providerAction || ["model-probe", "paid-stop"].includes(action)) && page === "admin" && session?.modelAdmin) {
     const requester = session;
     control.disabled = true;
     try {
-      const command = action === "model-probe" ? { operation: "probe" }
+      const command = action === "paid-stop" ? { operation: "paid_stop" }
+        : action === "model-probe" ? { operation: "probe" }
         : providerAction ? { operation: "provider_pause", provider: providerAction[2], paused: providerAction[1] === "pause" }
           : { id: modelAction[2], paused: modelAction[1] === "pause" };
       const registry = await api("models", command);
@@ -3032,6 +3118,7 @@ app.addEventListener("click", async (event) => {
         return;
       }
       modelRegistry = registry;
+      if (action === "paid-stop") { routingChoice = null; modelChoices = null; }
       const updated = await api("session");
       if (page === "admin" && session === requester) {
         Object.assign(requester, updated);

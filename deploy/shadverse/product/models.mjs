@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { nabegheModel, openPaidModels, reviewedPricing } from "./paid-models.mjs";
 import { cloudGateway, cloudListing } from "./gateway-catalog.mjs";
 
 const tasks = ["chat", "analysis", "code", "translation"];
@@ -11,7 +12,7 @@ const dayMs = 86_400_000;
 const cooldown = 60_000;
 export const routingModes = ["free-first", "balanced", "quality", "manual"];
 
-export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FILE, { requireReview = false, requirePlans = false } = {}) {
+export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FILE, { requireReview = false, requirePlans = false, allowPaid = false } = {}) {
   if (path === undefined) return null;
   if (!isAbsolute(path)) throw Error("Use an absolute owner-only model policy file.");
   const file = await open(path);
@@ -92,11 +93,11 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         ? discovered.contextWindow
         : null;
       const available = discovered?.available === true;
-      const verified =
-        verification?.authentication === true &&
-        verification?.eligibility === true &&
-        verification?.noCharge === true &&
-        verification?.gatewayFallbacksDisabled === true;
+      const provider = model.split("/")[0];
+      const pricing = allowPaid && !requirePlans && cost === "paid" ? reviewedPricing(route, now) : null;
+      const verified = verification?.authentication === true &&
+        verification?.eligibility === true && verification?.gatewayFallbacksDisabled === true &&
+        (cost === "free" ? verification?.noCharge === true && provider.toLowerCase() !== "nabeghe" : Boolean(pricing));
       const reviewApproved = review?.accountScope === true && review?.dataRetention === true &&
         review?.quota === true && review?.effectiveToolPolicy === true;
       const gateway = cloudGateway(model);
@@ -114,11 +115,12 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         input.includes("text") &&
         contextWindow !== null &&
         maxOutputTokens < contextWindow &&
-        cost === "free";
+        (cost === "free" || Boolean(pricing && reviewApproved));
       return {
         id,
         model,
-        provider: model.split("/")[0],
+        provider,
+        ...(pricing && { pricing }),
         ...(gateway ? { catalogPricing: listing?.pricing ?? "unknown", catalogExpires: listing?.expires ?? null } : {}),
         authentication,
         cost,
@@ -143,10 +145,10 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         available,
         verified: verified && (!requireReview || reviewApproved),
         eligible,
-        reviewExpires: listing ? Math.min(review?.expires ?? listing.expires, listing.expires) : review?.expires ?? null,
+        reviewExpires: pricing ? pricing.expires : listing ? Math.min(review?.expires ?? listing.expires, listing.expires) : review?.expires ?? null,
         dailyRequests: dailyRequests ?? null,
         allowedPlans: allowedPlans ?? [],
-        estimatedSpendMicros: eligible ? 0 : null,
+        estimatedSpendMicros: eligible && cost === "free" ? 0 : null,
       };
     });
     return { dailyTokens: policy.dailyTokens, dailySpendMicros: 0, routes };
@@ -198,10 +200,15 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
     db.exec("ROLLBACK");
     throw error;
   }
+  const paidRoutes = policy.routes.filter((route) => route.eligible && route.pricing);
+  if (paidRoutes.length > 1) throw Error("Configure one reviewed Nabeghe paid route.");
+  const paidRoute = paidRoutes[0] ?? policy.routes.find((route) => route.cost === "paid" && route.model === nabegheModel);
+  const paid = (paidRoute || db.prepare("SELECT 1 FROM sqlite_schema WHERE name='model_paid_attempts'").get()) &&
+    openPaidModels(db);
   const reviewed = (route, now) => route.eligible && (route.reviewExpires === null || route.reviewExpires > now);
   const routeUsage = db.prepare(`SELECT COUNT(*) AS n FROM model_attempts
     WHERE route=? AND model=? AND started>=? AND status<>'rejected'`);
-  const publicRoute = (route, now) => {
+  const publicRoute = (route, now, owner = null) => {
     const paused = Boolean(db.prepare("SELECT 1 FROM model_pauses WHERE id=?").get(route.id));
     const last = db
       .prepare(
@@ -217,7 +224,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
           : now - last.started < cooldown
             ? "cooldown"
             : "retryable";
-    const eligible = reviewed(route, now);
+    const eligible = reviewed(route, now) && (route.cost === "free" || paid?.inspect(route, owner, now).state === "approved");
     return {
       ...route,
       ...(route.catalogExpires !== undefined && { catalogPricing: route.catalogExpires > now ? route.catalogPricing : "unknown" }),
@@ -242,7 +249,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
   const pausedRoute = db.prepare("SELECT 1 FROM model_pauses WHERE id=?");
   const matchesPlan = (route, plan) => !plan || route.allowedPlans.includes(plan);
   const eligible = (language, plan) => policy.routes.some((route) => reviewed(route, Date.now()) &&
-    matchesPlan(route, plan) && (!language || route.languages.includes(language)) && !pausedRoute.get(route.id));
+    route.cost === "free" && matchesPlan(route, plan) && (!language || route.languages.includes(language)) && !pausedRoute.get(route.id));
   return {
     hasTextRoute: (plan) => eligible(null, plan),
     hasPersianRoute: (plan) => eligible("fa", plan),
@@ -253,9 +260,31 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
         .filter((route) => route.eligible && !route.paused)
         .map(({ id, model, provider, languages, requestsRemaining }) => ({ id, model, provider, languages, requestsRemaining, eligible: true, paused: false }));
     },
-    inspect(now = Date.now()) {
+    hasPaidRoute(owner, now = Date.now()) {
+      return Boolean(paidRoute && reviewed(paidRoute, now) && !pausedRoute.get(paidRoute.id) &&
+        paid.inspect(paidRoute, owner, now).state === "approved");
+    },
+    approvePaid(owner, terms, limits, now = Date.now()) {
+      if (!paidRoute || !reviewed(paidRoute, now)) return false;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const approved = paid.approve(paidRoute, owner, terms, limits, now);
+        db.exec("COMMIT");
+        return approved;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    stopPaid() {
+      if (!paid) return false;
+      paid.stop();
+      return true;
+    },
+    inspect(now = Date.now(), owner = null) {
       return {
-        routes: policy.routes.map((route) => publicRoute(route, now)),
+        routes: policy.routes.map((route) => publicRoute(route, now, owner)),
+        ...(paid && { paid: paid.inspect(paidRoute, owner, now) }),
         routingModes,
         evidence,
         lastSelection:
@@ -297,7 +326,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       message,
       exclude,
       input = message,
-      { image = false, capability = image ? "vision" : "text", routeId = null, strategy = "free-first", plan = null } = {},
+      { image = false, capability = image ? "vision" : "text", routeId = null, strategy = "free-first", plan = null, owner = null, paidRequestId = null } = {},
     ) {
       const now = Date.now();
       const task = taskFor(message);
@@ -305,8 +334,10 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       db.exec("BEGIN IMMEDIATE");
       try {
         const remaining = policy.dailyTokens - use(now).chargedTokens;
+        const manuallyPaid = strategy === "manual" && !plan && !image && capability === "text" && paidRoute?.id === routeId;
         const candidates = policy.routes
-          .map((route) => publicRoute(route, now))
+          .filter((route) => (route.cost === "free" && paidRequestId === null) || (manuallyPaid && route === paidRoute))
+          .map((route) => publicRoute(route, now, owner))
           .filter(
             (route) =>
               route.eligible &&
@@ -344,6 +375,13 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
             : candidates.every(({ requestsRemaining }) => requestsRemaining === 0) ? "route_quota" : "token_budget" };
         }
         const id = randomUUID();
+        if (route.cost === "paid") {
+          const error = paid.reserve(route, owner, paidRequestId, id, now);
+          if (error) {
+            db.exec("COMMIT");
+            return { error };
+          }
+        }
         db.prepare(`INSERT INTO model_attempts(id,route,model,started,reserved,status,strategy,task,evidence)
           VALUES (?,?,?,?,?,'pending',?,?,?)`).run(
           id,
@@ -363,17 +401,19 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       }
     },
     finish(attempt, status, usage, now = Date.now()) {
-      const exceeded =
+      let exceeded =
         usage &&
         (usage.output > attempt.route.maxOutputTokens ||
           usage.total > attempt.route.contextWindow + attempt.route.maxOutputTokens);
       db.exec("BEGIN IMMEDIATE");
       try {
+        const paidError = attempt.route.cost === "paid" ? paid.finish(attempt, status, usage, exceeded) : null;
+        if (paidError && usage && usage.input > attempt.route.contextWindow) exceeded = true;
         const updated = db
           .prepare(`UPDATE model_attempts SET status=?,input=?,output=?,total=?,latency=?
           WHERE id=? AND status='pending'`)
           .run(
-            exceeded ? "limit_exceeded" : status,
+            exceeded ? "limit_exceeded" : paidError ? "uncertain" : status,
             usage?.input ?? null,
             usage?.output ?? null,
             usage?.total ?? null,
@@ -384,6 +424,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
           db.prepare("INSERT OR IGNORE INTO model_pauses VALUES (?)").run(attempt.route.id);
         }
         db.exec("COMMIT");
+        return paidError;
       } catch (err) {
         db.exec("ROLLBACK");
         throw err;

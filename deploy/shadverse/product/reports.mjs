@@ -71,6 +71,9 @@ export function openReports(db, stateDir) {
       period, accounts: { registered: created.get(start, end).count, ...activity.get(start, end) },
       subscriptions: subscriptions.all(start, end), models, modelRecorded,
       trend: [...trend.values()], quota: services.quota,
+      ...(services.paid && { paidAccounting: {
+        currency: "IRR", evidence: services.paidEvidence, global: services.paid.global, budget: services.paid.budget,
+      } }),
       financial: { currency: "USD", revenueMicros: null, providerExpenseMicros: null, grossProfitMicros: null, grossMarginPercent: null },
       credits: credits.view(start, end),
       system: { sampledAt: Date.now(), uptimeSeconds: Math.floor(process.uptime()), cpu: process.cpuUsage(),
@@ -93,6 +96,11 @@ export function reportCsv(report) {
     ["section", "group", "metric", "value"],
     ...totals("period", { from: report.period.from, to: report.period.to, timezone: report.period.timezone }),
     ...totals("accounts", report.accounts),
+    ...(report.paidAccounting ? [
+      ...totals("paid", { currency: report.paidAccounting.currency, evidence: report.paidAccounting.evidence }),
+      ...totals("paid", report.paidAccounting.global.daily, "UTC day"),
+      ...totals("paid", report.paidAccounting.global.monthly, "UTC month"),
+    ] : []),
     ...report.subscriptions.flatMap(({ plan, term, redeemed }) => totals("subscriptions", { redeemed }, plan + "/" + term)),
     ...totals("models", { accountingAvailable: report.modelRecorded }),
     ...report.models.flatMap(({ route, model, evidence, provider, ...values }) =>

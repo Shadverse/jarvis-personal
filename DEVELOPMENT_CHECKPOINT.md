@@ -102,3 +102,9 @@ The Creator rejected the unification build at `a0939c9777991e136b5c360f541f21fb7
 The local Chromium layout review checked 162 route and interaction states at 320, 375, 390, 430, 768 and 1440 px. The strict run found no horizontal spill, clipped visible controls or nested content scrollers in the exercised states. Local verification uses isolated synthetic accounts and data. See [before-and-after captures and verification](deploy/shadverse/product/review/creator-visual-correction/README.md).
 
 The continuation point is Creator review of the visual and usability gates. Physical-device acceptance and live integrations are separate. This checkpoint has no deployment.
+
+## Nabeghe paid admission
+
+Creator approved the visual baseline `a8b58dbe2e784c9a54193ca745a30d4233e1813b`. The candidate adds manual Creator-only Nabeghe text admission through the existing OpenClaw credential boundary. Scope-specific UTC budget reservations and usage reconciliation are transactional in SQLite. Duplicate request IDs and unresolved charges cannot trigger another billable dispatch. The Persian dashboard separates metered-token costs from reservations and provider invoices.
+
+The local 67-case product suite passed. A final targeted Chromium and HTTP run passed the paid budget form, account and CSRF boundaries, token reconciliation, budget cutoff and emergency cancellation with a synthetic Gateway. The server's previously reported Persian success is separate from live verified billing admission. The candidate holds paid dispatch until exact runtime and tariff verification and a Creator budget approval. [Private staging and code-only rollback](deploy/shadverse/product/NABEGHE_STAGING.md)

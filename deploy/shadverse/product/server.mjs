@@ -57,6 +57,7 @@ import { loadMeetingAudioValidator, openMeetingAudioValidation } from "./meeting
 import { openMeetingPipeline } from "./meeting-pipeline.mjs";
 import { openMeetings } from "./meetings.mjs";
 import { memoryImportLimit, openMemory } from "./memory.mjs";
+import { paidAgent, validPaidRequestId } from "./paid-models.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch, openResearchHistory } from "./research.mjs";
 import { openReports, reportCsv, reportPeriod } from "./reports.mjs";
@@ -186,9 +187,10 @@ const customerGateway = customer ? await loadCustomerGateway(customer).catch(() 
 }) : null;
 const modelPolicy = customer
   ? customerGateway && await loadModelPolicy(customerGateway.policyFile, { requireReview: true, requirePlans: true }).catch(() => null)
-  : await loadModelPolicy(undefined, { requireReview: true });
+  : await loadModelPolicy(undefined, { requireReview: true, allowPaid: true });
 const conversationGateway = customer ? customerGateway : gateway;
 const models = modelPolicy && createModelRegistry(db, modelPolicy, accounting);
+let activePaidRun = null;
 const creatorReports = customer ? null : openReports(db, process.env.JARVIS_STATE);
 const customerRoutes = new Set([
   "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
@@ -224,16 +226,17 @@ function entitlementView() {
 }
 const featurePaused = (scope) => Boolean(guardian?.signal(scope).aborted);
 const allowsMeetings = (user) => membership(user.userId)?.limits.meetings ?? user.role === "creator";
+const creatorChatReady = (user) => models ? models.hasTextRoute() || models.hasPaidRoute(user.userId) : testGateway;
 const sessionInfo = (user) => ({
   name: user.name,
   role: user.role,
   ...(customer ? { customer: true, entitlement: entitlementView() } : {}),
   csrf: user.csrf,
   chatAvailable: customer ? canUseCustomerIntelligence(user) && models.hasTextRoute(entitlements.read().plan)
-    : canChat(user) && !guardian?.signal("inference").aborted && (models ? models.hasTextRoute() : testGateway),
+    : canChat(user) && !guardian?.signal("inference").aborted && creatorChatReady(user),
   ...(customer ? { chatConnection: entitlementView().intelligence.status === "configured" ? "configured" : "closed" } : {}),
   ...(canChat(user) ? { chatConnection: guardian?.signal("inference").aborted ? "paused"
-    : models?.hasTextRoute() ? "configured" : testGateway && !models ? "local_bridge" : "closed" } : {}),
+    : models && creatorChatReady(user) ? "configured" : testGateway && !models ? "local_bridge" : "closed" } : {}),
   ...(canChat(user) && canRevokeMembers(user) ? { modelAdmin: true } : {}),
   ...(user.role === "member" && !customer ? { membership: planCodes.read(user.userId) } : {}),
   voicePaused: featurePaused("voice"),
@@ -659,7 +662,7 @@ const server = createServer(async (req, res) => {
       }
       if (path === "/api/models") {
         if (!canChat(session) || !canRevokeMembers(session)) return json(403, { error: "forbidden" });
-        return json(200, models?.inspect() ?? { status: "unconfigured" });
+        return json(200, models?.inspect(Date.now(), session.userId) ?? { status: "unconfigured" });
       }
       if (path === "/api/research/history") {
         if (!canChat(session)) return json(403, { error: "forbidden" });
@@ -679,6 +682,7 @@ const server = createServer(async (req, res) => {
         const registry = models?.inspect();
         const report = creatorReports(period, {
           quota: registry ? { ...registry.usage, dailyTokens: registry.dailyTokens, externalSpendCapMicros: 0 } : null,
+          paid: registry?.paid ?? null, paidEvidence: registry?.evidence,
           health: { inference: featurePaused("inference") ? "paused" : models?.hasTextRoute() ? "configured" : "closed",
             documentWorker: Boolean(documentProcessor), audioValidator: audioValidation.available },
         });
@@ -857,7 +861,7 @@ const server = createServer(async (req, res) => {
       safety = AbortSignal.any([safety, guardian.signal("voice")]);
     }
     if ((manageAccounts || (manageGuardian && body?.operation !== "pause") ||
-        (manageModels && body?.operation !== "probe") || reviewSkills) &&
+        (manageModels && !["probe", "paid_stop"].includes(body?.operation)) || reviewSkills) &&
         (!session.authenticated || Date.now() - session.authenticated >= 15 * 60_000))
       return json(403, { error: "recent_login" });
     if (redeemSubscription) {
@@ -1327,12 +1331,27 @@ const server = createServer(async (req, res) => {
         return json(200, { diagnostic: await probeResponses(gateway) });
       }
       if (!models) return json(409, { error: "no_model" });
+      if (["paid_stop", "paid_approve"].includes(body?.operation) &&
+          getSession(db, req.headers.cookie)?.id !== session.id)
+        return json(401, { error: "auth" });
+      if (body?.operation === "paid_stop" && Object.keys(body).length === 1) {
+        if (!models.stopPaid()) return json(409, { error: "paid_closed" });
+        activePaidRun?.abort();
+        commandCenter.record(session.userId, "paid_stop", null);
+        return json(200, models.inspect(Date.now(), session.userId));
+      }
+      if (body?.operation === "paid_approve" && Object.keys(body).length === 3) {
+        if (!models.approvePaid(session.userId, body.terms, body.limits))
+          return json(400, { error: "paid_approval" });
+        commandCenter.record(session.userId, "paid_approve", body.terms);
+        return json(200, models.inspect(Date.now(), session.userId));
+      }
       const changed = body?.operation === "provider_pause" && Object.keys(body).length === 3
         ? models.setProviderPaused(body.provider, body.paused) : models.setPaused(body?.id, body?.paused);
       if (!changed) return json(400, { error: "invalid" });
       commandCenter.record(session.userId, body.operation === "provider_pause" ? "provider_pause" : "model_pause",
         (body.operation === "provider_pause" ? body.provider : body.id) + (body.paused ? ":paused" : ":resumed"));
-      return json(200, models.inspect());
+      return json(200, models.inspect(Date.now(), session.userId));
     }
     if (chat) {
       if (!models && !testGateway) return json(503, { error: "no_model" });
@@ -1399,6 +1418,9 @@ const server = createServer(async (req, res) => {
         return json(400, { error: "routing_invalid" });
       if (routing && !models) return json(503, { error: "no_model" });
       const strategy = routing?.strategy ?? "free-first";
+      if (body.paidRequestId !== undefined && (customer || body.channel || strategy !== "manual" ||
+          !validPaidRequestId(body.paidRequestId)))
+        return json(400, { error: "paid_request_id" });
       const maxAttempts = models && strategy !== "manual" ? 2 : 1;
       if (chatPending) return json(429, { error: "busy" });
       if (res.destroyed) return;
@@ -1428,9 +1450,11 @@ const server = createServer(async (req, res) => {
       };
       const cancel = new AbortController();
       const deadline = AbortSignal.timeout(120_000);
-      const signal = AbortSignal.any([cancel.signal, deadline, ...(safety ? [safety] : [])]);
+      const paidStop = new AbortController();
+      const signal = AbortSignal.any([cancel.signal, deadline, paidStop.signal, ...(safety ? [safety] : [])]);
       const interrupted = () => {
         if (res.destroyed || cancel.signal.aborted) return;
+        if (paidStop.signal.aborted) return complete(503, { error: "paid_closed" });
         if (safety?.aborted) return complete(503, { error: "feature_paused" });
         if (deadline.aborted) return complete(504, { error: "gateway_timeout" });
       };
@@ -1439,22 +1463,31 @@ const server = createServer(async (req, res) => {
       try {
         const exclude = new Set();
         for (let retry = 0; retry < maxAttempts; retry++) {
+          if (body.paidRequestId && !hasSession()) return json(401, { error: "auth" });
           const attempt = models?.reserve(message, exclude, input, {
             strategy,
             plan: admittedPlan,
             routeId: routing?.routeId ?? null,
+            owner: !customer && !body.channel ? session.userId : null,
+            paidRequestId: body.paidRequestId,
           });
           if (attempt?.error) {
-            return json(["token_budget", "route_quota"].includes(attempt.error) ? 429 : 503, { error: attempt.error });
+            const status = ["token_budget", "route_quota", "paid_budget"].includes(attempt.error) ? 429
+              : attempt.error === "paid_duplicate" ? 409 : attempt.error === "paid_request_id" ? 400 : 503;
+            return json(status, { error: attempt.error });
           }
+          const isPaid = attempt?.route.cost === "paid";
+          const agent = isPaid ? paidAgent : "main";
+          if (isPaid) activePaidRun = paidStop;
           const upstream = await postResponses(
             conversationGateway.socketPath ?? conversationGateway.port,
             {
-              model: "openclaw:main",
+              model: "openclaw:" + agent,
+              ...(isPaid ? { tool_choice: "none" } : {}),
               instructions: customer
                 ? "Your product identity is جارویس شادوِرس (SHADVERSE JARVIS). Serve only the authenticated tenant. Do not invent personal or organization facts."
                 : "Your product identity is جارویس شادوِرس (SHADVERSE JARVIS). The authenticated Creator is your authorized primary user. Do not invent their name, identity or organization facts.",
-              user,
+              user: isPaid ? "shadverse-paid:" + user : user,
               input,
               ...(streaming ? { stream: true } : {}),
               max_output_tokens: attempt?.route.maxOutputTokens ?? 2048,
@@ -1476,7 +1509,7 @@ const server = createServer(async (req, res) => {
               const notAdmitted =
                 error?.error?.type === "invalid_request_error" &&
                 error.error.message ===
-                  `Model '${attempt.route.model}' is not allowed for agent 'main'.`;
+                  `Model '${attempt.route.model}' is not allowed for agent '${agent}'.`;
               models.finish(attempt, notAdmitted ? "rejected" : "uncertain", null);
               if (notAdmitted && retry + 1 < maxAttempts && !signal.aborted) {
                 exclude.add(attempt.route.model);
@@ -1517,12 +1550,15 @@ const server = createServer(async (req, res) => {
                 }
                 sendEvent("delta", { text });
               },
+              { rejectTools: isPaid },
             ).catch(() => ({ result: null, firstTextMs: null }));
             ({ result, firstTextMs } = outcome);
           } else {
             result = await readGatewayJson(upstream, 256 * 1024).catch(() => null);
           }
-          const usage = readUsage(result?.usage);
+          const invalidPaidResponse = isPaid && (result?.model !== "openclaw:" + paidAgent ||
+            !Array.isArray(result?.output) || result.output.some((item) => item?.type !== "message"));
+          const usage = invalidPaidResponse ? null : readUsage(result?.usage);
           const reply = (Array.isArray(result?.output) ? result.output : [])
             .filter((item) => item?.type === "message" && item.role === "assistant")
             .flatMap((item) => (Array.isArray(item.content) ? item.content : []))
@@ -1539,7 +1575,8 @@ const server = createServer(async (req, res) => {
             return complete(401, { error: "auth" });
           }
           const ok = result?.status === "completed" && reply && !reply.includes(conversationGateway.token);
-          if (attempt) models.finish(attempt, ok ? "completed" : "uncertain", usage);
+          const settlement = attempt && models.finish(attempt, ok ? "completed" : "uncertain", usage);
+          if (settlement) return complete(502, { error: settlement });
           if (!ok) {
             if (["rate_limit_exceeded", "insufficient_quota"].includes(result?.error?.code))
               return complete(429, { error: "provider_quota" });
@@ -1558,6 +1595,7 @@ const server = createServer(async (req, res) => {
         }
       } finally {
         res.off("close", onClose);
+        if (activePaidRun === paidStop) activePaidRun = null;
         chatPending = false;
       }
     }
