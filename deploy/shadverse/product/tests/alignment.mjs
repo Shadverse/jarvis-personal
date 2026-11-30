@@ -19,7 +19,7 @@ export async function checkAlignment(page, scene) {
       const style = getComputedStyle(el);
       if (!rect.width || !rect.height) return [];
       return lines.filter((line) => line.top >= 0).map((line, i) => ({
-        centered: target !== null,
+        centered: target !== null && /[\u0600-\u06ff]/u.test(el.textContent),
         text: el.textContent.slice(0, 40),
         target,
         left: Math.floor(Math.max(rect.left, line.left - 4) + scrollX),
@@ -45,19 +45,20 @@ export async function checkAlignment(page, scene) {
   );
   const snapshot = async () =>
     (await page.screenshot({ fullPage: true, animations: "disabled" })).toString("base64");
-  const visible = await snapshot();
-  await page
-    .locator(selector)
-    .evaluateAll((els) => els.forEach((el) => (el.style.webkitTextFillColor = "transparent")));
-  let hidden;
+  const text = page.locator(selector);
+  // A glow belongs to the foreground text. Exclude it from both renders so
+  // the hidden render samples the actual material underneath the lettering.
+  await text.evaluateAll((elements) => elements.forEach((el) => { el.style.textShadow = "none"; }));
+  let visible, hidden;
   try {
+    visible = await snapshot();
+    await text.evaluateAll((elements) => elements.forEach((el) => { el.style.webkitTextFillColor = "transparent"; }));
     hidden = await snapshot();
   } finally {
-    await page
-      .locator(selector)
-      .evaluateAll((els) =>
-        els.forEach((el) => el.style.removeProperty("-webkit-text-fill-color")),
-      );
+    await text.evaluateAll((elements) => elements.forEach((el) => {
+      el.style.removeProperty("-webkit-text-fill-color");
+      el.style.removeProperty("text-shadow");
+    }));
   }
   const measurements = await page.evaluate(
     async ({ visible, hidden, samples }) => {

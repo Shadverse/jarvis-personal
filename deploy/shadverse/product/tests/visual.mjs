@@ -4,6 +4,7 @@ import { chromium } from "playwright";
 import { fileURLToPath } from "node:url";
 import { checkAlignment } from "./alignment.mjs";
 const alignmentRows = [];
+const origin = process.env.JARVIS_VISUAL_ORIGIN ?? "http://localhost:3000";
 const output = process.env.JARVIS_VISUAL_OUTPUT ? process.env.JARVIS_VISUAL_OUTPUT + "/" : fileURLToPath(new URL("../review/", import.meta.url));
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
@@ -40,7 +41,7 @@ try {
 
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto("http://localhost:3000/review");
+    await page.goto(origin + "/review");
     const snap = async (name, capture) => {
       await page.mouse.move(0, 0);
       await page.evaluate(() => document.fonts.ready);
@@ -134,6 +135,7 @@ try {
       if (["listening", "thinking", "speaking"].includes(state)) {
         assert.notDeepEqual(await portrait.locator("canvas").screenshot(), idlePixels, state);
       }
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const still = await portrait.getAttribute("data-frames");
       await page.waitForTimeout(80);
       assert.equal(await portrait.getAttribute("data-frames"), still);
@@ -192,6 +194,7 @@ try {
   await page.setContent(await readFile(new URL("../dist/review.html", import.meta.url), "utf8"));
   await page.click("[data-action=review]");
   assert.equal(await page.locator("#draft").count(), 1);
+  await page.waitForFunction(() => document.querySelector(".xvi-environment")?.naturalWidth > 0);
   assert.ok(
     await page.evaluate(async () => {
       await document.fonts.ready;
@@ -207,7 +210,7 @@ try {
       return stream;
     };
   });
-  await page.goto("http://localhost:3000/review");
+  await page.goto(origin + "/review");
   await page.click("[data-action=review]");
   await page.locator(".xvi-assistant").waitFor();
   await page.click("[data-action=mic]");

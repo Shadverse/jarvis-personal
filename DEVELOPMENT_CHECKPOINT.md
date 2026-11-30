@@ -40,7 +40,12 @@ Branch `feature/shadverse-product-recovery`. Reviewed Phase V base `3a0b0bce9681
 
 - Phase XV applies shared SHADVERSE colors, typography, glass, focus and state treatments to the existing frontend. Gate and assistant use a passive portrait, while voice keeps independent particle motion in the existing WebGL/Canvas renderer and Web Audio pipeline. The stylized contours use geometric light and trace points with the existing generic CC0 buffer. The browser review uses disposable accounts and synthetic data. [Phase XV visual candidate](deploy/shadverse/product/review/phase-xv/README.md)
 
+- Phase XVI applied the approved assistant composition and shared Crystal Glass design system across the product. The Creator approved the master visual DNA at `81ce536cddf22e43386e819b9d3df5528a8facb5`.
+- The final luxury pass preserved the approved layout, environment and face artwork. It refined landmark-preserving particle motion, audio envelopes, optical materials and Persian labels. [Master visual DNA](deploy/shadverse/product/MASTER_VISUAL_DNA.md) · [Review evidence](deploy/shadverse/product/review/final-luxury/README.md)
+
 ## Verification and open gates
+
+The final luxury candidate awaits Creator visual approval. Verification uses an isolated Chromium instance with synthetic accounts. The review separates local browser results from physical-device animation, voice and staging acceptance. [Final verification](deploy/shadverse/product/review/final-luxury/verification.md)
 
 Phase XV passed the build and all 62 product tests with zero failures, cancellations or skips in an isolated serial run, including the required local media/OCR fixture and Nginx. An initial layout defect let the footer cover the Persian voice readiness summary. It was corrected and the speech test then passed in isolation. A later concurrent capture and regression run hit the speech fixture's 20-second ceiling. The final serial suite passed that case in 7.24 seconds. Chromium visual review covered five widths, four animated poses, audio response and Canvas 2D. The independent legacy harness passed 24 Persian viewport checks plus English, keyboard height, portable preview, synthetic microphone cleanup and offline rendering. Creator visual acceptance remains pending.
 
@@ -68,4 +73,4 @@ NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/*.test.mjs
 
 ## Exact next slice
 
-After separate approval, verify the exact Ubuntu 24.04 core deployment with synthetic state, encrypted storage, isolation, ingress and rollback. Qualify the optional local workers individually, with filesystem policy, pinned language assets, CPU/RAM telemetry and temporary-state cleanup. Keep generative media, provider-assisted learning, OpenRouter, physical-device voice and an eventual isolated read-only OpenClaw skill trial as separate acceptance tracks. [Worker prerequisites](deploy/shadverse/product/LOCAL_MEDIA_AND_OCR.md) · [Skill runtime prerequisites](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)
+After final Creator visual approval and separate staging authorization, verify the exact Ubuntu 24.04 core deployment with synthetic state, encrypted storage, isolation, ingress and rollback. Qualify the optional local workers individually, with filesystem policy, pinned language assets, CPU/RAM telemetry and temporary-state cleanup. Keep generative media, provider-assisted learning, OpenRouter, physical-device voice and an eventual isolated read-only OpenClaw skill trial as separate acceptance tracks. [Worker prerequisites](deploy/shadverse/product/LOCAL_MEDIA_AND_OCR.md) · [Skill runtime prerequisites](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)

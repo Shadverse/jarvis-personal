@@ -6,33 +6,38 @@
   --crystal-ice: #87ecff;
   --crystal-black: #040917;
   --crystal-radius: 27px;
-  --crystal-edge: linear-gradient(145deg,#f6daff 0%,#9e79fa 6%,#ba90fb6e 19%,#24477988 31%,#46e4fd 46%,#cdfdff 51%,#276ca5b5 60%,#232359 74%,#cd5bff 93%,#eff0ff 100%);
-  --crystal-face: linear-gradient(153deg,#9ab8ff38 0%,#32245f44 16%,#060c21dc 44%,#0a1027e8 71%,#6b26a449 100%);
-  --crystal-polish: inset 0 2px 3px #faf0ffbd,inset 0 -2px 5px #66d9f393,inset 0 0 16px #587dd573;
-  --crystal-facet: linear-gradient(145deg,#fff8 0%,transparent 9% 76%,#a298f142 91%,transparent),
-    linear-gradient(122deg,#e3eeff0b 9%,#c7d7ff32 10%,#90ace31a 27%,transparent 27.5%);
-  --crystal-surface: radial-gradient(ellipse at 96% 3%,#6246a665,transparent 49%),
-    radial-gradient(ellipse at 4% 92%,#214b7a50,transparent 57%),
-    linear-gradient(145deg,#182840f2,#080e21ee 36%,#0b1228f2 75%,#20153b);
-  --crystal-rim: linear-gradient(134deg,#d9c1ffbd,#8f7bd465 12%,#2c5e8d73 38%,#86e7ffb6 56%,#34315e 73%,#b773ebb5);
-  --crystal-shadow: inset 0 1px 2px #eee0ff7a,inset 0 -1px 3px #80cbfd61,inset 0 0 22px #6d7ee315,0 12px 34px #030514a3;
-  --crystal-recess: linear-gradient(155deg,#080e23f2,#0b1930dc 55%,#291d48c2);
+  --crystal-edge: linear-gradient(146deg,#e4efff 2%,#b28af7 11%,#6b58998a 27%,#487ea66b 40%,#b5f9ff 55%,#299cc0a8 64%,#6851b173 79%,#cb91faca 94%,#eadeff);
+  --crystal-face: radial-gradient(ellipse at 14% 4%,#d3dcff36,transparent 44%),
+    radial-gradient(ellipse at 97% 95%,#562d9e36,transparent 48%),
+    linear-gradient(151deg,#24436e68,#070f25b5 37%,#07152aca 72%,#183756a3);
+  --crystal-polish: inset 0 1px 1px #f4eeffbe,inset 0 0 0 3px #aab6eb22,
+    inset 0 -3px 7px #5ac7f44d,inset 3px 0 11px #9677e62e;
+  --crystal-facet: linear-gradient(140deg,#e5f2ff6e,transparent 11% 79%,#eac3ff35 92%,transparent),
+    linear-gradient(121deg,#d9e9ff0a 8%,#b7caff38 9%,#6979b322 24%,transparent 25%);
+  --crystal-surface: radial-gradient(ellipse at 93% 0%,#7165ba29,transparent 50%),
+    radial-gradient(ellipse at 2% 92%,#499ce12b,transparent 53%),
+    linear-gradient(146deg,#1b2b4ecc,#080e25e6 35%,#0b172ddd 76%,#281642ce);
+  --crystal-shadow: inset 0 1px 1px #eee0ff61,inset 0 -2px 4px #80cbfd3d,inset 0 0 0 3px #939dd014,0 10px 28px #0305149e;
+  --crystal-recess: linear-gradient(160deg,#070d21e8,#111c36ca 59%,#24173ab9);
+  --crystal-field-rim: #acc8f27a;
 }
 .xvi-crystal {
   position:relative;
   isolation:isolate;
-  border:1px solid transparent;
-  background:var(--xvi-glass,var(--crystal-face)) padding-box,var(--xvi-bevel,var(--crystal-edge)) border-box;
+  border:1px solid #aebef159;
+  background:var(--xvi-glass,var(--crystal-face)) padding-box;
   box-shadow:var(--xvi-inset,var(--crystal-polish)),0 0 14px #306dcd36,0 14px 28px #000a;
-  backdrop-filter:blur(12px) saturate(155%);
 }
+:is(.xvi-top-tools,.xvi-brand) { backdrop-filter:blur(6px) saturate(120%); }
 .xvi-crystal::before {
   content:""; position:absolute; z-index:-1; inset:0; border-radius:inherit;
   background:var(--crystal-facet); pointer-events:none;
 }
 .xvi-icon { width:32px; height:32px; flex:none; overflow:visible; }
-.xvi-icon-shadow { stroke:#50317d; stroke-width:3.5; }
-.xvi-icon-edge { stroke:#e9dcff; stroke-width:1.45; }
+.xvi-icon-shadow { stroke:#4d328b; stroke-width:3.1; transform:translate(.45px,.8px); }
+.xvi-icon-mid { stroke:url(#jarvis-crystal-edge); stroke-width:2.15; }
+.xvi-icon-edge { stroke:var(--crystal-icon-ink,url(#jarvis-crystal-glint)); stroke-width:1.05; }
+.xvi-icon :is(.xvi-icon-mid,.xvi-icon-edge) { paint-order:stroke; }
 .xvi-mark { width:clamp(39px,5.5vw,76px); flex:none; overflow:visible; filter:drop-shadow(0 0 5px #f584ff) drop-shadow(0 0 12px #9642ff); }
 .xvi-mark path:first-child { fill:#5424a8; stroke:#eca8ff; stroke-width:1.8; }
 .xvi-mark path:last-child { stroke:#fff0ff; stroke-width:1.1; }
@@ -83,9 +88,9 @@
 /* Panels and interactive components share polished cuts, a recessed face and a lit edge. */
 :is(.dna-shell,.dna-gate,.xvi-shell #assistant-chat) :is(.surface:not(.nexus-stat),.gateform,.guest-tile,.orbit-kanban-lane),
 .dna-gate.gateform,.dna-shell .plan-tile {
-  border:1px solid transparent;
+  border:1px solid #a6b9e174;
   border-radius:var(--crystal-radius);
-  background:var(--crystal-surface) padding-box,var(--crystal-rim) border-box;
+  background:var(--crystal-surface) padding-box;
   box-shadow:var(--crystal-shadow);
 }
 :is(.dna-shell,.dna-gate) :is(.surface,.gateform,.guest-tile,.plan-tile)::after {
@@ -149,8 +154,8 @@
 .shell.dna-shell .rail:not(.open) { width:76px; }
 .shell.dna-shell .rail {
   padding:10px 7px; top:max(16px,env(safe-area-inset-top)); gap:12px;
-  border:1px solid transparent; border-radius:31px;
-  background:linear-gradient(160deg,#191f41ed,#080e22f5 66%,#1b2955f5) padding-box,var(--crystal-edge) border-box;
+  border:1px solid #abc2f285; border-radius:31px;
+  background:linear-gradient(155deg,#263761bb,#091328e0 57%,#282051b8) padding-box;
   box-shadow:var(--crystal-shadow),0 0 21px #386cc875;
   max-height:calc(100svh - 30px);
 }
@@ -167,7 +172,7 @@
   background:linear-gradient(140deg,#634192,#11294c 54%,#254876);
   box-shadow:inset 0 1px 3px #d7dbff,inset 0 -2px 5px #4adaf9,0 0 11px #876aff87;
 }
-.shell.dna-shell .rail .navbtn.selected .xvi-icon-edge { stroke:#b0f1ff; }
+.shell.dna-shell .rail .navbtn.selected .xvi-icon-edge { --crystal-icon-ink:#d4faff; }
 .dna-shell .navbtn .xvi-icon { width:23px; height:23px; }
 .shell.dna-shell .rail.open { max-width:min(88vw,322px); overflow:auto; }
 .shell.dna-shell .rail.open .navbtn { justify-content:start; padding-inline:11px; gap:10px; }
@@ -175,8 +180,8 @@
 .dna-shell .top.dna-topline {
   display:flex; align-items:center; gap:12px;
   min-height:61px; padding:6px clamp(8px,1.4vw,21px); border-radius:23px;
-  border:1px solid transparent;
-  background:linear-gradient(130deg,#30375bee,#0b1228ee 53%,#171d35ed) padding-box,var(--crystal-rim) border-box;
+  border:1px solid #a0baf47d;
+  background:linear-gradient(128deg,#344671b0,#0b1429d9 49%,#192946b5) padding-box;
   box-shadow:var(--crystal-shadow),0 3px 12px #4367c541;
 }
 .dna-shell .dna-topline .topactions { margin-inline-start:auto; gap:6px; }
@@ -232,8 +237,8 @@
 .dna-shell .cinematic-voice .portrait { width:clamp(234px,27vw,390px); height:auto; inset:0 0 6%; margin:auto; }
 .dna-shell .cinematic-voice .portrait canvas { filter:none; }
 .dna-shell .cinematic-voice .voice-dock {
-  background:var(--crystal-surface) padding-box,var(--crystal-edge) border-box;
-  border:1px solid transparent; border-radius:32px; box-shadow:var(--crystal-shadow);
+  background:var(--crystal-surface) padding-box;
+  border:1px solid #b0cbf17d; border-radius:32px; box-shadow:var(--crystal-shadow);
 }
 .dna-shell .cinematic-voice .voice-main-control .ico { border:1px solid #c2ecff; background:radial-gradient(circle at 28% 15%,#9e9fed,#233469 36%,#052547 72%); box-shadow:0 0 15px #37d3ef,inset 0 -5px 14px #924eea; }
 .dna-shell .voice-indicator,.dna-shell .signal-meter { border-radius:999px; }
@@ -359,7 +364,7 @@
 .dna-shell .guest-tile:nth-child(2n) { border-radius:27px 17px 29px 18px; }
 .dna-shell .guest-tile:nth-child(2n+1) { border-radius:18px 29px 17px 31px; }
 .dna-shell .guest-tile .xvi-icon { color:#d6d8ff; filter:drop-shadow(0 0 8px #8b8cff); }
-.dna-shell .guest-tile:nth-child(2n) .xvi-icon-edge { stroke:#b8f8ff; }
+.dna-shell .guest-tile:nth-child(2n) .xvi-icon-edge { --crystal-icon-ink:#d4faff; }
 .dna-shell .nexus-rail [role=group] button { min-height:44px; }
 .dna-shell.voice-shell .rail:not(.open) :is(.brand strong,.orbit-label,.railbottom .pill,.navgroup small) { display:none; }
 .dna-shell.voice-shell .rail .navgroup { gap:5px; }
@@ -387,3 +392,45 @@
   box-shadow:var(--crystal-polish),0 0 16px #52eaff,0 0 29px #4593fe;
 }
 .dna-shell.voice-shell .voice-main-control .voice-mic-label { max-width:100%; }
+
+/* Keep the spectral rim outside the transparent face. Unsupported masks retain the border. */
+@supports (mask-composite: exclude) {
+  :is(.dna-shell,.dna-gate,.xvi-shell) .xvi-crystal::before {
+    z-index:0;
+    inset:-1px;
+    padding:1px;
+    background:var(--xvi-bevel,var(--crystal-edge));
+    mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+    mask-composite:exclude;
+  }
+}
+:is(.xvi-shell,.dna-shell) :is(.xvi-link,.navbtn) .xvi-icon {
+  transition:transform 170ms ease,filter 190ms ease;
+}
+:is(.xvi-shell,.dna-shell) :is(.xvi-link,.navbtn):is(:hover,:focus-visible,[aria-current=page]) .xvi-icon {
+  filter:drop-shadow(0 1px 4px #86e8ff91);
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  :is(.xvi-shell,.dna-shell) :is(.xvi-link,.navbtn):hover .xvi-icon { transform:translateY(-1px); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.xvi-shell,.dna-shell) :is(.xvi-link,.navbtn):active .xvi-icon { transform:scale(.95); }
+}
+@media (prefers-reduced-motion:reduce) {
+  :is(.xvi-shell,.dna-shell) :is(.xvi-link,.navbtn) .xvi-icon { transition:none; }
+}
+:is(.dna-shell,.dna-gate,.xvi-shell #assistant-chat) :is(.field,.composer,input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea) {
+  border-color:var(--crystal-field-rim);
+  box-shadow:inset 0 2px 8px #0207139e,inset 0 -1px #68b5dc36,0 1px #c3d6fe27;
+}
+:is(.dna-shell,.dna-gate,.xvi-shell #assistant-chat) form .field input { box-shadow:none; }
+.dna-shell :is(.nexus-table-scroll,.instrument,[data-media-edit]) {
+  box-shadow:inset 0 1px #d2e2ff40,inset 0 -2px 8px #5498df29,0 3px 10px #02051564;
+}
+.dna-shell .nexus-account-table thead { background:linear-gradient(100deg,#35295bcf,#142f50e7); }
+.dna-shell .nexus-account-table tbody tr:hover { background:#6e8ce029; }
+.dna-shell :is(dialog,.notice:not(:empty),[aria-busy=true]) { box-shadow:var(--crystal-shadow); }
+.dna-shell audio { color-scheme:dark; }
+html[lang=fa] :is(.dna-shell,.dna-gate,.xvi-shell) :is(.sub,.notice,.status,.voice-copy,.xvi-greeting) {
+  line-height:1.72;
+}

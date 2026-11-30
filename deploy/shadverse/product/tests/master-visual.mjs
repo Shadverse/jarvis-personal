@@ -190,6 +190,10 @@ try {
     const portrait = page.locator('.xvi-assistant .portrait[data-renderer="WebGL relief"]');
     await portrait.waitFor();
     await shot("06-assistant");
+    if (type === "desktop" && process.argv.includes("--details")) {
+      await portrait.screenshot({ path: join(output, "face-detail.png"), animations: "disabled" });
+      await page.locator(".xvi-dock").screenshot({ path: join(output, "crystal-icons-detail.png"), animations: "disabled" });
+    }
     if (type !== "desktop") {
       await action(page, "menu", ".xvi-top ");
       await shot("07-navigation");

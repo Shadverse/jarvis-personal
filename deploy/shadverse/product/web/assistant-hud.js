@@ -23,9 +23,9 @@ const lines = {
   speech: "M12 6a4 4 0 0 1 8 0v9a4 4 0 0 1-8 0z M7 13v3a9 9 0 0 0 18 0v-3 M16 25v4m-5 0h10",
 };
 
-// The two strokes render the recessed shadow and the luminous cut edge.
+// The recessed, colored and specular strokes all follow the same glyph.
 export const crystalIcon = (name) =>
-  `<svg class="xvi-icon" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="xvi-icon-shadow" d="${lines[name]}"/><path class="xvi-icon-edge" d="${lines[name]}"/></svg>`;
+  `<svg class="xvi-icon" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="xvi-icon-shadow" d="${lines[name]}"/><path class="xvi-icon-mid" d="${lines[name]}"/><path class="xvi-icon-edge" d="${lines[name]}"/></svg>`;
 export const signature = () =>
   '<svg class="xvi-mark" viewBox="0 0 52 48" fill="none" aria-hidden="true"><path d="M3 3h10l13 28L39 3h10L26 45z"/><path d="M8 5l18 35L44 5"/></svg>';
 

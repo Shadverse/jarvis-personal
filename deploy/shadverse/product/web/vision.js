@@ -51,7 +51,7 @@ const errors = {
   speech_mic: ["میکروفون در دسترس نیست. پرسش را بنویسید.", "Microphone unavailable. Type your question."],
   speech_busy: ["نوبت صوتی دیگری فعال است.", "Another voice operation is running."],
   feature_paused: ["تحلیل با توقف اضطراری متوقف شد.", "Analysis was paused by the emergency stop."],
-  conversation_missing: ["گفتگوی انتخاب‌شده دیگر در دسترس نیست.", "The selected conversation is no longer available."],
+  conversation_missing: ["گفت‌وگوی انتخاب‌شده دیگر در دسترس نیست.", "The selected conversation is no longer available."],
   route_quota: ["سهمیهٔ مسیر برای امروز کافی نیست.", "The route’s daily request allowance is exhausted."],
   speech_empty: [
     "گفتاری تشخیص داده نشد. دوباره تلاش کنید یا بنویسید.",
@@ -239,12 +239,12 @@ export function createVisionUI({ root, api, render, active, limits, t, safe, but
       <label class="field"><textarea id="vision-question" rows="3" maxlength="4000" dir="auto" aria-label="${t("پرسش دربارهٔ تصویر", "Question about the image")}">${safe(question)}</textarea></label>
       ${frame && allowed ? `<p class="sub">${t("با انتخاب ارسال، فقط قاب پیش‌نمایش‌شده برای مسیر تصویری محدود ارسال می‌شود. در حالت پیوسته همین قاب برای نوبت‌های بعدی هم مجاز است.", "Choosing Send authorizes only the selected preview for the restricted vision route. Continuous mode authorizes the same frame for subsequent turns.")}</p>
         ${thread ? `<label><input type="checkbox" id="vision-thread" ${linkedThread === thread.id ? "checked" : ""} ${blocked ? "disabled" : ""}>
-          ${t("ذخیرهٔ متن کامل‌شده در گفتگو", "Save completed text in conversation")} · <bdi>${safe(thread.title)}</bdi></label>` : ""}
+          ${t("ذخیرهٔ متن کامل‌شده در گفت‌وگو", "Save completed text in conversation")} · <bdi>${safe(thread.title)}</bdi></label>` : ""}
         ${!hasMic ? `<p class="sub">${t(...errors.speech_mic)}</p>` : ""}` : ""}
       <div class="controls">
         ${button("vision-ask", t("ارسال قاب برای تحلیل", "Send the frame for analysis"), "outline", !frame || !allowed || blocked)}
         ${button("vision-speak", t("پرسش فارسی و ارسال قاب", "Ask in Persian and send frame"), "outline", !frame || !allowed || blocked || !hasMic)}
-        ${button("vision-continuous", t("گفتگوی پیوسته با همین قاب", "Continuous voice with this frame"), "outline", !frame || !allowed || blocked || !hasMic)}
+        ${button("vision-continuous", t("گفت‌وگوی پیوسته با همین قاب", "Continuous voice with this frame"), "outline", !frame || !allowed || blocked || !hasMic)}
       </div>
       <p id="vision-partial" dir="auto"${partial ? "" : " hidden"}>${safe(partial)}</p>
       <p id="vision-status" role="status">${t(...states[state])}${feedback ? " · " + safe(feedback) : ""}</p>

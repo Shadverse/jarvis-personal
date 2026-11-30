@@ -5,6 +5,7 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
 });
+const origin = process.env.JARVIS_VISUAL_ORIGIN ?? "http://localhost:3000";
 const rows = [];
 const loads = [];
 const duration = 2500;
@@ -22,7 +23,7 @@ try {
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    await page.goto("http://localhost:3000/review");
+    await page.goto(origin + "/review");
     await page.evaluate(() => document.fonts.ready);
     await page.waitForFunction(
       () => performance.getEntriesByName("first-contentful-paint").length > 0,
@@ -76,11 +77,8 @@ try {
     await context.close();
   }
   const fallback = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await fallback.addInitScript(() =>
-    Object.defineProperty(navigator, "hardwareConcurrency", { get: () => 2 }),
-  );
   const page = await fallback.newPage();
-  await page.goto("http://localhost:3000/review");
+  await page.goto(origin + "/review");
   await page.click("[data-action=review]");
   await page.click(".voicebtn");
   await page.locator(".portrait[data-points]").waitFor();
@@ -95,7 +93,7 @@ try {
     };
   });
   const cpu = await portable.newPage();
-  await cpu.goto("http://localhost:3000/review");
+  await cpu.goto(origin + "/review");
   await cpu.click("[data-action=review]");
   await cpu.locator('.portrait[data-renderer="Canvas 2D relief"]').waitFor();
   await portable.close();
@@ -113,7 +111,7 @@ Each row samples requestAnimationFrame callbacks for ${duration / 1000} seconds 
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 ${rows.join("\n")}
 
-Portrait draws/s counts completed JavaScript submissions to the graphics API during the measurement. Login and Main use passive portrait projections. The renderer reduces particle count under sustained frame delays, caps pixel ratio, suspends hidden tabs, and holds the pose for reduced motion. The suite also exercised the two-processor quality tier and a forced Canvas 2D fallback. Physical mobile GPU presentation, battery and thermal behavior remain unmeasured.
+Portrait draws/s counts completed JavaScript submissions to the graphics API during the measurement. Login uses a passive portrait projection. Main and Voice draw the approved relief. The renderer uses a compact point budget at narrow portrait widths, caps pixel ratio, suspends hidden and offscreen work, and holds the pose for reduced motion. The suite also exercised the compact point budget and a forced Canvas 2D fallback. Physical mobile GPU presentation, battery and thermal behavior remain unmeasured.
 
 Run \`node tests/mobile-performance.mjs\` from the product directory with the preview running on port 3000.
 `;

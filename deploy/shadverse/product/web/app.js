@@ -1676,7 +1676,13 @@ function render() {
   document.title = productName();
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
-  const optics = `<svg class="optics-defs" aria-hidden="true" width="0" height="0"><defs><filter id="jarvis-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage href="${lensMap}" width="100%" height="100%" preserveAspectRatio="none" result="normals"/><feDisplacementMap in="SourceGraphic" in2="normals" scale="19" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>`;
+  const optics = `<svg class="optics-defs" aria-hidden="true" width="0" height="0"><defs>
+  <linearGradient id="jarvis-crystal-edge" x1="12%" y1="6%" x2="87%" y2="95%">
+    <stop stop-color="#cca6ff"/><stop offset=".52" stop-color="#6760bd"/><stop offset="1" stop-color="#5bcee4"/>
+  </linearGradient>
+  <linearGradient id="jarvis-crystal-glint" x1="10%" y1="3%" x2="82%" y2="98%">
+    <stop stop-color="#fcf6ff"/><stop offset=".31" stop-color="#dec8ff"/><stop offset=".68" stop-color="#e5f9ff"/><stop offset="1" stop-color="#9deaff"/>
+  </linearGradient><filter id="jarvis-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage href="${lensMap}" width="100%" height="100%" preserveAspectRatio="none" result="normals"/><feDisplacementMap in="SourceGraphic" in2="normals" scale="19" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>`;
   app.innerHTML = optics + (page === "login" ? gate() : page === "guest" ? guest() : shell());
   const dialog = app.querySelector("#guest-auth");
   if (dialog) {
@@ -2351,12 +2357,14 @@ async function updateConnector(operation, connector = "shadverse-workspace") {
     }
   }
 }
+let projectRevision = 0;
 async function updateProjects(name, control) {
   const requester = session;
+  const revision = name ? ++projectRevision : projectRevision;
   if (control) control.disabled = true;
   try {
     const result = await api("actions", name ? { action: "project.create", input: { name } } : undefined);
-    if (session !== requester) return;
+    if (session !== requester || revision !== projectRevision) return;
     if (!name && projectsLoaded && !privateProjects()) return;
     dueReminders = result.dueReminders;
     projects = result.projects.map((project) => project.name);
@@ -2377,7 +2385,15 @@ async function updateProjects(name, control) {
     if (name) app.querySelector("#item-name").value = name;
     return;
   }
-  if (privateProjects()) render();
+  if (privateProjects()) {
+    const input = app.querySelector("#item-name");
+    const draftProject = !name ? input?.value : "";
+    const restoreFocus = !name && input === document.activeElement;
+    render();
+    const next = app.querySelector("#item-name");
+    if (next && draftProject) next.value = draftProject;
+    if (restoreFocus) next?.focus({ preventScroll: true });
+  }
 }
 async function updateTasks(action, fields) {
   const view = taskView;
