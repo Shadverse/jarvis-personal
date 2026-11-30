@@ -288,6 +288,7 @@ const types = {
   ".css": "text/css",
   ".woff2": "font/woff2",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".webmanifest": "application/manifest+json",
   ".txt": "text/plain",
 };

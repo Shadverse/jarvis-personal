@@ -25,6 +25,7 @@ for (const asset of [
   "Nexus-LICENSE.txt",
   "identity/MakeHuman-CC0.txt",
   "identity/VOICE-NOTICES.txt",
+  "art/assistant",
 ])
   await cp("web/" + asset, "dist/" + asset, { recursive: true });
 await build({
@@ -97,6 +98,10 @@ const js = (await readFile("dist/app.js", "utf8"))
   .replaceAll("./icon-192.png", logo)
   .replaceAll("./OpenClaw-LICENSE.txt", license)
   .replaceAll("./identity/VOICE-NOTICES.txt", "data:text/plain;charset=utf-8," + encodeURIComponent(voiceLicense));
+const standaloneJs = await Promise.all(["robot", "tehran"].map(async (name) => [
+  "./art/assistant/" + name + ".webp",
+  "data:image/webp;base64," + (await readFile("dist/art/assistant/" + name + ".webp")).toString("base64"),
+])).then((assets) => assets.reduce((source, [path, data]) => source.replaceAll(path, data), js));
 await writeFile(
   "dist/review.html",
   html
@@ -115,6 +120,6 @@ await writeFile(
     .replace('<link rel="manifest" href="./app.webmanifest">', "")
     .replace(
       '<script type="module" src="./app.js"></script>',
-      () => "<script>" + inlineJs(js) + "</script>",
+      () => "<script>" + inlineJs(standaloneJs) + "</script>",
     ),
 );

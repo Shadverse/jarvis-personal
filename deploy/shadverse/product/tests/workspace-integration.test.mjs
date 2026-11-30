@@ -146,7 +146,8 @@ test(
       }
     }
     await page.setViewportSize({ width: 320, height: 740 });
-    await action("tab-projects").click();
+    const assistantProjects = page.locator('.xvi-dock [data-action="tab-projects"]');
+    await assistantProjects.click();
     await page.locator("#item-name").fill("پروژهٔ آزمایشی");
     await action("add-item").click();
     await action("project-tasks-0").click();
@@ -201,7 +202,7 @@ test(
     await Promise.race([once(child.stdout, "data"), exit.then(() => assert.fail("App failed to restart"))]);
     await page.reload();
     await page.locator(".turn.human").getByText("درخواست آزمایشی").waitFor();
-    await action("tab-projects").click();
+    await assistantProjects.click();
     await page.locator("#results").getByText("پروژهٔ آزمایشی", { exact: true }).waitFor();
     assert.equal(await acknowledge.count(), 0);
     await action("project-tasks-0").click();

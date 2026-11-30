@@ -150,7 +150,7 @@ test(
     await page.locator('#auth [name="name"]').fill("creator");
     await page.locator('#auth [name="password"]').fill(password);
     await page.locator('#auth button[type="submit"]').click();
-    await page.locator('nav [data-action="voice"]').click();
+    await page.locator(".xvi-assistant").waitFor();
     await page.locator('[data-action="voice-readiness"]').click();
     await page.waitForFunction(() => /بازشناسی محلی.*موجود.*صدای محلی.*موجود/su.test(
       document.querySelector("#voice-readiness")?.textContent ?? ""));

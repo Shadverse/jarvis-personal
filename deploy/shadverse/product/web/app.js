@@ -7,6 +7,8 @@ import { energyCore, voiceStates } from "./core.js";
 import { icon } from "./icons.js";
 import { Signal } from "./identity/audio.js";
 import { mountHead } from "./identity/head.js";
+import { mountAssistantHead } from "./identity/assistant-head.js";
+import { crystalIcon, crystalWaves, robotArtwork, environmentArtwork, signature } from "./assistant-hud.js";
 import { localPersianVoice, microphoneAvailable, deviceReadiness, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
@@ -63,6 +65,7 @@ let tab = "history",
   studioState = null,
   studioProviderKey = "",
   studioAssetsOnly = false,
+  studioFocus = null,
   studioPending = null,
   studioRequest = null,
   studioPoll = null,
@@ -128,10 +131,11 @@ let projects = [],
   savedDrafts = [],
   resources = [],
   query = "";
+const activeVoice = () => page === "voice" || page === "main";
 const signal = new Signal(() => {
   demoState = "idle";
   micState = t("پخش یا دریافت صدا پایان یافت.", "Audio session ended.");
-  if (page === "voice") syncVoice();
+  if (activeVoice()) syncVoice();
 });
 function stopAudio() {
   voiceEpoch++;
@@ -160,6 +164,7 @@ function clearWorkspace() {
   studioState = studioPending = studioRequest = null;
   studioProviderKey = "";
   studioAssetsOnly = false;
+  studioFocus = null;
   clearTimeout(studioPoll);
   modelChoices = null;
   routingChoice = null;
@@ -489,7 +494,7 @@ function home() {
   const catalog = conversationCatalog();
   return `<div class="studio orbit-chat${catalog ? "" : " orbit-chat-simple"}">
   ${catalog}<section class="composearea orbit-chat-canvas" aria-label="${t("گفت‌وگو", "Conversation")}">
-  <header class="assistant-stage">${identityStage()}<div>
+  <header class="assistant-stage"><div>
     <h1>${turns.length || partialReply ? t("گفت‌وگو", "Conversation") : t("از کجا شروع کنیم؟", "Where shall we begin?")}</h1>
     <p class="sub"><bdi>${safe(currentThread?.title ?? t("فضای شخصی", "Personal workspace"))}</bdi></p>
   </div></header>
@@ -563,23 +568,31 @@ function voiceChecklist() {
       "This check reports browser capability. End-to-end Persian voice requires a real device test.")}</p></details>`;
 }
 function voice() {
+  const flagship = page === "main";
   const stateLabel = (key) => t(...voiceStates[key]);
   const canCapture = microphoneAvailable() && !session?.voicePaused && !session?.customer;
-  return `<section class="voice-stage cinematic-voice" data-state="${demoState}" aria-labelledby="voice-title">
-    <header class="voice-heading"><h1 id="voice-title">${label("voice")}</h1></header>
+  return `<section class="voice-stage ${flagship ? "xvi-assistant" : "cinematic-voice"}" data-state="${demoState}" aria-labelledby="voice-title">
+    ${flagship ? `<img class="xvi-environment" src="${environmentArtwork}" decoding="async" alt="" fetchpriority="high">
+    <div class="xvi-atmosphere" aria-hidden="true"></div>` : ""}
+    <header class="voice-heading"><h1 id="voice-title" ${flagship ? 'dir="ltr"' : ""}>${flagship ? crystalWaves() + "<span>JARVIS</span>" + crystalWaves() : label("voice")}</h1></header>
     <div class="voice-chamber">
-      <div class="voice-aperture" aria-hidden="true"></div>
-      ${energyCore(demoState)}
+      ${flagship ? `<div class="xvi-orbits" aria-hidden="true"><i></i><i></i><i></i></div>
+        ${energyCore(demoState).replace("<canvas", `<img class="xvi-head-fallback" src="${robotArtwork}" alt="" aria-hidden="true"><canvas`)}
+        ${flagshipPanels(canCapture)}` :
+        `<div class="voice-aperture" aria-hidden="true"></div>${energyCore(demoState)}`}
       <div class="voice-indicator"><i aria-hidden="true"></i><h2 id="state-title" aria-live="polite">${stateLabel(demoState)}</h2></div>
     </div>
     <div class="voice-dock glass">
       <div class="audio-buttons">
+        ${flagship ? crystalWaves() : ""}
         <div class="voice-mic">
-          ${button("mic", icon("mic") + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control", !canCapture)}
+          ${button("mic", (flagship ? crystalIcon("speech") : icon("mic")) + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control", !canCapture)}
         </div>
+        ${flagship ? crystalWaves() : ""}
         ${review ? button("sample", icon("wave") + t("پخش نمونهٔ انگلیسی", "Play voice sample"), "mic-check") : ""}
-        ${button("main", icon("chat") + t("گفت‌وگوی متنی", "Text chat"), "voice-text-control")}
+        ${flagship ? "" : button("main", icon("chat") + t("گفت‌وگوی متنی", "Text chat"), "voice-text-control")}
       </div>
+      ${flagship ? flagshipDock() : ""}
       <div class="voice-levels">
         <div class="signal-meter" hidden>
           <label>${t("دامنهٔ صدا", "Audio level")}<meter min="0" max="1" value="0"></meter></label>
@@ -611,7 +624,7 @@ function voice() {
           t("انتخاب تصویر برای این پرسش", "Choose an image for this question")) : ""}
       </div>
     </section>`}
-    <div class="voice-tools">${session && !review ? voiceChecklist() : ""}${review ? `<details class="voice-review-modes" open><summary>${t("آزمایش حالت‌های حرکت", "Test motion states")}</summary>
+    <div class="voice-tools">${session && !review ? voiceChecklist() : ""}${review ? `<details class="voice-review-modes" ${flagship ? "" : "open"}><summary>${t("آزمایش حالت‌های حرکت", "Test motion states")}</summary>
       <div class="modes" role="group" aria-label="${t("حالت‌های نمایشی", "Demonstration states")}">${Object.keys(voiceStates)
         .map((key) => `<button type="button" data-action="demo-${key}" aria-pressed="${key === demoState}">${stateLabel(key)}</button>`)
         .join("")}</div>
@@ -1522,7 +1535,96 @@ function admin() {
         · ${safe(row.target ?? "—")} · ${accountDate(row.recorded)}</bdi></p>`).join("")}</section>` + deviceUI.admin() + bootstrapUI.view() + (commandCenter ? reportPanel() : "") + "</div></div>"
   );
 }
+function flagshipLink(action, glyph, text) {
+  return `<button type="button" class="xvi-crystal xvi-link" data-action="${action}"${action === page ? ' aria-current="page"' : ""}>
+    ${crystalIcon(glyph)}<span>${text}</span>
+  </button>`;
+}
+const flagshipCreator = () => !review && session?.role === "creator";
+function flagshipPanels(canCapture) {
+  return `<section class="xvi-crystal xvi-status" aria-label="${t("وضعیت دستیار", "Assistant status")}">
+    <h2>${t("وضعیت دستیار", "Assistant status")}</h2>
+    <div class="xvi-status-layout"><div class="xvi-status-ring" aria-hidden="true">${crystalIcon("audio")}</div>
+      <dl>
+        <div><dt>${t("گفت‌وگو با مدل", "Model chat")}</dt><dd>${!review && session?.chatAvailable ? t("در این نشست فعال است", "Enabled for this session") : t("در این نشست غیرفعال است", "Disabled for this session")}</dd></div>
+        <div><dt>${t("میکروفون مرورگر", "Browser microphone")}</dt><dd>${canCapture ? t("نیازمند اجازهٔ شما", "Requires your permission") : t("در دسترس نیست", "Unavailable")}</dd></div>
+        <div><dt>${t("حالت نشست", "Session mode")}</dt><dd>${review ? previewLabel() : t("ورود انجام شده", "Signed in")}</dd></div>
+      </dl>
+    </div>
+  </section>
+  <section class="xvi-crystal xvi-greeting">
+    <h2>${flagshipCreator() ? t("سلام، سازنده", "Hello, Creator") : t("درود", "Welcome")}</h2>
+    <p>${t("من <strong>جارویس</strong> هستم", "I am <strong>JARVIS</strong>")}</p>
+    <p>${t("دستیار هوشمند و همراه خلاق شما در شادوِرس", "Your assistant and creative partner in SHADVERSE")}</p>
+    ${crystalWaves()}
+  </section>`;
+}
+function flagshipDock() {
+  const creator = flagshipCreator();
+  return `<div class="xvi-dock" role="group" aria-label="${t("میان‌برهای دستیار", "Assistant shortcuts")}">
+    ${flagshipLink("monitor", "tools", t("ابزارها", "Tools"))}
+    ${creator ? flagshipLink("studio-video", "video", t("ویدئو", "Video")) : ""}
+    ${creator ? flagshipLink("vision", "image", t("تصویر", "Image")) : ""}
+    ${flagshipLink("tab-projects", "projects", label("projects"))}
+    ${creator ? flagshipLink("studio", "studio", t("استودیو", "Studio")) : ""}
+    ${flagshipLink("tab-skills", "skills", label("skills"))}
+    ${flagshipLink("tab-memory", "memory", label("memory"))}
+  </div>`;
+}
+function flagshipShell() {
+  const creator = flagshipCreator();
+  const rail = [
+    ["main", "home", t("دستیار", "Assistant")], ["workspace", "workspace", label("workspace")],
+    ...(creator ? [["studio", "studio", t("استودیوی خلاق", "Creative Studio")]] : []),
+    ["tab-projects", "projects", label("projects")], ["tab-memory", "memory", label("memory")],
+    ["tab-skills", "skills", label("skills")], ["assistant-models", "models", t("مدل‌های هوش مصنوعی", "AI models")],
+    ...(session?.sessionAdmin || review ? [["admin", "admin", label("admin")]] : []),
+    ["monitor", "settings", t("تنظیمات", "Settings")],
+  ];
+  const more = [
+    ["voice", "audio", label("voice")],
+    ...(creator ? [["vision", "image", label("vision")], ["research", "research", label("research")],
+      ["studio-audio", "audio", t("ویرایش صدا", "Audio editing")]] : []),
+    ...(!review && (meetingsAllowed() || session?.customer) ? [["meetings", "audio", label("meetings")]] : []),
+    ["tab-files", "documents", t("اسناد", "Documents")],
+    ["plans", "tools", label("plans")],
+    ...(!review ? [["guide", "documents", label("guide")]] : []),
+  ];
+  return `<div class="shell xvi-shell">
+    <button type="button" class="scrim ${drawer ? "open" : ""}" data-action="menu" aria-label="${t("بستن منو", "Close menu")}"></button>
+    <aside id="product-navigation" class="rail xvi-rail xvi-crystal${drawer ? " open" : ""}">
+      ${button("menu", icon("close"), "iconbtn drawerclose")}
+      <div class="xvi-rail-title"><strong dir="ltr">JARVIS</strong><span>${t("دستیار هوشمند شادوِرس", "SHADVERSE AI assistant")}</span></div>
+      <nav aria-label="${t("پیمایش اصلی", "Primary navigation")}">${rail.map((item) => flagshipLink(...item)).join("")}</nav>
+      <details class="xvi-more" open><summary>${t("بخش‌های بیشتر", "More sections")}</summary>
+        <nav aria-label="${t("بخش‌های بیشتر", "More sections")}">${more.map((item) => flagshipLink(...item)).join("")}</nav>
+      </details>
+      <div class="xvi-signature">${signature()}<small dir="ltr">SHADVERSE ©</small></div>
+      ${button("logout", icon("logout") + t("خروج", "Sign out"), "xvi-crystal xvi-signout")}
+    </aside>
+    <main class="main xvi-main"${drawer && matchMedia("(max-width: 1050px)").matches ? " inert" : ""}>
+      <header class="xvi-top">
+        <div class="xvi-profile xvi-crystal">
+          <span aria-hidden="true">${creator ? crystalIcon("admin") : icon("user")}</span>
+          <strong><bdi>${review ? previewLabel() : safe(session.name)}</bdi></strong>
+        </div>
+        <div class="xvi-brand xvi-crystal">${signature()}<div>
+          <strong dir="ltr">SHADVERSE <span aria-hidden="true">|</span> <bdi lang="fa">شادوِرس</bdi></strong>
+          <small dir="ltr">AI CREATIVE STUDIO</small></div>
+        </div>
+        <div class="xvi-top-tools xvi-crystal">
+          ${button("menu", icon("menu"), "iconbtn mobilemenu")}
+          <button type="button" class="xvi-top-chat" data-action="assistant-chat" aria-label="${t("گفت‌وگوی متنی", "Text chat")}">${icon("chat")}<span>${t("متن", "Text")}</span></button>
+          ${language()}
+        </div>
+      </header>
+      <div class="page">${voice()}${notice()}<section id="assistant-chat" aria-label="${t("گفت‌وگوی متنی", "Text conversation")}">${home()}</section></div>
+      <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer>
+    </main>
+  </div>`;
+}
 function shell() {
+  if (page === "main") return flagshipShell();
   const creator = session?.sessionAdmin || review;
   return `<div class="shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
  <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
@@ -1571,12 +1673,14 @@ function render() {
 
   const canvas = app.querySelector(".portrait canvas");
   if (canvas) {
-    head = mountHead(canvas, () => signal.read(), () => signal.mode !== "off");
-    head.setState(page === "voice" ? demoState : "idle");
+    head = page === "main"
+      ? mountAssistantHead(canvas, () => signal.read())
+      : mountHead(canvas, () => signal.read(), () => signal.mode !== "off");
+    head.setState(activeVoice() ? demoState : "idle");
   }
   const scope = app.querySelector("#scope");
   if (scope) stopScope = mountScope(scope, lang === "fa");
-  if (page === "voice") syncVoice();
+  if (activeVoice()) syncVoice();
   if (page === "vision") vision.sync();
   for (const [action, fa, en] of [
     ["attach", "افزودن پیوست", "Attach files"],
@@ -1950,7 +2054,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       voiceRun = null;
       sending = false;
       if (["listening", "thinking", "speaking"].includes(demoState)) demoState = "idle";
-      if (page === "voice") syncVoice();
+      if (activeVoice()) syncVoice();
     }
   }
 }
@@ -2388,7 +2492,7 @@ async function updateDocuments(body) {
 app.addEventListener("click", async (event) => {
   const control = event.target.closest("[data-action]");
   if (!control) return;
-  const action = control.dataset.action;
+  let action = control.dataset.action;
   feedback = "";
   if (page === "workspace" && tab === "skills" && session && !review && action.startsWith("personal-"))
     return personalSkillsUI.click(action);
@@ -2563,7 +2667,7 @@ app.addEventListener("click", async (event) => {
     await loadConversation(historyBefore, control);
     return;
   }
-  if (action === "voice-use-image" && page === "voice" && session?.role === "creator" && voiceTranscript) {
+  if (action === "voice-use-image" && activeVoice() && session?.role === "creator" && voiceTranscript) {
     const text = voiceTranscript;
     app.querySelector('nav [data-action="vision"]')?.click();
     if (page === "vision") {
@@ -2573,35 +2677,35 @@ app.addEventListener("click", async (event) => {
     }
     return;
   }
-  if (action === "voice-edit-transcript" && page === "voice" && voiceTranscript && !voiceRun) {
+  if (action === "voice-edit-transcript" && activeVoice() && voiceTranscript && !voiceRun) {
     guideDraft = voiceTranscript;
     if (!draft) useGuideDraft();
     app.querySelector('nav [data-action="main"]')?.click();
     app.querySelector("#draft")?.focus();
     return;
   }
-  if (action === "voice-readiness" && page === "voice" && session && !review && !voiceRun && !audioOpening && !voiceReadiness?.pending) {
+  if (action === "voice-readiness" && activeVoice() && session && !review && !voiceRun && !audioOpening && !voiceReadiness?.pending) {
     const epoch = voiceEpoch;
     const requester = session;
     voiceReadiness = { pending: true };
     control.disabled = true;
     const [recognition, devices] = await Promise.all([persianRecognitionAvailable(), deviceReadiness()]);
-    if (page === "voice" && voiceEpoch === epoch && session === requester) {
+    if (activeVoice() && voiceEpoch === epoch && session === requester) {
       voiceReadiness = { ...devices, recognition, playback: Boolean(localPersianVoice()) };
       render();
       app.querySelector('[data-action="voice-readiness"]')?.focus();
     }
     return;
   }
-  if (action === "voice-dictate" && page === "voice" && !voiceRun) {
+  if (action === "voice-dictate" && activeVoice() && !voiceRun) {
     await runPersianTurn(false, null, true);
     return;
   }
-  if (action === "voice-retry-transcript" && page === "voice" && (voiceRetry || voiceDraftReady) && voiceConnected()) {
+  if (action === "voice-retry-transcript" && activeVoice() && (voiceRetry || voiceDraftReady) && voiceConnected()) {
     await runPersianTurn(false, voiceTranscript);
     return;
   }
-  if (action === "mic-continuous" && page === "voice" && voiceConnected()) {
+  if (action === "mic-continuous" && activeVoice() && voiceConnected()) {
     await runPersianTurn(true);
     return;
   }
@@ -3180,11 +3284,27 @@ app.addEventListener("click", async (event) => {
     if (workspaceDocuments() && loadedDocumentScope !== memoryScope()) void updateDocuments();
     return;
   }
+  if (page === "main" && ["assistant-chat", "assistant-models"].includes(action)) {
+    if (drawer) {
+      drawer = false;
+      render();
+    }
+    const destination = action === "assistant-models" && session?.chatAvailable
+      ? "#conversation :is([data-action=routing-load], #routing-mode)" : "#draft";
+    app.querySelector(destination)?.focus();
+    if (action === "assistant-models" && !session?.chatAvailable)
+      app.querySelector("#assistant-chat .status")?.scrollIntoView({ block: "center" });
+    return;
+  }
+  if (page === "main" && ["studio-video", "studio-audio"].includes(action)) {
+    studioFocus = action === "studio-video" ? "video" : "audio";
+    action = "studio";
+  }
   if (action === "attach") {
     app.querySelector("#file")?.click();
     return;
   }
-  if (action.startsWith("demo-") && Object.hasOwn(voiceStates, action.slice(5))) {
+  if (review && activeVoice() && action.startsWith("demo-") && Object.hasOwn(voiceStates, action.slice(5))) {
     stopAudio();
     micState = t("نمایش حرکت بدون ورودی صوتی", "Motion demonstration without audio input");
     demoState = action.slice(5);
@@ -3233,10 +3353,10 @@ app.addEventListener("click", async (event) => {
     micState = "";
     demoState = "idle";
     reveal = false;
-  } else if (action === "mic" && (voiceRun || voiceConnected()) && !review) {
+  } else if (activeVoice() && action === "mic" && (voiceRun || voiceConnected()) && !review) {
     await runPersianTurn();
     return;
-  } else if (action === "mic" || (action === "sample" && review)) {
+  } else if (activeVoice() && (action === "mic" || (action === "sample" && review))) {
     if (audioOpening) return;
     const stopping = signal.mode === action;
     stopAudio();
@@ -3252,7 +3372,7 @@ app.addEventListener("click", async (event) => {
     control.disabled = true;
     try {
       if (!review && action === "mic") await api("voice/admission");
-      if (epoch !== voiceEpoch || page !== "voice") return;
+      if (epoch !== voiceEpoch || !activeVoice()) return;
       if ((await signal.start(action)) && epoch === voiceEpoch) {
         demoState = action === "mic" ? "listening" : "speaking";
         micState =
@@ -3275,7 +3395,7 @@ app.addEventListener("click", async (event) => {
     } finally {
       audioOpening = false;
       control.disabled = false;
-      if (page === "voice") syncVoice();
+      if (activeVoice()) syncVoice();
     }
     return;
   } else if (action.startsWith("tab-")) {
@@ -3338,6 +3458,8 @@ app.addEventListener("click", async (event) => {
     }
   }
   render();
+  if (page === "main" && action === "menu")
+    app.querySelector(drawer ? ".xvi-rail .drawerclose" : ".xvi-top .mobilemenu")?.focus();
   if (event.isTrusted && session && action === page && history.state?.jarvisView !== page) {
     history.pushState({ jarvisView: page }, "", location.href);
   }
@@ -3348,7 +3470,20 @@ app.addEventListener("click", async (event) => {
   if (action === "logout" && guideActive()) void guideUI.refresh();
   if (page === "main" && action === "main" && session && !historyLoaded) void loadConversation();
   if (action === "monitor" && session && !review) void updateConnector();
-  if (action === "studio" && session) void updateStudio();
+  if (action === "studio" && session) {
+    const media = studioFocus;
+    studioFocus = null;
+    void updateStudio().then(() => {
+      if (page !== "studio" || !media) return;
+      const editor = app.querySelector('form[data-media-edit^="' + media + '"]');
+      if (editor) editor.closest("details").open = true;
+      (editor?.querySelector("select") ?? app.querySelector(".pagetitle h1"))?.scrollIntoView({ block: "center" });
+    });
+  }
+  if (action === "main") {
+    if (control.closest(".voice-stage")) app.querySelector("#draft")?.focus();
+    else if (event.isTrusted) scrollTo(0, 0);
+  }
   if (action === "research" && session) void research.loadProjects();
   if (action === "meetings" && meetingsAllowed())
     void meetingUI.load();
@@ -3641,7 +3776,7 @@ function suspendAudio() {
     render();
   }
   stopAudio();
-  if (page === "voice") {
+  if (activeVoice()) {
     demoState = "paused";
     voiceReply = "";
     voiceRetry = voiceDraftReady = false;
