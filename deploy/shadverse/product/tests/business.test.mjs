@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { chromium } from "playwright";
-import { addUser, openStore } from "../auth.mjs";
+import { openActions } from "../actions.mjs";
+import { addUser, invite, openStore } from "../auth.mjs";
 import { amount, businessPeriod, dayLabel } from "../business-data.mjs";
 import { businessIntent } from "../business-shared.mjs";
 import { copyState } from "../release.mjs";
@@ -25,11 +26,16 @@ test("business inputs use exact minor units and explicit Persian reporting inten
   assert.equal((yearly.end - yearly.start) / 86400000, 365);
 });
 
-test("business ledger, exports, UI and snapshots are private and deterministic", { timeout: 65000 }, async t => {
+test("business ledger, exports, UI and snapshots are private and deterministic", { timeout: 85000 }, async t => {
   const state = await mkdtemp(join(tmpdir(),"jarvis-business-proof-"));
   const password = randomUUID();
   const db = openStore(state);
-  for (const name of ["owner","other"]) await addUser(db,name,password,"creator");
+  await addUser(db,"owner",password,"creator");
+  assert.ok(await addUser(db,"other",password,"member",invite(db)));
+  const projectOwner = db.prepare("SELECT id FROM users WHERE name='owner'").get().id;
+  const actions = openActions(db);
+  const { project } = actions.execute(projectOwner,{action:"project.create",input:{name:"گزارش عملیات"}});
+  actions.execute(projectOwner,{action:"task.create",input:{projectId:project.id,title:"بررسی گزارش"}});
   db.close();
   const socket = createServer().listen(0,"127.0.0.1");
   await once(socket,"listening");
@@ -69,7 +75,7 @@ test("business ledger, exports, UI and snapshots are private and deterministic",
     assert.equal(res.status,200);
     return (await res.json()).id;
   };
-  const org = await create("شرکت آزمایشی"), second = await create("پروژهٔ شخصی");
+  const org = await create("کسب‌وکار آزمایشی"), second = await create("پروژهٔ شخصی");
   const date = dayLabel(Date.now());
   const fields = { org,date,title:"=synthetic()",amount:"12.34",kind:"income",operation:"entry" };
   assert.equal((await owner.post(fields)).status,200);
@@ -140,12 +146,39 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
     recovered.close();
   }
 
+  for (const [days, income, expense] of [[0,"1856","780"],[1,"1062","680"],[2,"1436","860"],[3,"780","369"],[4,"1120","950"],[5,"926","530"],[6,"510","620"],[8,"7750","1000"]]) {
+    const timestamp = dayLabel(Date.now()-days*86400000);
+    for (const [kind, amount, title] of [["income",income,"درآمد عملیات"],["expense",expense,"هزینهٔ عملیات"]]) {
+      assert.equal((await owner.post({ ...fields,date:timestamp,kind,amount,title })).status,200);
+    }
+  }
+  assert.equal((await owner.post({operation:"project",org,project:project.id})).status,200);
+  assert.equal((await owner.post({operation:"kpi",org,name:"سقف هزینه",metric:"expense",goal:430000})).status,200);
+  assert.equal((await other.get()).status,200);
+  assert.equal((await other.post({operation:"schedule",org,period:"day"})).status,403);
+
   const browser = await chromium.launch({ executablePath:process.env.CHROMIUM ?? "/usr/bin/chromium",
     args:["--enable-unsafe-swiftshader"] });
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
   const errors = [];
   page.on("pageerror", err=>errors.push(err.message));
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      processLocally = false;
+      static async available({langs,processLocally}) {
+        if (langs[0] !== "fa-IR" || !processLocally) throw Error("Expected on-device Persian recognition");
+        return "available";
+      }
+      start() { this.onspeechend(); }
+      stop() {
+        this.onresult({results:[Object.assign([{transcript:"گزارش مالی ماهانه"}],{isFinal:true})]});
+      }
+      abort() {}
+    };
+  });
+  const chat = [];
+  page.on("request",request => { if (new URL(request.url()).pathname === "/api/chat") chat.push(request.url()); });
   await page.goto(origin+"/login");
   await page.locator("#auth [name=name]").fill("owner");
   await page.locator("#auth [name=password]").fill(password);
@@ -154,20 +187,46 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
   await page.locator("#conversation button[type=submit]").click();
   await page.getByRole("heading",{name:"مدیریت کسب‌وکار"}).waitFor();
   await page.locator("select[name=org]").selectOption(org);
+  await page.locator(".business-chart svg circle").first().waitFor();
+  const portraitBox = await page.locator(".business-command .portrait").boundingBox();
+  const controlsBox = await page.locator("#business-command").boundingBox();
+  assert.ok(portraitBox.width / portraitBox.height > .8 && portraitBox.width <= portraitBox.height && controlsBox.y >= portraitBox.y + portraitBox.height);
+  if (process.env.JARVIS_BUSINESS_CAPTURE) {
+    await page.evaluate(() => scrollTo(0,0));
+    await page.screenshot({ path:process.env.JARVIS_BUSINESS_CAPTURE, fullPage:true });
+  }
+  const command = page.locator("#business-command");
+  await page.locator("#business-draft").fill("گزارش مالی روزانه");
+  await command.getByRole("button").click();
+  await page.waitForFunction(() => document.querySelector("#business-pick [name=period]")?.value === "day" &&
+    Boolean(document.querySelector(".business-chart")));
+  await page.locator(".business-command [data-action=mic]").click();
+  await page.waitForFunction(() => document.querySelector("#business-pick [name=period]")?.value === "month" &&
+    Boolean(document.querySelector(".business-chart")));
+  assert.equal(chat.length,0);
+  await page.locator("#business-draft").fill("گزارش مالی هفتگی من");
+  await command.getByRole("button").click();
+  await page.locator(".business-chart svg circle").first().waitFor();
+  await page.locator("[data-action=business-jump-reports]").click();
   await page.getByRole("heading",{name:"گزارش مالی و عملیاتی"}).waitFor();
+  assert.ok(await page.getByRole("link",{name:"CSV",exact:true}).isVisible());
+  await page.locator("#business-reports summary").click();
+  await page.locator("[data-action=business-jump-sources]").click();
+  assert.ok(await page.locator("#business-sources input[type=file]").isVisible());
+  await page.locator("#business-sources summary").click();
   assert.equal(await page.locator("#business-pick [name=period]").inputValue(),"week");
   assert.equal(await page.locator("html").getAttribute("dir"),"rtl");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   assert.deepEqual(errors,[]);
-  if (process.env.JARVIS_BUSINESS_CAPTURE)
-    await page.screenshot({ path:process.env.JARVIS_BUSINESS_CAPTURE, fullPage:false });
   if (process.env.JARVIS_BUSINESS_DESKTOP_CAPTURE) {
     const desktop = await browser.newPage({ viewport:{width:1440,height:900}, reducedMotion:"reduce" });
     await desktop.context().addCookies(await page.context().cookies());
     await desktop.goto(origin + "/");
     await desktop.locator("#product-navigation [data-action=business]").click();
     await desktop.locator("select[name=org]").selectOption(org);
-    await desktop.getByRole("heading",{name:"گزارش مالی و عملیاتی"}).waitFor();
+    await desktop.locator("#business-pick [name=period]").selectOption("week");
+    await desktop.locator(".business-chart").waitFor();
+    assert.ok(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await desktop.screenshot({ path:process.env.JARVIS_BUSINESS_DESKTOP_CAPTURE });
   }
 });

@@ -3,6 +3,13 @@ export const robotArtwork = "./art/assistant/robot.webp";
 export const environmentArtwork = "./art/assistant/tehran.webp";
 
 const lines = {
+  "business-income": "M4 12c0-5 15-5 15 0s-15 5-15 0v12c0 5 15 5 15 0V12M4 18c0 5 15 5 15 0M18 8c3-4 11-3 11 1s-6 5-10 4m10-4v12c0 3-4 5-9 4m9-10c0 3-4 5-9 4",
+  "business-expense": "M26 11V7L7 4 4 8v19h24v-8m-2-8H4m25 3H18v7h11zm-6 4h1",
+  "business-finance": "M5 27v-8h5v8zM14 27V13h5v14zM23 27V5h5v22z",
+  "business-tasks": "M7 4h19v24H7zM11 15l4 5 8-10",
+  "business-link": "M14 9l4-4a6 6 0 0 1 9 9l-5 5a6 6 0 0 1-8 0M18 22l-4 5a6 6 0 0 1-9-9l5-5a6 6 0 0 1 8 0",
+  "business-alert": "M6 24h20l-3-6v-5a7 7 0 0 0-14 0v5zm8 4a2 2 0 0 0 4 0M16 3v3",
+
   home: "M3 12 16 3l13 9v15l-3 2h-6v-9h-8v9H6l-3-2z M8 15l8-6 8 6",
   workspace: "M4 5h9v9H4z M19 5h9v9h-9z M4 20h9v8H4z M19 20h9v8h-9z",
   memory: "M15 7C12 1 5 5 6 10c-5 1-5 9-1 10-1 6 6 9 10 5m2-18c3-6 10-2 9 3 5 1 5 9 1 10 1 6-6 9-10 5M16 6v21M6 11l4 3v4M26 11l-4 3v4m-17 2 5 1 2 3m15-4-5 1-2 3",

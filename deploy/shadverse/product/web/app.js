@@ -132,7 +132,9 @@ let projects = [],
   savedDrafts = [],
   resources = [],
   query = "";
-const activeVoice = () => page === "voice" || page === "main";
+let businessDraft = "", businessReply = "", businessFeedback = "";
+const activeChat = () => page === "main" || page === "business";
+const activeVoice = () => page === "voice" || activeChat();
 const signal = new Signal(() => {
   demoState = "idle";
   micState = t("پخش یا دریافت صدا پایان یافت.", "Audio session ended.");
@@ -152,6 +154,7 @@ function stopAudio() {
 }
 function clearWorkspace() {
   businessUI.clear();
+  businessDraft = businessReply = businessFeedback = "";
   personalSkillsUI.clear();
   registration = adminHealth = commandCenter = reportSnapshot = null;
   accountQuery = accountAfter = "";
@@ -283,15 +286,23 @@ const language = () =>
 const button = (action, body, cls = "outline", disabled = false) =>
   `<button type="button" class="${cls}" data-action="${action}"${disabled ? " disabled" : ""}>${body}</button>`;
 const businessUI = createBusinessUI({
-  api, t, safe, button, render, title, user: () => session,
+  api, t, safe, button, render, title, command: businessCommand, user: () => session,
   active: () => page === "business" && !review, onAuth: returnToGate,
 });
 function openBusinessRequest(message) {
   if (!session || review || !businessUI.intent(message)) return false;
   stopAudio();
-  drawer = false;
-  page = "business";
-  history.pushState({ jarvisView: page }, "", location.href);
+  if (page !== "business") {
+    voiceTranscript = voiceReply = "";
+    voiceRetry = voiceDraftReady = false;
+    drawer = false;
+    page = "business";
+    history.pushState({ jarvisView: page }, "", location.href);
+  }
+  demoState = "idle";
+  micState = "";
+  businessDraft = businessReply = "";
+  businessFeedback = t("دورهٔ گزارش تغییر کرد.", "Report period selected.");
   void businessUI.load();
   return true;
 }
@@ -593,6 +604,39 @@ function voiceChecklist() {
     <p class="sub">${t("این بررسی قابلیت گزارش‌شدهٔ مرورگر را نشان می‌دهد. پذیرش تماس صوتی فارسی به آزمون واقعی روی دستگاه نیاز دارد.",
       "This check reports browser capability. End-to-end Persian voice requires a real device test.")}</p></details>`;
 }
+function voiceMic(canCapture, caption = voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")) {
+  return button("mic", crystalIcon("speech") + `<span class="voice-mic-label">${caption}</span>`,
+    "mic-check voice-main-control", !canCapture);
+}
+function businessCommand() {
+  const canCapture = microphoneAvailable() && !session?.voicePaused && !session?.customer;
+  const canSubmit = Boolean(businessDraft.trim() && (session?.chatAvailable || businessIntent(businessDraft))) && !sending;
+  return `<aside class="business-command business-glass voice-stage" data-state="${demoState}" aria-labelledby="business-jarvis">
+    <div class="business-hologram">${assistantPortrait(demoState)}</div>
+    <div class="business-command-controls">
+      <strong id="business-jarvis" dir="ltr">JARVIS</strong>
+      <div class="business-wave">${crystalWaves()}${voiceMic(canCapture,t("فرمان صوتی","Voice command"))}${crystalWaves()}</div>
+      <p id="state-title" aria-live="polite"></p>
+      <div class="signal-meter" hidden>
+        <meter aria-label="${t("دامنهٔ صدا","Audio level")}" min="0" max="1"></meter>
+        <meter aria-label="${t("طیف صدا","Spectrum")}" min="0" max="1"></meter>
+      </div>
+      <form id="business-command">
+        <textarea id="business-draft" rows="1" maxlength="4000" dir="auto" placeholder="${t("مثال: گزارش مالی هفتگی","Example: weekly business report")}" aria-label="${t("فرمان متنی","Text command")}">${safe(businessDraft)}</textarea>
+        <button type="submit" ${canSubmit ? "" : "disabled"} aria-label="${t("ارسال فرمان","Send command")}">${icon("send")}</button>
+      </form>
+      <p id="audio-status" role="status"></p>
+      <div id="voice-turn-text" hidden><p id="voice-transcript" dir="auto" hidden></p><p id="voice-reply" dir="auto" hidden></p>
+        <span id="voice-edit" hidden>${button("voice-edit-transcript",t("ویرایش متن فرمان","Edit command text"))}</span>
+      </div>
+      <div id="stream-reply" ${businessReply || partialReply ? "" : "hidden"} aria-live="polite"><div><p dir="auto">${safe(partialReply || businessReply)}</p></div></div>
+      ${textRun ? button("chat-stop",t("توقف پاسخ","Stop response")) : ""}
+      <p class="business-command-status" role="status">${safe(businessFeedback || (!canCapture
+        ? t("در این نشست از فرمان متنی استفاده کنید.","Use text commands in this session.") : !session?.chatAvailable
+          ? t("فرمان‌های گزارش به‌صورت محلی اجرا می‌شوند.","Report commands run locally.") : ""))}</p>
+    </div>
+  </aside>`;
+}
 function voice() {
   const flagship = page === "main";
   const stateLabel = (key) => t(...voiceStates[key]);
@@ -612,7 +656,7 @@ function voice() {
       <div class="audio-buttons">
         ${flagship ? crystalWaves() : ""}
         <div class="voice-mic">
-          ${button("mic", crystalIcon("speech") + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control", !canCapture)}
+          ${voiceMic(canCapture)}
         </div>
         ${flagship ? crystalWaves() : ""}
         ${review ? button("sample", icon("wave") + t("پخش نمونهٔ انگلیسی", "Play voice sample"), "mic-check") : ""}
@@ -678,7 +722,8 @@ function syncVoice() {
   if (portrait) portrait.dataset.state = demoState;
   head?.setState(demoState);
   stage.querySelector("#state-title").textContent =
-    voiceRun && demoState === "speaking" ? t("در حال صحبت", "Speaking") : t(...voiceStates[demoState]);
+    page === "business" && demoState === "disconnected" ? t("گزارش محلی", "Local reporting")
+      : voiceRun && demoState === "speaking" ? t("در حال صحبت", "Speaking") : t(...voiceStates[demoState]);
   for (const b of stage.querySelectorAll(".modes button"))
     b.setAttribute("aria-pressed", String(b.dataset.action === "demo-" + demoState));
   stage.querySelector("#audio-status").textContent = micState;
@@ -703,7 +748,7 @@ function syncVoice() {
   const dictate = stage.querySelector('[data-action="voice-dictate"]');
   if (dictate) dictate.disabled = Boolean(voiceRun) || audioOpening;
   for (const [action, mode, ico, off] of [
-    ["mic", "mic", "mic", voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")],
+    ["mic", "mic", "mic", page === "business" ? t("فرمان صوتی", "Voice command") : voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")],
     ["sample", "sample", "wave", t("پخش نمونهٔ انگلیسی", "Play voice sample")],
   ]) {
     const b = stage.querySelector('[data-action="' + action + '"]');
@@ -1674,17 +1719,21 @@ function render() {
   const keepTitle = document.activeElement?.id === "guide-title";
   const keepDetail = document.activeElement?.id === "guide-detail-title";
   if (page !== "meetings") meetingUI.leave();
-  if (page !== "main") textRun?.abort();
+  if (!activeChat() || (app.querySelector("#business-command") && page !== "business") ||
+      (app.querySelector("#conversation") && page !== "main")) textRun?.abort();
   if (page !== "admin" && app.querySelector("[data-action=bootstrap-load]")) bootstrapUI.clear();
   if ((page !== "monitor" && app.querySelector("[data-action=device-refresh]")) ||
       (page !== "admin" && app.querySelector("[data-action=device-grant]"))) deviceUI.clear();
   if (page !== "vision" && app.querySelector("[data-vision-state]")) vision.close();
   if (page !== "studio") clearTimeout(studioPoll);
   if (page !== "research" && app.querySelector("#research-title")) research.close();
+  const commandInput = page === "business" && document.activeElement?.id === "business-draft" ? document.activeElement : null;
+  const commandSelection = commandInput ? [commandInput.selectionStart,commandInput.selectionEnd] : null;
+  const businessPanels = page === "business" ? [...app.querySelectorAll("[data-business-panel][open]")].map(panel => panel.id) : [];
   const old = app.querySelector(".portrait");
   if (old?.dataset.renderer)
     lastPortrait = { renderer: old.dataset.renderer, points: old.dataset.points };
-  const keepPortrait = head && old?.closest(page === "main" ? ".xvi-assistant" : ".cinematic-voice") && activeVoice();
+  const keepPortrait = head && old?.closest(page === "main" ? ".xvi-assistant" : page === "business" ? ".business-command" : ".cinematic-voice") && activeVoice();
   if (!keepPortrait) {
     head?.close();
     head = null;
@@ -1713,6 +1762,15 @@ function render() {
   else if (keepDetail) app.querySelector("#guide-detail-title")?.focus({ preventScroll: true });
   else if (keepTitle) app.querySelector("#guide-title")?.focus({ preventScroll: true });
 
+  if (commandSelection) {
+    const next = app.querySelector("#business-draft");
+    next?.focus({ preventScroll:true });
+    next?.setSelectionRange(...commandSelection);
+  }
+  for (const id of businessPanels) {
+    const panel = document.getElementById(id);
+    if (panel) panel.open = true;
+  }
   const portrait = app.querySelector(".portrait:not([data-passive])");
   if (portrait) {
     if (keepPortrait) {
@@ -2038,6 +2096,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
         return;
       }
       if (openBusinessRequest(message)) return;
+      if (page === "business" && !voiceConnected()) throw Error("no_model");
       if (adaptiveIntent(message)) {
         openAdaptiveRequest(message);
         return;
@@ -2046,7 +2105,9 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
       const { reply, turn } = await api("chat", {
-        message, channel: "voice", stream: true, projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}), ...(routingChoice ? { routing: routingChoice } : {}),
+        message, channel: "voice", stream: true, ...(page === "business" ? { projectId: null } : {
+          projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}), ...(routingChoice ? { routing: routingChoice } : {}),
+        }),
       }, signal, (text) => {
         if (signal.aborted || voiceRun !== controller || session !== requester) return;
         voiceReply += text;
@@ -2057,7 +2118,8 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       });
       signal.throwIfAborted();
       if (session !== requester) return;
-      mergeTurns([turn]);
+      if (page === "business") historyLoaded = false;
+      else mergeTurns([turn]);
       completed = true;
       voiceReply = reply;
       const voice = localPersianVoice();
@@ -2210,15 +2272,17 @@ app.addEventListener("submit", async (event) => {
     return;
   }
   if (page === "business" && session && !review && form.dataset.businessOperation) return businessUI.submit(form);
-  if (form.id === "conversation") {
-    if (!sending && !files.length && openBusinessRequest(draft)) return;
-    if (session && !review && !sending && !files.length && adaptiveIntent(draft)) {
+  if (form.id === "conversation" || form.id === "business-command") {
+    const businessTurn = form.id === "business-command";
+    const message = (businessTurn ? businessDraft : draft).trim();
+    if (!sending && (businessTurn || !files.length) && openBusinessRequest(message)) return;
+    if (!businessTurn && session && !review && !sending && !files.length && adaptiveIntent(draft)) {
       openAdaptiveRequest(draft);
       return;
     }
     if (!session?.chatAvailable || sending) return;
-    const message = draft.trim();
-    if (!message || files.length) {
+    if (!message || (!businessTurn && files.length)) {
+      if (businessTurn) return;
       chatFeedback = files.length
         ? t(
             "ارسال پیوست فعال نیست. برای ارسال متن، پیوست‌ها را بردارید.",
@@ -2235,19 +2299,24 @@ app.addEventListener("submit", async (event) => {
     textLatency = null;
     sending = true;
     chatFeedback = "";
-    retryMessage = null;
+    if (businessTurn) {
+      businessReply = "";
+      businessFeedback = t("جارویس در حال آماده‌کردن پاسخ است…","JARVIS is preparing a reply…");
+    } else retryMessage = null;
     render();
     try {
-      const memory = selectedMemory;
-      const ranked = rankedMemory?.message === message && rankedMemory.scope.projectId === chatScope() && rankedMemory.scope.threadId === currentThread?.id ? rankedMemory : null;
-      const payload = { message, projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}),
-        ...(routingChoice ? { routing: routingChoice } : {}) };
+      const memory = businessTurn ? null : selectedMemory;
+      const ranked = !businessTurn && rankedMemory?.message === message && rankedMemory.scope.projectId === chatScope() && rankedMemory.scope.threadId === currentThread?.id ? rankedMemory : null;
+      const payload = { message, ...(businessTurn ? { projectId: null } : {
+        projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}),
+        ...(routingChoice ? { routing: routingChoice } : {}),
+      }) };
       if (memory) payload.memory = memory.ref;
       else if (ranked?.context.length) {
         payload.memoryContext = { ...ranked.scope,
           refs: ranked.context.map(({ id, updated, kind }) => [id, updated, kind]) };
       }
-      const { turn, latency } = await api("chat", { ...payload, stream: true }, run.signal, (text) => {
+      const { turn, latency, reply } = await api("chat", { ...payload, stream: true }, run.signal, (text) => {
         if (session !== requester || textRun !== run || run.signal.aborted) return;
         partialReply += text;
         const preview = app.querySelector("#stream-reply");
@@ -2258,22 +2327,33 @@ app.addEventListener("submit", async (event) => {
         }
       });
       if (session !== requester || run.signal.aborted) return;
-      textLatency = latency ?? null;
-      mergeTurns([turn]);
-      if (selectedMemory === memory) selectedMemory = null;
-      if (rankedMemory === ranked) rankedMemory = null;
-      if (draft.trim() === message) draft = "";
+      if (businessTurn) {
+        historyLoaded = false;
+        businessReply = reply ?? turn?.reply ?? partialReply;
+        businessFeedback = "";
+        if (businessDraft.trim() === message) businessDraft = "";
+      } else {
+        textLatency = latency ?? null;
+        mergeTurns([turn]);
+        if (selectedMemory === memory) selectedMemory = null;
+        if (rankedMemory === ranked) rankedMemory = null;
+        if (draft.trim() === message) draft = "";
+      }
     } catch (err) {
       if (session !== requester) return;
       if (err.message === "auth") {
         returnToGate();
         return;
       }
-      if (!run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(err.message))
+      if (!businessTurn && !run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(err.message))
         retryMessage = message;
-      if (err.message === "note_unavailable") selectedMemory = null;
-      if (err.message === "context_stale") rankedMemory = null;
-      chatFeedback = run.signal.aborted ? t("پاسخ متوقف شد.", "Response stopped.") : errorText(err.message);
+      const status = run.signal.aborted ? t("پاسخ متوقف شد.", "Response stopped.") : errorText(err.message);
+      if (businessTurn) businessFeedback = status;
+      else {
+        if (err.message === "note_unavailable") selectedMemory = null;
+        if (err.message === "context_stale") rankedMemory = null;
+        chatFeedback = status;
+      }
     } finally {
       if (textRun === run) {
         textRun = null;
@@ -2282,9 +2362,9 @@ app.addEventListener("submit", async (event) => {
       }
     }
     if (session !== requester) return;
-    if (page === "main") {
+    if (activeChat()) {
       render();
-      app.querySelector(".thread .turn:last-child")?.scrollIntoView({ block: "nearest" });
+      if (!businessTurn && page === "main") app.querySelector(".thread .turn:last-child")?.scrollIntoView({ block: "nearest" });
     }
     return;
   }
@@ -2736,6 +2816,12 @@ app.addEventListener("click", async (event) => {
     return;
   }
   if (action === "voice-edit-transcript" && activeVoice() && voiceTranscript && !voiceRun) {
+    if (page === "business") {
+      businessDraft = voiceTranscript;
+      render();
+      app.querySelector("#business-draft")?.focus();
+      return;
+    }
     guideDraft = voiceTranscript;
     if (!draft) useGuideDraft();
     app.querySelector('nav [data-action="main"]')?.click();
@@ -3411,7 +3497,7 @@ app.addEventListener("click", async (event) => {
     micState = "";
     demoState = "idle";
     reveal = false;
-  } else if (activeVoice() && action === "mic" && (voiceRun || voiceConnected()) && !review) {
+  } else if (activeVoice() && action === "mic" && (voiceRun || voiceConnected() || page === "business") && !review) {
     await runPersianTurn();
     return;
   } else if (activeVoice() && (action === "mic" || (action === "sample" && review))) {
@@ -3472,6 +3558,10 @@ app.addEventListener("click", async (event) => {
     stopAudio();
     demoState = "idle";
     micState = "";
+    if ((page === "business") !== (action === "business")) {
+      voiceTranscript = voiceReply = "";
+      voiceRetry = voiceDraftReady = false;
+    }
     page = action;
     if (page === "voice" && !review && !voiceConnected())
       demoState = session?.chatConnection === "paused" ? "paused" : "disconnected";
@@ -3553,6 +3643,11 @@ app.addEventListener("click", async (event) => {
 });
 app.addEventListener("input", (event) => {
   if (event.target.id === "guide-search") return guideUI.change(event.target.id, event.target.value);
+  if (event.target.id === "business-draft") {
+    businessDraft = event.target.value;
+    app.querySelector("#business-command button[type=submit]").disabled =
+      sending || !businessDraft.trim() || !(session?.chatAvailable || businessIntent(businessDraft));
+  }
   if (event.target.id === "draft") {
     draft = event.target.value;
     const send = app.querySelector("#conversation button[type=submit]");

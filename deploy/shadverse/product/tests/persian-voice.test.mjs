@@ -14,7 +14,7 @@ import { addUser, openStore } from "../auth.mjs";
 const chrome = process.env.CHROMIUM || "/usr/bin/chromium";
 test(
   "the Creator voice screen uses local Persian speech through the authenticated chat route",
-  { skip: !existsSync(chrome), timeout: 20000 },
+  { skip: !existsSync(chrome), timeout: 28000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "jarvis-persian-voice-"));
     const token = randomBytes(32).toString("hex");
@@ -281,6 +281,15 @@ test(
     await page.locator("#adaptive-request").waitFor();
     assert.equal(await page.locator('#adaptive-request [name=request]').inputValue(), adaptive);
     assert.equal(requests.length, dispatches + 2);
+    await page.locator('nav [data-action="business"]').click();
+    await page.locator("#business-draft").fill("خلاصهٔ عملیاتی");
+    await page.locator("#business-command button[type=submit]").click();
+    await page.locator("#stream-reply").getByText("درود از جارویس").waitFor();
+    assert.equal(requests.at(-1).input,"خلاصهٔ عملیاتی");
+    await page.evaluate(() => { window.speechFixture.transcript = "پرسش صوتی کسب‌وکار"; });
+    await mic.click();
+    await page.locator("#voice-reply").filter({hasText:"درود از جارویس"}).waitFor();
+    assert.equal(requests.at(-1).input,"پرسش صوتی کسب‌وکار");
     await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: undefined }));
     await page.locator('nav [data-action="voice"]').click();
     assert.ok(await mic.isDisabled());

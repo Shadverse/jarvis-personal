@@ -1,6 +1,7 @@
+import { crystalIcon } from "./assistant-hud.js";
 import { businessIntent, currencies, currencyDigits, kinds, metrics, sources } from "../business-shared.mjs";
 
-export function createBusinessUI({ api, t, safe, button, render, title, user, active, onAuth }) {
+export function createBusinessUI({ api, t, safe, button, render, title, command, user, active, onAuth }) {
   let organizations = [], org = "", period = "month", report, snapshot = "", formats, error = "", busy = false, epoch = 0, approved = [];
   const labels = () => ({
     income: t("درآمد","Income"), expense: t("هزینه","Expense"), profit: t("سود نقدی","Cash net"),
@@ -63,9 +64,38 @@ export function createBusinessUI({ api, t, safe, button, render, title, user, ac
     <button type="submit" class="outline" ${busy ? "disabled" : ""}>${caption}</button></form>`;
   const text = (name, caption, limit = 120) => `<label>${caption}<input name="${name}" maxlength="${limit}" required dir="auto"></label>`;
   const select = (name, caption, items) => `<label>${caption}<select name="${name}">${items}</select></label>`;
+  const glyphs = { income:"business-income", expense:"business-expense", profit:"business-finance",
+    receivable:"documents", payable:"plans", reports:"business-finance", ledger:"business-income",
+    projects:"projects", tasks:"business-tasks", sources:"business-link", alerts:"business-alert" };
+  const heading = (symbol, label) => `<h2>${crystalIcon(glyphs[symbol])}${label}</h2>`;
+  const empty = (fa, en) => `<p class="business-empty">${t(fa,en)}</p>`;
+  const panel = (name, label, body) => `<details id="business-${name}" class="business-glass business-detail" data-business-panel>
+    <summary>${crystalIcon(glyphs[name] ?? "settings")}${label}</summary><div class="business-detail-content stack">${body}</div></details>`;
+  function chart(rows, period, map) {
+    if (!rows.some(row => row.income || row.expense)) return empty("برای این دوره دادهٔ مالی ثبت نشده است.","No financial data was recorded for this period.");
+    const max = Math.max(...rows.map(row => Math.max(row.income,row.expense)));
+    const span = Math.max(1,period.end - period.start - 86_400_000);
+    const data = rows.map(row => ({
+      ...row, x: 12 + Math.min(1,Math.max(0,(Date.parse(row.date) - period.start) / span)) * 596,
+    }));
+    const series = ["income","expense"].map(key => {
+      const points = data.map(row => ({ x:row.x.toFixed(2), y:(128 - row[key] / max * 114).toFixed(2) }));
+      const path = points.map(({x,y},index) => `${index ? "L" : "M"}${x},${y}`).join(" ");
+      return `<path class="business-chart-fill" fill="url(#business-chart-${key})" d="${path} L${points.at(-1).x},128 L${points[0].x},128 Z"/>
+        <path class="business-chart-line business-chart-${key}" d="${path}"/>
+        ${points.length <= 32 ? points.map(({x,y}) => `<circle class="business-chart-${key}" cx="${x}" cy="${y}" r="3"/>`).join("") : ""}`;
+    });
+    return `<figure class="business-chart">
+      <svg viewBox="0 0 620 140" preserveAspectRatio="none" aria-hidden="true"><defs>
+        <linearGradient id="business-chart-income" x2="0" y2="1"><stop stop-color="#08cbff" stop-opacity=".48"/><stop offset="1" stop-color="#0789ff" stop-opacity=".03"/></linearGradient>
+        <linearGradient id="business-chart-expense" x2="0" y2="1"><stop stop-color="#bd5dff" stop-opacity=".45"/><stop offset="1" stop-color="#9646ff" stop-opacity=".03"/></linearGradient>
+      </defs>${series.join("")}</svg>
+      <figcaption><bdi>${period.from}</bdi><span class="business-chart-legend" dir="${document.documentElement.dir}">
+        <span><i aria-hidden="true"></i>${map.income}</span><span class="expense"><i aria-hidden="true"></i>${map.expense}</span>
+      </span><bdi>${period.to}</bdi></figcaption></figure>`;
+  }
   function view() {
     const map = labels(), views = widgets(), sourceMap = sourceNames();
-    const disabled = busy ? "disabled" : "";
     const picker = organizations.length ? select("org",t("سازمان خصوصی","Private organization"),
       organizations.map(item => option(item.id,item.name,org)).join("")) : "";
     const formPicker = `<div class="controls" id="business-pick">${picker}
@@ -75,53 +105,85 @@ export function createBusinessUI({ api, t, safe, button, render, title, user, ac
       <summary>${t("افزودن کسب‌وکار یا سازمان","Add a business or organization")}</summary>
       ${form("create", text("name",t("نام","Name")) + select("currency",t("ارز","Currency"),
         currencies.map(code => option(code,code)).join("")),t("ایجاد سازمان","Create organization"))}</details>`;
-    const intro = `<section class="surface stack" id="${id}" aria-busy="${busy}">
-      <p>${t("گزارش محلی بر پایهٔ دادهٔ ثبت‌شدهٔ شما؛ بدون استنتاج هوش مصنوعی.","Local reporting on your recorded data. No AI inference.")}</p>
+    const intro = `<section class="business-glass business-filter" id="${id}" aria-busy="${busy}">
       ${formPicker}${creation}<p role="status">${safe(error)}</p>
       ${!report && !busy ? `<p>${t("برای شروع، یک سازمان خصوصی انتخاب یا ایجاد کنید.","Choose or create a private organization to begin.")}</p>` : ""}
       </section>`;
-    if (!report || report.organization.id !== org) return title("business") + intro;
+    const layout = (body) => title("business") + `<div class="business-dashboard">
+      ${command()}<div class="business-board">${intro}${body}</div></div>`;
+    if (!report || report.organization.id !== org) return layout("");
     const r = report, current = r.totals, previous = r.previous, selected = r.organization.widgets;
     const query = new URLSearchParams({org,period});
     if (snapshot) query.set("snapshot",snapshot);
-    const trend = r.trend.slice(-14).reverse();
-    const max = Math.max(1,...trend.map(item => Math.max(item.income,item.expense)));
-    const table = `<section class="surface stack"><h2>${t("گزارش مالی و عملیاتی","Financial and operational report")}</h2>
+    const dock = `<div class="business-dock" aria-label="${t("میانبرهای گزارش","Report shortcuts")}">${[
+      ["reports",t("گزارش‌ها","Reports")], ["ledger",t("مالی","Finance")], ["projects",t("پروژه‌ها","Projects")],
+      ["tasks",t("وظایف","Tasks")], ["sources",t("منابع","Sources")],
+    ].filter(([key]) => !snapshot || key === "reports" || key === "tasks").map(([key,caption]) => {
+      const artwork = crystalIcon(glyphs[key]) + `<span>${caption}</span>`;
+      return button(key === "projects" ? "tab-projects" : "business-jump-"+key, artwork, "business-glass business-dock-key");
+    }).join("")}</div>`;
+    const metricsStrip = `<div class="business-metrics">${["income","expense","profit","receivable","payable"].map(key =>
+      `<article class="business-glass business-metric" data-metric="${key}"><h3>${crystalIcon(glyphs[key])}${map[key]}</h3>
+      <strong><bdi>${size(current[key],key)}</bdi></strong><bdi>${safe(r.organization.currency)}</bdi></article>`).join("")}</div>`;
+    const ratio = previous.income > 0 ? (current.income - previous.income) / previous.income * 100 : null;
+    const comparison = ratio === null ? "—" : new Intl.NumberFormat(document.documentElement.lang, {
+      style:"percent", maximumFractionDigits:1, signDisplay:"exceptZero",
+    }).format(ratio / 100);
+    const performance = selected.includes("financial") ? `<section class="business-glass business-performance">
+      <div class="business-ring"><strong><bdi>${comparison}</bdi></strong><span>${t("تغییر درآمد","Income change")}</span></div>
+      <div>${heading("reports",t("عملکرد مالی","Financial performance"))}
+        <p>${ratio === null ? t("دورهٔ پیشین مبنای درآمد ندارد.","No income baseline in the previous period.")
+          : t("در مقایسه با دورهٔ پیشین","Compared with the previous period")}</p>
+        ${chart(r.trend,r.period,map)}</div></section>` : "";
+    const operational = `<div class="business-operational">
+      <section id="business-tasks" class="business-glass business-summary" tabindex="-1">${heading("tasks",t("پروژه و وظایف","Project and tasks"))}
+        ${selected.includes("projects") && r.projects.length
+          ? r.projects.map(row => `<p><bdi>${safe(row.name)}</bdi></p><progress max="${Math.max(1,row.tasks)}" value="${row.completed}" aria-label="${map.completed}"></progress><p>${map.completed} · <bdi>${size(row.completed,"completed")} / ${size(row.tasks,"tasks")}</bdi></p>`).join("")
+          : empty("پروژه‌ای برای نمایش در ابزارک انتخاب نشده است.","No project selected for this widget.")}
+        ${button("tab-projects",t("باز کردن پروژه‌ها","Open projects"),"outline")}</section>
+      <section class="business-glass business-summary">${heading("ledger",t("فعالیت‌های اخیر","Recent activity"))}
+        ${selected.includes("activity") && r.entries.length ? `<ul>${r.entries.slice(0,3).map(row =>
+          `<li>${crystalIcon("documents")}<bdi>${safe(row.title)}</bdi><span>${map[row.kind]}</span></li>`).join("")}</ul>`
+          : empty("فعالیتی برای نمایش در ابزارک وجود ندارد.","No activity to show in this widget.")}</section>
+      <section class="business-glass business-summary">${heading("alerts",t("هشدارها و شاخص‌ها","Alerts and KPIs"))}
+        ${r.signals.length ? `<p>${t("هزینه نسبت به دورهٔ پیشین دست‌کم ۵۰٪ افزایش یافته است.","Expenses rose at least 50% over the previous period.")}</p>` : ""}
+        ${r.targets.length ? `<ul>${r.targets.slice(0,4).map(row => `<li><bdi>${safe(row.name)}</bdi>
+          <span>${row.breached ? t("خارج از هدف","Outside target") : t("در محدودهٔ هدف","Within target")}</span></li>`).join("")}</ul>` : ""}
+        ${!r.signals.length && !r.targets.length ? empty("هشدار یا شاخصی برای این دوره ثبت نشده است.","No alerts or KPIs recorded for this period.") : ""}</section>
+      </div>`;
+    const table = panel("reports",t("گزارش مالی و عملیاتی","Financial and operational report"),`
+      <h2>${t("گزارش مالی و عملیاتی","Financial and operational report")}</h2>
+      <p>${t("تحلیل محلی بر اساس داده‌های ثبت‌شدهٔ سازمان.","Local analysis of this organization’s recorded data.")}</p>
       <p><bdi>${safe(r.organization.name)}</bdi> · <bdi>${safe(r.organization.currency)}</bdi></p>
       <p>${t("دورهٔ کنونی","Current period")} <bdi dir="ltr">${r.period.from}&nbsp;/&nbsp;${r.period.to}</bdi></p>
       <p>${t("دورهٔ پیشین","Previous period")} <bdi dir="ltr">${r.period.previousFrom}&nbsp;/&nbsp;${r.period.previousTo}</bdi></p>
       <div class="nexus-table-scroll"><table class="nexus-account-table"><thead><tr><th scope="col">${t("شاخص","Metric")}</th><th scope="col">${t("کنونی","Current")}</th><th scope="col">${t("پیشین","Previous")}</th></tr></thead><tbody>
-      ${metrics.map(kind => `<tr><th scope="row">${map[kind]}</th><td><bdi>${size(current[kind],kind)}</bdi></td><td><bdi>${size(previous[kind],kind)}</bdi></td></tr>`).join("")}
-      </tbody></table></div>
-      ${selected.includes("financial") ? `<h3>${views.financial}</h3><div class="stack">${trend.map(row => `<div class="work-row"><bdi>${row.date}</bdi>
-        <label>${map.income} <bdi>${size(row.income,"income")}</bdi> <progress max="${max}" value="${row.income}"></progress></label>
-        <label>${map.expense} <bdi>${size(row.expense,"expense")}</bdi> <progress max="${max}" value="${row.expense}"></progress></label></div>`).join("")}</div>` : ""}
-      ${selected.includes("activity") ? `<h3>${views.activity}</h3>${trend.filter(row => row.activity).map(row => `<p><bdi>${row.date} · ${size(row.activity,"activity")}</bdi></p>`).join("")}` : ""}
-      ${selected.includes("projects") ? `<h3>${views.projects}</h3>${r.projects.map(row => `<p><bdi>${safe(row.name)} · ${row.completed} / ${row.tasks}</bdi></p>`).join("")}` : ""}
-      ${r.signals.length ? `<p class="notice">${t("هزینه نسبت به دورهٔ قبل دست‌کم ۵۰٪ افزایش یافته است. ردیف‌های هزینه را بازبینی کنید.","Expenses rose at least 50% versus the preceding period. Review the expense entries.")}</p>` : ""}
-      ${r.targets.map(row => `<p><bdi>${safe(row.name)}</bdi> · ${map[row.metric]} · <bdi>${size(row.actual,row.metric)} / ${size(row.goal,row.metric)}</bdi>
-        ${row.ceiling ? t("سقف","Ceiling") : t("حداقل","Minimum")} · ${row.breached ? t("خارج از هدف","Outside target") : t("در محدودهٔ هدف","Within target")}</p>`).join("")}
-      <div class="controls">${(formats?.export ?? []).map(format => `<a class="outline" href="/api/business?${safe(query.toString())}&amp;format=${format}">${format.toUpperCase()}</a>`).join("")}</div>
-      </section>`;
-    const history = `<section class="surface stack"><h2>${t("تاریخچه و زمان‌بندی","History and scheduling")}</h2>
+      ${metrics.map(kind => `<tr><th scope="row">${map[kind]}</th><td><bdi>${size(current[kind],kind)}</bdi></td><td><bdi>${size(previous[kind],kind)}</bdi></td></tr>`).join("")}</tbody></table></div>
+      ${selected.includes("financial") || selected.includes("activity") ? `<div class="nexus-table-scroll"><table class="nexus-account-table">
+        <caption>${t("روند روزانه","Daily trend")}</caption><thead><tr><th>${t("تاریخ","Date")}</th>
+        ${["income","expense","activity"].map(key=>`<th>${map[key]}</th>`).join("")}</tr></thead><tbody>
+        ${r.trend.map(row=>`<tr><th scope="row">${row.date}</th>${["income","expense","activity"].map(key=>`<td><bdi>${size(row[key],key)}</bdi></td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+      <div class="controls">${(formats?.export ?? []).map(format => `<a class="outline" href="/api/business?${safe(query.toString())}&amp;format=${format}">${format.toUpperCase()}</a>`).join("")}</div>`);
+    const history = panel("history",t("تاریخچه و زمان‌بندی","History and scheduling"),`
       ${select("snapshot",t("نسخهٔ گزارش","Report snapshot"),option("",t("گزارش جاری","Current report"),snapshot)+
         (r.history ?? []).map(row=>option(row.id,time(row.recorded),snapshot)).join(""))}
       ${r.schedule ? `<p><bdi>${time(r.schedule.due)}</bdi></p>` : ""}
       ${form("save","",t("ذخیرهٔ گزارش جاری","Save current report"))}
       ${formats?.schedule ? form("schedule",select("period",t("تناوب","Cadence"),options(periods(),period)),t("زمان‌بندی گزارش محلی","Schedule local report")) : `<p>${t("زمان‌بندی در طرح فعلی فعال نیست.","Scheduling is unavailable in the current plan.")}</p>`}
-      ${r.schedule ? button("business-cancel-schedule",t("لغو زمان‌بندی","Cancel schedule")) : ""}
-      </section>`;
-    if (snapshot) return title("business") + intro + table + history;
+      ${r.schedule ? button("business-cancel-schedule",t("لغو زمان‌بندی","Cancel schedule")) : ""}`);
+    const overview = dock + `<div class="business-overview">${metricsStrip}${performance}</div>` + operational;
+    if (snapshot) return layout(overview + table + history);
     const projects = form("project",select("project",t("پیوند پروژه","Project link"),
       option("",t("بدون پروژه","No project"),r.organization.project) + (r.availableProjects ?? []).map(row => option(row.id,row.name,r.organization.project)).join("")),
       t("ذخیرهٔ پیوند","Save link"));
-    const records = `<section class="surface stack"><h2>${t("ثبت و منابع داده","Entries and data sources")}</h2>
+    const records = panel("ledger",t("ثبت مالی و دفتر عملیات","Financial entries and ledger"),`
       ${form("entry", select("kind",t("نوع","Type"),kinds.map(kind=>option(kind,map[kind])).join("")) +
         text("date",t("تاریخ (YYYY-MM-DD)","Date (YYYY-MM-DD)"),10) + text("amount",t("مبلغ یا دقیقه","Amount or minutes"),14) +
         text("title",t("شرح","Description"),160),t("ثبت دستی","Add entry"))}
       ${r.entries.slice(0,100).map(row => `<div class="work-row"><bdi>${row.date} · ${map[row.kind]} · ${size(row.minor,row.kind)} · ${safe(row.title)} · ${sourceMap[row.source]}</bdi>
         ${!row.settled && ["receivable","payable"].includes(row.kind) ? button("business-settle-"+row.id,t("ثبت تسویه","Mark settled"),"outline",busy) : ""}</div>`).join("")}
-      <details><summary>${t("ورود فایل مجاز و وضعیت منابع","Authorized file import and source status")}</summary>
+      `);
+    const sourcePanel = panel("sources",t("ورود فایل مجاز و وضعیت منابع","Authorized file import and source status"),`
       <p>${t("سرستون‌ها: date,kind,amount,title. دریافت فایل محلی است؛ حساب بیرونی متصل نیست.","Headers: date,kind,amount,title. File intake is local and no external account is connected.")}</p>
       ${form("import", select("source",t("منبع","Source"),sources.map(key=>option(key,sourceMap[key])).join(""))+
         `<label>${t("فایل خصوصی","Private file")}<input type="file" name="file" accept="${(formats?.import ?? ["csv"]).map(name=>"."+name).join(",")}" required></label>`+
@@ -133,8 +195,10 @@ export function createBusinessUI({ api, t, safe, button, render, title, user, ac
           ? t("ورود محلی","Local import") + " · " + `<bdi>${time(imported.lastSync)} · ${imported.imported}</bdi>`
           : t("بدون دادهٔ واردشده","No imported data")}</dd>`;
       }).join("")}</dl>
-      </details></section>`;
-    const settings = `<section class="surface stack"><h2>${t("شاخص‌ها و ابزارک‌ها","KPIs and widgets")}</h2>
+      `);
+    const settings = panel("settings",t("شاخص‌ها و ابزارک‌ها","KPIs and widgets"),`
+      ${r.targets.map(row => `<p><bdi>${safe(row.name)}</bdi> · ${map[row.metric]} · <bdi>${size(row.actual,row.metric)} / ${size(row.goal,row.metric)}</bdi>
+        ${row.ceiling ? t("سقف","Ceiling") : t("حداقل","Minimum")} · ${row.breached ? t("خارج از هدف","Outside target") : t("در محدودهٔ هدف","Within target")}</p>`).join("")}
       ${form("kpi",text("name",t("نام شاخص","KPI label")) + select("metric",t("سنجه","Metric"),options(map)) +
         text("goal",t("هدف در واحد خرد ارز یا تعداد","Target in currency minor units or count"),13),t("افزودن شاخص","Add target"))}
       ${form("widgets",Object.entries(views).map(([key,caption])=>`<label><input type="checkbox" name="widgets" value="${key}" ${selected.includes(key) ? "checked" : ""}> ${caption}</label>`).join(""),
@@ -143,8 +207,8 @@ export function createBusinessUI({ api, t, safe, button, render, title, user, ac
       ${button("business-memory",t("ذخیرهٔ خلاصه در حافظهٔ خصوصی","Save summary to private memory"),"outline",busy)}
       ${button("business-approved-skills",t("دیدن مهارت‌های تأییدشدهٔ من","Show my approved skills"),"outline",busy)}
       ${approved.map(skill=>`<p><bdi>${safe(skill.title)}</bdi> · ${t("تأییدشده","Approved")}</p>`).join("")}
-      </section>`;
-    return title("business") + intro + table + records + settings + history;
+      `);
+    return layout(overview + table + records + sourcePanel + settings + history);
   }
   return {
     view, load,
@@ -152,6 +216,7 @@ export function createBusinessUI({ api, t, safe, button, render, title, user, ac
     intent(text) {
       const requested = businessIntent(text);
       if (!requested) return false;
+      if (requested !== period || snapshot) report = null;
       period = requested;
       snapshot = "";
       return true;
@@ -166,6 +231,14 @@ export function createBusinessUI({ api, t, safe, button, render, title, user, ac
       void load();
     },
     click(action) {
+      if (action.startsWith("business-jump-")) {
+        const target = document.getElementById("business-" + action.slice(14));
+        if (!target) return;
+        if (target instanceof HTMLDetailsElement) target.open = true;
+        (target.querySelector("summary") ?? target).focus({ preventScroll:true });
+        target.scrollIntoView({ block:"start" });
+        return;
+      }
       if (action === "business-refresh") return load();
       if (action === "business-approved-skills") {
         const requester = user(), revision = epoch;
