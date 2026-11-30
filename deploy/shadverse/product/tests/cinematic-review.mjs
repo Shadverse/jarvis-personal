@@ -119,12 +119,11 @@ try {
     await page.locator(".orbit-chat-canvas").waitFor();
     assert.equal(await page.locator(".orbit-conversations").count(), 1);
     if (width === 1440) {
-      assert.equal(await page.locator(".orbit-shell .rail").evaluate((rail) => rail.getBoundingClientRect().width), 72);
+      assert.ok(await page.locator(".xvi-rail").evaluate((rail) => rail.getBoundingClientRect().width >= 180));
       await snapshot(page, "03-assistant");
     }
     if (width === 390) {
-      const dock = await page.locator(".orbit-shell .rail").boundingBox();
-      assert.ok(dock && dock.y + dock.height >= height - 18, "mobile dock remains at the viewport bottom");
+      assert.ok(await page.locator(".xvi-dock").isVisible(), "mobile shortcuts remain available");
       await snapshot(page, "09-mobile-assistant");
       await page.locator(".mobilemenu").click();
       await snapshot(page, "11-mobile-navigation");
@@ -137,7 +136,7 @@ try {
     if (width === 1440) await snapshot(page, "08-plans", true);
     if (width === 1440) {
       await navigate(page, "voice");
-      await page.locator('.portrait[data-renderer="WebGL2"]').waitFor();
+      await page.locator('.portrait[data-renderer="WebGL relief"]').waitFor();
       await snapshot(page, "04-voice");
       await navigate(page, "vision");
       const probe = await page.evaluate(() => {
@@ -267,13 +266,13 @@ try {
   await fallback.page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
-      return kind === "webgl2" ? null : getContext.call(this, kind, ...options);
+      return kind.startsWith("webgl") ? null : getContext.call(this, kind, ...options);
     };
   });
   await fallback.page.goto(origin + "/review");
   await fallback.page.locator("[data-action=review]").click();
   await navigate(fallback.page, "voice");
-  await fallback.page.locator('.portrait[data-renderer="Canvas 2D"]').waitFor();
+  await fallback.page.locator('.portrait[data-renderer="Canvas 2D relief"]').waitFor();
   await clean(fallback.page, "fallback");
   evidence.push("Canvas 2D fallback and reduced-motion mobile layout");
   await fallback.context.close();

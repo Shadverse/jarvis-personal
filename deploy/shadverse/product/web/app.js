@@ -6,7 +6,6 @@ import { draftDocument, notesCsv } from "./artifacts.js";
 import { energyCore, voiceStates } from "./core.js";
 import { icon } from "./icons.js";
 import { Signal } from "./identity/audio.js";
-import { mountHead } from "./identity/head.js";
 import { mountAssistantHead } from "./identity/assistant-head.js";
 import { crystalIcon, crystalWaves, robotArtwork, environmentArtwork, signature } from "./assistant-hud.js";
 import { localPersianVoice, microphoneAvailable, deviceReadiness, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
@@ -262,9 +261,19 @@ const glyph = {
 const label = (k) => names()[k];
 const productName = () => t("جارویس شادوِرس", "SHADVERSE JARVIS");
 const emblem = () => '<div class="emblem"><img src="./icon-192.png" alt=""></div>';
-const identityStage = () => `<div class="identity-stage" aria-hidden="true">${energyCore("idle", true)}</div>`;
+const assistantPortrait = (state, passive = false) => energyCore(state, passive).replace("<canvas",
+  `<img class="xvi-head-fallback" src="${robotArtwork}" alt="" aria-hidden="true"><canvas`);
+const identityStage = () => `<div class="identity-stage" aria-hidden="true">${assistantPortrait("idle", true)}</div>`;
+const drawerInert = (maxWidth) => drawer && matchMedia(`(max-width: ${maxWidth}px)`).matches ? " inert" : "";
+const room = () => `<div class="dna-room" aria-hidden="true"><img src="${environmentArtwork}" alt="" decoding="async"></div>`;
+const dnaWordmark = () => `<span class="dna-brand">${signature()}<span class="dna-brand-title" dir="ltr">SHADVERSE <bdi lang="fa">شادوِرس</bdi></span></span>`;
+const pageGlyph = {
+  main: "home", voice: "audio", vision: "image", research: "research", studio: "studio", workspace: "workspace",
+  projects: "projects", history: "chat", memory: "memory", skills: "skills", files: "documents", gallery: "image",
+  monitor: "settings", meetings: "video", plans: "plans", guide: "documents", admin: "admin",
+};
 const brand = () =>
-  `<div class="brand"><img src="./icon-192.png" alt=""><strong>${productName()}</strong></div>`;
+  `<div class="brand">${signature()}<strong>${productName()}</strong></div>`;
 const language = () =>
   `<button class="outline lang" data-action="lang">${icon("globe")}${t("EN", "فارسی")}</button>`;
 const button = (action, body, cls = "outline", disabled = false) =>
@@ -308,7 +317,7 @@ function gatePanel(contextual = false) {
   const context = contextual && (authCapability || authIntent !== "signin")
     ? `<p class="sub">${t("برای ادامه وارد شوید", "Sign in to continue")} · ${safe(authCapability ? guideUI.copy(authCapability)[0] : guestModules()[authIntent].name)}</p>`
     : "";
-  return `<${section} class="gateform glass" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="identity">${emblem()}<strong>${productName()}</strong></div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${recovery ? t("کد یک‌بارمصرف را از اپراتور پس از احراز هویت دریافت کنید.", "Obtain a single-use code from your operator after identity verification.") : activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
+  return `<${section} class="gateform glass${contextual ? "" : " dna-gate"}" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="identity">${dnaWordmark()}</div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${recovery ? t("کد یک‌بارمصرف را از اپراتور پس از احراز هویت دریافت کنید.", "Obtain a single-use code from your operator after identity verification.") : activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
  <form id="auth" method="post" action="/api/${recovery ? "recover" : activation ? "activate" : "login"}">
  <input type="hidden" name="entry" value="${entryPage}">
  <input type="hidden" name="destination" value="${authCapability ? "guide" : guestModules()[authIntent]?.destination ?? (authIntent === "signin" && !gateResult ? (guideEntry ? "guide" : "main") : resumeView) ?? (guideEntry ? "guide" : "main")}">
@@ -326,7 +335,7 @@ function gatePanel(contextual = false) {
  ${contextual ? button("guest-dismiss", t("بستن", "Close"), "textbtn") : ""}</${section}>`;
 }
 function gate() {
-  return `<main class="gate"><header class="bar">${language()}</header><div class="gatebody">
+  return `<main class="gate dna-gate">${room()}<header class="bar">${language()}</header><div class="gatebody">
  ${gatePanel()}${identityStage()}</div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
 }
 function guestModules() {
@@ -342,27 +351,27 @@ const guideUI = createGuideUI({
   signedIn: () => Boolean(session),
 });
 const orbitArtwork = () => `<div class="orbit-art" aria-hidden="true"><span></span><i></i><b></b></div>`;
-const guestIcons = { chat: "chat", voice: "wave", vision: "eye", projects: "layers", meetings: "clock", studio: "core", plans: "plan", guide: "search" };
+const guestIcons = { chat: "chat", voice: "audio", vision: "image", projects: "projects", meetings: "video", studio: "studio", plans: "plans", guide: "documents" };
 // ORBIT OS AppShell, Sidebar and Topbar, adapted to the actual capability actions.
 function guest() {
   const modules = guestModules();
   const current = modules[guestModule];
-  return `<div class="shell orbit-shell guest-shell"><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+  return `<div class="shell orbit-shell guest-shell dna-shell" data-page="guest">${room()}<aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
       <nav class="navgroup" aria-label="${t("بخش‌های جارویس", "JARVIS sections")}">${Object.entries(modules).map(([key, module]) =>
-        `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""} aria-label="${safe(module.name)}">${icon(guestIcons[key])}<span class="orbit-label">${safe(module.name)}</span></button>`
+        `<button type="button" class="navbtn${key === guestModule ? " selected" : ""}" data-action="guest-view-${key}"${key === guestModule ? ' aria-current="page"' : ""} aria-label="${safe(module.name)}">${crystalIcon(guestIcons[key])}<span class="orbit-label">${safe(module.name)}</span></button>`
       ).join("")}</nav>
     </aside><button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button>
-    <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div>
-      <strong class="topname">${productName()}</strong><div class="topactions">${language()}${button("guest-signin", label("login"))}</div></header>
+    <main class="main"${drawerInert(800)}><header class="top dna-topline"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div>
+      <div class="topname">${dnaWordmark()}<span class="dna-product-page">${page === "guest" ? "" : label(page)}</span></div><div class="topactions">${language()}${button("guest-signin", label("login"))}</div></header>
       <div class="page">${guestModule === "guide" ? guideUI.view() : `
-      <section class="surface guest-hero"><div class="hero-copy"><span class="hero-mark">${icon(guestIcons[guestModule])}</span>
+      <section class="surface guest-hero dna-guest-hero"><div class="dna-projection" aria-hidden="true"><img src="${robotArtwork}" alt=""></div><div class="hero-copy"><span class="hero-mark">${crystalIcon(guestIcons[guestModule])}</span>
         <h1>${guestModule === "chat" ? t("جارویس شادوِرس", "SHADVERSE JARVIS") : current.name}</h1>
         <p class="sub">${current.description}</p>
         ${current.destination ? button("guest-continue", t("ورود برای ادامه", "Sign in to continue") + icon("arrow"), "primary") : ""}
       </div></section>
       <section class="guest-index" aria-labelledby="guest-capabilities"><h2 id="guest-capabilities">${t("قابلیت‌ها", "Capabilities")}</h2>
       <div class="guest-tiles">${["projects", "voice", "vision", "meetings", "studio", "guide"].map((id) =>
-        button("guest-tile-" + id, icon(guestIcons[id]) + "<span><strong>" + safe(modules[id].name) +
+        button("guest-tile-" + id, crystalIcon(guestIcons[id]) + "<span><strong>" + safe(modules[id].name) +
           "</strong><small>" + safe(modules[id].description) + "</small></span>", "guest-tile glass")).join("")}</div>
       </section>`}${!authIntent ? notice() : ""}</div>
       <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer>
@@ -385,7 +394,7 @@ const meetingUI = createMeetingUI({
 });
 function nav(k) {
   const selected = k === page;
-  return `<button type="button" class="navbtn${selected ? " selected" : ""}" data-action="${k}"${selected ? ' aria-current="page"' : ""} aria-label="${safe(label(k))}">${icon(glyph[k])}<span class="orbit-label">${label(k)}</span></button>`;
+  return `<button type="button" class="navbtn${selected ? " selected" : ""}" data-action="${k}"${selected ? ' aria-current="page"' : ""} aria-label="${safe(label(k))}">${crystalIcon(pageGlyph[k])}<span class="orbit-label">${label(k)}</span></button>`;
 }
 const starters = () => ({
   summarize: [
@@ -535,7 +544,7 @@ function home() {
  <div class="shortcuts">${["history", "projects", "memory", "files", "gallery"].map((k) => button("tab-" + k, icon(glyph[k]) + "<span>" + label(k) + "</span>", "shortcut")).join("")}</div></aside></div>`;
 }
 function title(k) {
-  return `<div class="pagetitle"><h1>${label(k)}</h1></div>`;
+  return `<div class="pagetitle">${crystalIcon(pageGlyph[k])}<h1>${label(k)}</h1></div>`;
 }
 function voiceChecklist() {
   const permission = {
@@ -577,16 +586,16 @@ function voice() {
     <header class="voice-heading"><h1 id="voice-title" ${flagship ? 'dir="ltr"' : ""}>${flagship ? crystalWaves() + "<span>JARVIS</span>" + crystalWaves() : label("voice")}</h1></header>
     <div class="voice-chamber">
       ${flagship ? `<div class="xvi-orbits" aria-hidden="true"><i></i><i></i><i></i></div>
-        ${energyCore(demoState).replace("<canvas", `<img class="xvi-head-fallback" src="${robotArtwork}" alt="" aria-hidden="true"><canvas`)}
+        ${assistantPortrait(demoState)}
         ${flagshipPanels(canCapture)}` :
-        `<div class="voice-aperture" aria-hidden="true"></div>${energyCore(demoState)}`}
+        `<div class="voice-aperture" aria-hidden="true"></div>${assistantPortrait(demoState)}`}
       <div class="voice-indicator"><i aria-hidden="true"></i><h2 id="state-title" aria-live="polite">${stateLabel(demoState)}</h2></div>
     </div>
     <div class="voice-dock glass">
       <div class="audio-buttons">
         ${flagship ? crystalWaves() : ""}
         <div class="voice-mic">
-          ${button("mic", (flagship ? crystalIcon("speech") : icon("mic")) + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control", !canCapture)}
+          ${button("mic", crystalIcon("speech") + `<span class="voice-mic-label">${(voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone"))}</span>`, "mic-check voice-main-control", !canCapture)}
         </div>
         ${flagship ? crystalWaves() : ""}
         ${review ? button("sample", icon("wave") + t("پخش نمونهٔ انگلیسی", "Play voice sample"), "mic-check") : ""}
@@ -1083,10 +1092,14 @@ function studio() {
     canceled: t("لغوشده", "Canceled"),
   };
   const jobs = (data?.jobs ?? []).filter(({ state }) => !studioAssetsOnly || state === "completed");
-  return title("studio") + `<section class="surface stack">
+  return title("studio") + `<div class="dna-studio-workbench">
+    <section class="surface stack dna-studio-routes">
+    <h2>${t("مسیرهای تولید خلاق", "Creative generation routes")}</h2>
     ${button("studio-refresh", t("به‌روزرسانی", "Refresh"), "outline", Boolean(studioPending))}
     ${data ? `<ul>${Object.entries(labels).map(([capability, label]) => `<li>${label} · ${providers.some((p) => p.capability === capability)
       ? t("مسیر مصوب دارد", "Approved route available") : t("ارائه‌دهندهٔ مصوب ندارد", "No approved provider")}</li>`).join("")}</ul>` : ""}
+    </section><section class="surface stack dna-studio-editor">
+    <h2>${t("آماده‌سازی و ویرایش", "Preparation and editing")}</h2>
     ${edits.map(({ capability, formats }) => {
       const image = capability === "image.edit", video = capability === "video.edit";
       const pattern = image ? /[.](png|jpe?g|webp)$/iu : video ? /[.](mp4|webm)$/iu : /[.](wav|opus|mp3)$/iu;
@@ -1128,6 +1141,8 @@ function studio() {
     </form>` : data ? `<p class="sub">${formats.length
       ? t("ابتدا سندی در فضای کار ذخیره کنید.", "Save a document in Workspace first.")
       : t("گزارش‌ساز محلی پیکربندی نشده است.", "The local report worker is unavailable.")}</p>` : ""}
+    </section><section class="surface stack dna-studio-queue">
+    <h2>${t("کارها و خروجی‌ها", "Jobs and outputs")}</h2>
     ${data ? `<p class="sub">${t("تلاش‌های امروز", "Attempts today")} <bdi>${data.quota.used} / ${data.quota.dailyAttempts}</bdi></p>` : ""}
     ${data ? `<label>${t("نمای استودیو", "Studio view")} <select id="studio-job-view">
       <option value="jobs">${t("همهٔ کارها", "All jobs")}</option>
@@ -1145,7 +1160,7 @@ function studio() {
         ? button("studio-cancel-" + job.id, t("لغو", "Cancel"))
         : button("studio-delete-" + job.id, t("حذف", "Delete"))}
       ${job.state === "failed" && job.attempts < 2 ? button("studio-retry-" + job.id, t("تلاش دوباره", "Retry")) : ""}
-      </div>`).join("")}</section>`;
+      </div>`).join("")}</section></div>`;
 }
 function scheduleStudioPoll() {
   clearTimeout(studioPoll);
@@ -1602,7 +1617,7 @@ function flagshipShell() {
       <div class="xvi-signature">${signature()}<small dir="ltr">SHADVERSE ©</small></div>
       ${button("logout", icon("logout") + t("خروج", "Sign out"), "xvi-crystal xvi-signout")}
     </aside>
-    <main class="main xvi-main"${drawer && matchMedia("(max-width: 1050px)").matches ? " inert" : ""}>
+    <main class="main xvi-main"${drawerInert(1050)}>
       <header class="xvi-top">
         <div class="xvi-profile xvi-crystal">
           <span aria-hidden="true">${creator ? crystalIcon("admin") : icon("user")}</span>
@@ -1626,12 +1641,12 @@ function flagshipShell() {
 function shell() {
   if (page === "main") return flagshipShell();
   const creator = session?.sessionAdmin || review;
-  return `<div class="shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}">${page === "voice" ? '<canvas class="voice-matrix" aria-hidden="true"></canvas>' : ""}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
+  return `<div class="shell dna-shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}" data-page="${page}"${page === "workspace" ? ` data-workspace="${safe(tab)}"` : ""}>${room()}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
  <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
  <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${!review ? nav("guide") : ""}${creator ? nav("admin") : ""}</nav>
  <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span><button type="button" class="navbtn" data-action="logout" aria-label="${t("خروج", "Sign out")}">
    ${icon("logout")}<span class="orbit-label">${t("خروج", "Sign out")}</span></button></div></aside>
- <main class="main"><header class="top"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><strong class="topname">${productName()}</strong><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
+ <main class="main"${drawerInert(800)}><header class="top dna-topline"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><div class="topname">${dnaWordmark()}<span class="dna-product-page">${page === "guest" ? "" : label(page)}</span></div><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
  <div class="page">${{ main: home, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, meetings: meetingUI.view, plans, admin, guide: guideUI.view }[page]()}${notice()}</div>
  <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main></div>`;
 }
@@ -1651,8 +1666,11 @@ function render() {
   const old = app.querySelector(".portrait");
   if (old?.dataset.renderer)
     lastPortrait = { renderer: old.dataset.renderer, points: old.dataset.points };
-  head?.close();
-  head = null;
+  const keepPortrait = head && old?.closest(page === "main" ? ".xvi-assistant" : ".cinematic-voice") && activeVoice();
+  if (!keepPortrait) {
+    head?.close();
+    head = null;
+  }
   stopScope?.();
   stopScope = null;
   document.title = productName();
@@ -1671,12 +1689,13 @@ function render() {
   else if (keepDetail) app.querySelector("#guide-detail-title")?.focus({ preventScroll: true });
   else if (keepTitle) app.querySelector("#guide-title")?.focus({ preventScroll: true });
 
-  const canvas = app.querySelector(".portrait canvas");
-  if (canvas) {
-    head = page === "main"
-      ? mountAssistantHead(canvas, () => signal.read())
-      : mountHead(canvas, () => signal.read(), () => signal.mode !== "off");
-    head.setState(activeVoice() ? demoState : "idle");
+  const portrait = app.querySelector(".portrait:not([data-passive])");
+  if (portrait) {
+    if (keepPortrait) {
+      old.setAttribute("aria-label", portrait.getAttribute("aria-label"));
+      portrait.replaceWith(old);
+    } else head = mountAssistantHead(portrait.querySelector("canvas"), () => signal.read());
+    head.setState(demoState);
   }
   const scope = app.querySelector("#scope");
   if (scope) stopScope = mountScope(scope, lang === "fa");
@@ -3458,8 +3477,7 @@ app.addEventListener("click", async (event) => {
     }
   }
   render();
-  if (page === "main" && action === "menu")
-    app.querySelector(drawer ? ".xvi-rail .drawerclose" : ".xvi-top .mobilemenu")?.focus();
+  if (action === "menu") app.querySelector(drawer ? ".rail .drawerclose" : ".mobilemenu")?.focus();
   if (event.isTrusted && session && action === page && history.state?.jarvisView !== page) {
     history.pushState({ jarvisView: page }, "", location.href);
   }

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { stat, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-const requireUi = createRequire(new URL("../../../../ui/package.json", import.meta.url));
-const browser = await requireUi("playwright").chromium.launch({
+import { writeFile } from "node:fs/promises";
+import { chromium } from "playwright";
+const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader"],
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
 });
@@ -76,7 +75,7 @@ try {
     }
     await context.close();
   }
-  const fallback = await browser.newContext();
+  const fallback = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await fallback.addInitScript(() =>
     Object.defineProperty(navigator, "hardwareConcurrency", { get: () => 2 }),
   );
@@ -84,21 +83,21 @@ try {
   await page.goto("http://localhost:3000/review");
   await page.click("[data-action=review]");
   await page.click(".voicebtn");
-  const fullCount = (await stat(new URL("../web/identity/robot.points", import.meta.url))).size / 10;
+  await page.locator(".portrait[data-points]").waitFor();
   const tierCount = Number(await page.locator(".portrait").getAttribute("data-points"));
-  assert.ok(tierCount > 0 && tierCount < fullCount);
+  assert.ok(tierCount > 0 && tierCount <= 10500);
   await fallback.close();
   const portable = await browser.newContext({ reducedMotion: "reduce" });
   await portable.addInitScript(() => {
     const context = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (key, ...args) {
-      return key === "webgl2" ? null : context.call(this, key, ...args);
+      return key.startsWith("webgl") ? null : context.call(this, key, ...args);
     };
   });
   const cpu = await portable.newPage();
   await cpu.goto("http://localhost:3000/review");
   await cpu.click("[data-action=review]");
-  assert.equal(await cpu.locator(".portrait").getAttribute("data-renderer"), "Canvas 2D");
+  await cpu.locator('.portrait[data-renderer="Canvas 2D relief"]').waitFor();
   await portable.close();
   const session = await browser.newBrowserCDPSession();
   const { gpu } = await session.send("SystemInfo.getInfo");

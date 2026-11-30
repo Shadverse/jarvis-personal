@@ -1,9 +1,8 @@
-import { createRequire } from "node:module";
+import { chromium } from "playwright";
 import { fileURLToPath } from "node:url";
 import { recordCompositor } from "./review-capture.mjs";
 
-const requireUi = createRequire(new URL("../../../../ui/package.json", import.meta.url));
-const browser = await requireUi("playwright").chromium.launch({
+const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
   args: ["--enable-unsafe-swiftshader"],
 });

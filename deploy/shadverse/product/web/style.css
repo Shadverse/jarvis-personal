@@ -1,4 +1,5 @@
 @import "./voice.css";
+@import "./crystal.css";
 
 @font-face {
   font-family: Vazir;
@@ -2649,37 +2650,19 @@ body:has(.voice-shell)::before {
 body:has(.xvi-shell) { background: #030610; }
 body:has(.xvi-shell)::before { content: none; }
 .shell.xvi-shell {
-  --xvi-white: #f7f1ff;
-  --xvi-ice: #87ecff;
-  --xvi-violet: #d398ff;
+  --xvi-white: var(--crystal-text);
+  --xvi-ice: var(--crystal-ice);
+  --xvi-violet: var(--crystal-purple);
   --xvi-rail-width: clamp(180px, 13.6vw, 220px);
   --xvi-rail-reserve: calc(var(--xvi-rail-width) + 20px);
-  --xvi-bevel: linear-gradient(145deg,#f6daff 0%,#9e79fa 6%,#ba90fb6e 19%,#24477988 31%,#46e4fd 46%,#cdfdff 51%,#276ca5b5 60%,#232359 74%,#cd5bff 93%,#eff0ff 100%);
-  --xvi-glass: linear-gradient(153deg,#9ab8ff38 0%,#32245f44 16%,#060c21dc 44%,#0a1027e8 71%,#6b26a449 100%);
-  --xvi-inset: inset 0 2px 3px #faf0ffbd,inset 0 -2px 5px #66d9f393,inset 0 0 16px #587dd573;
+  --xvi-bevel: var(--crystal-edge);
+  --xvi-glass: var(--crystal-face);
+  --xvi-inset: var(--crystal-polish);
   display: block;
   padding: 0;
   color: var(--xvi-white);
   min-width: 0;
   overflow-x: clip;
-}
-.xvi-crystal {
-  position: relative;
-  isolation: isolate;
-  border: 1px solid transparent;
-  background: var(--xvi-glass) padding-box, var(--xvi-bevel) border-box;
-  box-shadow: var(--xvi-inset), 0 0 14px #306dcd36, 0 14px 28px #000a;
-  backdrop-filter: blur(12px) saturate(155%);
-}
-.xvi-crystal::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(145deg,#fff8 0%,transparent 9% 76%,#a298f142 91%,transparent),
-    linear-gradient(122deg,#e3eeff0b 9%,#c7d7ff32 10%,#90ace31a 27%,transparent 27.5%);
-  pointer-events: none;
 }
 .xvi-greeting::after,.xvi-status::after,.xvi-dock .xvi-link::after {
   content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
@@ -2687,12 +2670,6 @@ body:has(.xvi-shell)::before { content: none; }
     radial-gradient(ellipse at 93% 94%,#d99dffbe,transparent 13%);
   mix-blend-mode:screen;
 }
-.xvi-icon { width: 32px; height: 32px; flex: none; overflow: visible; }
-.xvi-icon-shadow { stroke: #50317d; stroke-width: 3.5; }
-.xvi-icon-edge { stroke: #e9dcff; stroke-width: 1.45; }
-.xvi-mark { width: clamp(39px, 5.5vw, 76px); flex: none; overflow: visible; filter: drop-shadow(0 0 5px #f584ff) drop-shadow(0 0 12px #9642ff); }
-.xvi-mark path:first-child { fill: #5424a8; stroke: #eca8ff; stroke-width: 1.8; }
-.xvi-mark path:last-child { stroke: #fff0ff; stroke-width: 1.1; }
 .xvi-shell > .xvi-main { width: 100%; max-width: none; position: relative; display: block; margin: 0; }
 .xvi-shell .xvi-main > .page { padding: 0; min-width: 0; display: block; }
 .xvi-shell .xvi-top {

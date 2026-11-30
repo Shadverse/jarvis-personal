@@ -208,7 +208,6 @@ function accelerated(canvas, { image, points }) {
       gl.deleteTexture(texture);
       gl.deleteProgram(mesh.id);
       gl.deleteProgram(cloud.id);
-      gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
   };
 }
@@ -243,12 +242,13 @@ function software(canvas, { image, points }) {
 }
 
 export function mountAssistantHead(original, readSignal) {
-  let canvas = original, backend, data, frame = 0, previous = 0, elapsed = 0, closed = false, visible = true;
+  let canvas = original, backend, data, frame = 0, previous = 0, elapsed = 0, frames = 0, closed = false, visible = true;
   let state = target.idle;
   const flow = [0, 0, 0];
   let amplitude = 0;
   const host = canvas.parentElement;
-  const stage = host.closest(".voice-stage");
+  let stage = host.closest(".voice-stage");
+  const passive = host.hasAttribute("data-passive");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const fallback = () => {
     canvas.removeEventListener("webglcontextlost", lose);
@@ -271,13 +271,15 @@ export function mountAssistantHead(original, readSignal) {
     const delta = Math.min(80, now - previous);
     if (previous && delta < (canvas.width < 470 ? 34 : 26)) return schedule();
     previous = now;
-    const steady = reduced.matches;
+    const steady = passive || reduced.matches;
     if (!steady) elapsed += delta / 1000;
     const blend = steady ? 1 : 1 - Math.exp(-delta / 112);
     for (let i = 0; i < flow.length; i++) flow[i] += (state[i] - flow[i]) * blend;
     const level = readSignal()[0];
     amplitude += (level - amplitude) * (steady ? 1 : 1 - Math.exp(-delta / (level > amplitude ? 70 : 210)));
-    stage.style.setProperty("--xvi-energy", String(steady ? 0 : Math.min(1, amplitude * 2.8)));
+    stage?.style.setProperty("--xvi-energy", String(steady ? 0 : Math.min(1, amplitude * 2.8)));
+    host.dataset.amplitude = String(amplitude);
+    host.dataset.frames = String(++frames);
     host.dataset.renderer = backend.label;
     host.dataset.points = String(backend.draw(steady ? 0 : elapsed, flow, amplitude, steady));
     if (!steady) schedule();
@@ -309,7 +311,12 @@ export function mountAssistantHead(original, readSignal) {
   document.addEventListener("visibilitychange", wake);
   reduced.addEventListener("change", wake);
   return {
-    setState(key) { state = target[key] ?? target.idle; previous = 0; schedule(); },
+    setState(key) {
+      stage = host.closest(".voice-stage");
+      state = target[key] ?? target.idle;
+      previous = 0;
+      schedule();
+    },
     close() {
       closed = true;
       cancelAnimationFrame(frame);

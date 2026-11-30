@@ -1,7 +1,8 @@
 # SHADVERSE visual handoff
 
-The Phase XV visual candidate awaits separate Creator approval. Actual Chromium images, recordings, device emulation widths, and renderer measurements are collected in the [Phase XV review](review/phase-xv/README.md). The earlier design and acceptance notes below describe previous candidates.
+The Creator-authorized central assistant is the reference for the product-wide candidate. The [master visual design system](MASTER_VISUAL_DNA.md) records the shared components and scope. Actual browser evidence is in the [master review](review/master-visual/README.md).
 
+The previous [Phase XV review](review/phase-xv/README.md) and the notes below are historical material.
 
 Design review follows the functional milestones. This brief prepares Creator approval. Implementation starts only after that approval.
 

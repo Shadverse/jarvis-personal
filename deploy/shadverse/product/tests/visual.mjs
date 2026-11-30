@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { chromium } from "playwright";
 import { fileURLToPath } from "node:url";
 import { checkAlignment } from "./alignment.mjs";
 const alignmentRows = [];
-const requireUi = createRequire(
-  new URL("../../../ui/package.json", new URL("../", import.meta.url)),
-);
-const { chromium } = requireUi("playwright");
 const output = process.env.JARVIS_VISUAL_OUTPUT ? process.env.JARVIS_VISUAL_OUTPUT + "/" : fileURLToPath(new URL("../review/", import.meta.url));
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
@@ -32,7 +28,7 @@ try {
     const page = await context.newPage();
     // Trace drawing commands to verify the portrait is made of point sprites.
     await page.addInitScript(() => {
-      const proto = window.WebGL2RenderingContext?.prototype;
+      const proto = window.WebGLRenderingContext?.prototype;
       if (!proto) return;
       const draw = proto.drawArrays;
       window.particleDraws = 0;
@@ -63,7 +59,7 @@ try {
     };
     await page.getByRole("heading", { name: "به جارویس شادوِرس خوش آمدید", exact: true }).waitFor();
     await page.getByRole("button", { name: "ورود به جارویس شادوِرس", exact: true }).waitFor();
-    assert.equal(await page.locator(".identity strong").innerText(), "جارویس شادوِرس");
+    assert.match(await page.locator(".identity .dna-brand").innerText(), /SHADVERSE.*شادوِرس/u);
     await snap("login", true);
     await page.locator("[name=name]").fill("نام آزمایشی");
     assert.equal(
@@ -99,7 +95,7 @@ try {
     await snap("main", true);
     assert.equal(
       await page
-        .locator(".navbtn")
+        .locator(".xvi-rail nav .xvi-link")
         .first()
         .evaluate((el) => getComputedStyle(el).textAlign),
       "start",
@@ -120,12 +116,12 @@ try {
       "rtl",
     );
     async function nav(k) {
-      if (mobile) await page.click(".mobilemenu");
-      await page.click("nav [data-action=" + k + "]");
+      if (await page.locator(".mobilemenu").isVisible()) await page.click(".mobilemenu");
+      await page.locator("#product-navigation nav [data-action=" + k + "]").click();
     }
     await nav("voice");
+    await page.locator('.portrait[data-renderer="WebGL relief"]').waitFor();
     await snap("voice", true);
-    assert.equal(await page.locator(".portrait").getAttribute("data-renderer"), "WebGL2");
     const portrait = page.locator(".portrait");
     assert.ok(Number(await portrait.getAttribute("data-points")) > 0);
     assert.equal(await page.locator("#creator-contours").count(), 0);
@@ -135,7 +131,7 @@ try {
       await page.click("[data-action=demo-" + state + "]");
       assert.equal(await page.locator(".voice-stage .portrait").getAttribute("data-state"), state);
       assert.equal(await page.locator(".modes [aria-pressed=true]").count(), 1);
-      if (state !== "idle") {
+      if (["listening", "thinking", "speaking"].includes(state)) {
         assert.notDeepEqual(await portrait.locator("canvas").screenshot(), idlePixels, state);
       }
       const still = await portrait.getAttribute("data-frames");
@@ -188,7 +184,7 @@ try {
 // Verify the distributable from disk, including embedded artwork and fonts.
 const portableBrowser = await chromium.launch({
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
-  args: ["--use-fake-device-for-media-stream"],
+  args: ["--use-fake-device-for-media-stream", "--enable-unsafe-swiftshader"],
 });
 try {
   const context = await portableBrowser.newContext({ permissions: ["microphone"] });
@@ -199,7 +195,7 @@ try {
   assert.ok(
     await page.evaluate(async () => {
       await document.fonts.ready;
-      return document.fonts.check("16px Vazir") && document.images[0].naturalWidth > 0;
+      return document.fonts.check("16px Vazir") && document.querySelector(".xvi-environment")?.naturalWidth > 0;
     }),
   );
   await page.addInitScript(() => {
@@ -213,7 +209,7 @@ try {
   });
   await page.goto("http://localhost:3000/review");
   await page.click("[data-action=review]");
-  await page.click("nav [data-action=voice]");
+  await page.locator(".xvi-assistant").waitFor();
   await page.click("[data-action=mic]");
   await page.waitForFunction(
     () => document.querySelector("[data-action=mic]")?.getAttribute("aria-pressed") === "true",

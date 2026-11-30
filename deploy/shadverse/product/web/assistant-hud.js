@@ -11,6 +11,8 @@ const lines = {
   studio: "M4 15h24v12l-2 2H6l-2-2z M3 9l23-6 2 7-24 6z M9 8l4 4m4-6 4 4m-7 9 6 3-6 3z",
   image: "M3 6h26v21H3z M4 23l7-8 7 8 4-6 6 7 M22 14a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z",
   video: "M3 8h18v16H3z M21 14l8-5v14l-8-5",
+  chat: "M4 6h24v15l-3 3H13l-8 5v-5H4z M10 13h12m-12 5h7",
+  plans: "M4 10h24v16H4z M4 15h24M9 21h6m5 0h3M8 10V6h20",
   audio: "M4 14v4m5-8v12m7-17v22m7-17v12m5-8v4",
   documents: "M6 3h13l7 7v19H6z M19 3v8h7M11 16h10m-10 5h10m-10 4h7",
   research: "M3 14a10 10 0 1 0 20 0 10 10 0 0 0-20 0zM21 22l8 7M8 15l4-3 3 2 4-5",

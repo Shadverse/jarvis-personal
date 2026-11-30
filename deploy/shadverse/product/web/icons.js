@@ -26,4 +26,4 @@ const paths = {
   clock: "M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0 M12 6v7l4 2",
 };
 export const icon = (id) =>
-  `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[id]}"/></svg>`;
+  `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="ico-bevel" stroke="transparent" d="${paths[id]}"/><path d="${paths[id]}"/></svg>`;

@@ -103,8 +103,8 @@ node tests/workspace.mjs
 node tests/visual.mjs
 node tests/mobile-performance.mjs
 node tests/record-review.mjs /absolute/review-mobile.mp4
-# Signed-in Chromium captures, isolated fixture server, optional MP4s and measurements
-JARVIS_RECORD_REVIEW=1 node tests/cinematic-review.mjs /absolute/review-directory
+# Current signed-in captures and MP4s from an isolated synthetic fixture server
+node tests/master-visual.mjs /absolute/review-directory
 ```
 
 From the repository root, run the upstream regression selection.
