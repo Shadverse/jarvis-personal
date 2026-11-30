@@ -92,3 +92,5 @@ The approved application revision 09a40afdb99b55909efeecae1177dab1acf8d531 is fr
 ## Product unification correction candidate
 
 Authenticated pages share the route registry, header and navigation. The correction also adds quick ledger entry, a focused Vision preview, research and subscription presentation and a direct project action for meetings. Existing gates remain in force. Google account linking, live integrations and physical-device acceptance remain separate. [Interaction matrix and limitations](deploy/shadverse/product/review/product-unification/ACCEPTANCE.md)
+
+The unification candidate passed the final 64-test product regression and 24 independent Persian visual checks. Eighty browser captures, the interaction inventory, and reproducible archives are attached in the [unification review](deploy/shadverse/product/review/product-unification/README.md). Creator visual acceptance, external integrations and device verification remain pending.
