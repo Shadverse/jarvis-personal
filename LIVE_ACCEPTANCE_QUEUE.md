@@ -129,3 +129,7 @@ Use the operator pass/fail checklist. [F06 live security gate](F06_LIVE_SECURITY
 | Ingress, encrypted storage and rollback | Authorized operator SSH and TLS, protected auxiliary reachability, effective private ingress and Gateway isolation, encryption/key custody, backup restore on copied state and rollback rehearsal. The workspace proxy denied HTTPS CONNECT before TLS. |
 | Cloud model activation | Current catalogs from the actual egress, account-scoped zero-cost enforcement and disabled paid fallback, exact model license/region/retention, no-inference preflight and actual receipt from one authorized synthetic Persian streaming turn and follow-up. No provider was activated. |
 | Creator acceptance | Physical iPhone Safari speech and mobile networks, persisted memory and project context in actual use, Creator-only reports, measured provider accounting and tenant isolation. Fixture tests are local. |
+
+## Business Intelligence live acceptance
+
+On separately authorized private staging, test a copied protected SQLite state, two synthetic accounts, plan-scoped scheduling, supported local office workers and the device checklist. Live mailbox, social, accounting, CRM, API and webhook connectivity remains gated by explicit source scopes, credential custody, revocation, TLS, privacy and an approved sync design. [Business readiness](deploy/shadverse/product/BUSINESS_RELEASE_READINESS.md)

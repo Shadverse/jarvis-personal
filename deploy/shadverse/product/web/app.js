@@ -1,3 +1,5 @@
+import { createBusinessUI } from "./business.js";
+import { businessIntent } from "../business-shared.mjs";
 import { capabilities, modules } from "../capabilities.mjs";
 import { createGuideUI } from "./guide.js";
 import { readEvents } from "../stream-events.mjs";
@@ -22,7 +24,7 @@ const standalone =
   location.protocol === "file:" || document.documentElement.hasAttribute("data-standalone");
 const entryPage = standalone || ["/login", "/review"].includes(location.pathname) ? "login" : "guest";
 const entryParams = new URLSearchParams(location.search);
-const resumeView = ["main", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor"]
+const resumeView = ["main", "business", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor"]
   .find((view) => view === entryParams.get("view"));
 const resumeCapability = resumeView === "guide" && Object.hasOwn(capabilities, entryParams.get("capability") ?? "") ? entryParams.get("capability") : null;
 const gateResult = entryParams.get("result");
@@ -149,6 +151,7 @@ function stopAudio() {
   }
 }
 function clearWorkspace() {
+  businessUI.clear();
   personalSkillsUI.clear();
   registration = adminHealth = commandCenter = reportSnapshot = null;
   accountQuery = accountAfter = "";
@@ -222,6 +225,7 @@ function clearWorkspace() {
 const names = () => ({
   login: t("ورود", "Sign in"),
   main: t("دستیار من", "My assistant"),
+  business: t("مدیریت کسب‌وکار", "Business Intelligence"),
   voice: t("دستیار صوتی", "Voice assistant"),
   vision: t("بینایی جارویس", "JARVIS Vision"),
   research: t("پژوهش جارویس", "JARVIS Research"),
@@ -268,7 +272,7 @@ const drawerInert = (maxWidth) => drawer && matchMedia(`(max-width: ${maxWidth}p
 const room = () => `<div class="dna-room" aria-hidden="true"><img src="${environmentArtwork}" alt="" decoding="async"></div>`;
 const dnaWordmark = () => `<span class="dna-brand">${signature()}<span class="dna-brand-title" dir="ltr">SHADVERSE <bdi lang="fa">شادوِرس</bdi></span></span>`;
 const pageGlyph = {
-  main: "home", voice: "audio", vision: "image", research: "research", studio: "studio", workspace: "workspace",
+  main: "home", business: "workspace", voice: "audio", vision: "image", research: "research", studio: "studio", workspace: "workspace",
   projects: "projects", history: "chat", memory: "memory", skills: "skills", files: "documents", gallery: "image",
   monitor: "settings", meetings: "video", plans: "plans", guide: "documents", admin: "admin",
 };
@@ -278,6 +282,19 @@ const language = () =>
   `<button class="outline lang" data-action="lang">${icon("globe")}${t("EN", "فارسی")}</button>`;
 const button = (action, body, cls = "outline", disabled = false) =>
   `<button type="button" class="${cls}" data-action="${action}"${disabled ? " disabled" : ""}>${body}</button>`;
+const businessUI = createBusinessUI({
+  api, t, safe, button, render, title, user: () => session,
+  active: () => page === "business" && !review, onAuth: returnToGate,
+});
+function openBusinessRequest(message) {
+  if (!session || review || !businessUI.intent(message)) return false;
+  stopAudio();
+  drawer = false;
+  page = "business";
+  history.pushState({ jarvisView: page }, "", location.href);
+  void businessUI.load();
+  return true;
+}
 const bootstrapUI = createBootstrapUI({
   root: app, api, render, t, safe, button, onAuth: returnToGate,
   active: () => page === "admin", user: () => review ? null : session, show: (message) => { feedback = message; },
@@ -533,7 +550,7 @@ function home() {
  ${actionComposer()}
  <div id="attachments">${files.map((f, i) => `<span class="chip"><bdi>${safe(f.name)}</bdi>${button("remove-" + i, icon("close"), "remove")}</span>`).join("")}</div>
  <div class="tools">${button("attach", icon("attach"), "iconbtn")}<input type="file" multiple id="file" hidden>${button("save-draft", icon("layers") + t("ذخیرهٔ پیش‌نویس", "Save draft"), "textbtn")}
- ${button("voice", icon("wave") + label("voice"), "voicebtn")}<button type="submit" class="primary send" ${(connected || (!review && session && adaptiveIntent(draft))) && !sending ? "" : "disabled"} aria-label="${t("ارسال", "Send")}">${icon("send")}</button></div></form>
+ ${button("voice", icon("wave") + label("voice"), "voicebtn")}<button type="submit" class="primary send" ${(connected || (!review && session && (adaptiveIntent(draft) || businessIntent(draft)))) && !sending ? "" : "disabled"} aria-label="${t("ارسال", "Send")}">${icon("send")}</button></div></form>
  ${textRun ? button("chat-stop", t("توقف پاسخ", "Stop response")) : ""}
  ${connected && !sending && retryMessage === draft.trim()
    ? button("chat-retry", t("تلاش دوباره برای همین پیام", "Retry this message")) : ""}
@@ -1590,6 +1607,7 @@ function flagshipShell() {
   const creator = flagshipCreator();
   const rail = [
     ["main", "home", t("دستیار", "Assistant")], ["workspace", "workspace", label("workspace")],
+    ...(!review && session ? [["business", "workspace", label("business")]] : []),
     ...(creator ? [["studio", "studio", t("استودیوی خلاق", "Creative Studio")]] : []),
     ["tab-projects", "projects", label("projects")], ["tab-memory", "memory", label("memory")],
     ["tab-skills", "skills", label("skills")], ["assistant-models", "models", t("مدل‌های هوش مصنوعی", "AI models")],
@@ -1642,12 +1660,12 @@ function shell() {
   if (page === "main") return flagshipShell();
   const creator = session?.sessionAdmin || review;
   return `<div class="shell dna-shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}" data-page="${page}"${page === "workspace" ? ` data-workspace="${safe(tab)}"` : ""}>${room()}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
- <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
+ <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(!review && session ? ["business"] : []), ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
  <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${!review ? nav("guide") : ""}${creator ? nav("admin") : ""}</nav>
  <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span><button type="button" class="navbtn" data-action="logout" aria-label="${t("خروج", "Sign out")}">
    ${icon("logout")}<span class="orbit-label">${t("خروج", "Sign out")}</span></button></div></aside>
  <main class="main"${drawerInert(800)}><header class="top dna-topline"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><div class="topname">${dnaWordmark()}<span class="dna-product-page">${page === "guest" ? "" : label(page)}</span></div><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
- <div class="page">${{ main: home, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, meetings: meetingUI.view, plans, admin, guide: guideUI.view }[page]()}${notice()}</div>
+ <div class="page">${{ main: home, business: businessUI.view, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, meetings: meetingUI.view, plans, admin, guide: guideUI.view }[page]()}${notice()}</div>
  <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main></div>`;
 }
 function render() {
@@ -2019,6 +2037,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
         micState = t("متن برای بازبینی آماده است و ارسال نشده است.", "The transcript is ready to review. It has not been sent.");
         return;
       }
+      if (openBusinessRequest(message)) return;
       if (adaptiveIntent(message)) {
         openAdaptiveRequest(message);
         return;
@@ -2084,6 +2103,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
   }
 }
 app.addEventListener("change", (event) => {
+  if (page === "business" && session && !review) businessUI.change(event.target);
   if (event.target.matches("#admin-report-filter [name=period]"))
     event.target.form.querySelector(".report-dates").hidden = event.target.value !== "custom";
 });
@@ -2189,7 +2209,9 @@ app.addEventListener("submit", async (event) => {
         : { title: values.get("title"), id: currentThread?.id });
     return;
   }
+  if (page === "business" && session && !review && form.dataset.businessOperation) return businessUI.submit(form);
   if (form.id === "conversation") {
+    if (!sending && !files.length && openBusinessRequest(draft)) return;
     if (session && !review && !sending && !files.length && adaptiveIntent(draft)) {
       openAdaptiveRequest(draft);
       return;
@@ -2529,6 +2551,7 @@ app.addEventListener("click", async (event) => {
   if (!control) return;
   let action = control.dataset.action;
   feedback = "";
+  if (page === "business" && session && !review && action.startsWith("business-")) return businessUI.click(action);
   if (page === "workspace" && tab === "skills" && session && !review && action.startsWith("personal-"))
     return personalSkillsUI.click(action);
   if (guideActive() && action.startsWith("guide-")) {
@@ -3441,7 +3464,8 @@ app.addEventListener("click", async (event) => {
     drawer = false;
   } else if (action.startsWith("remove-")) files.splice(Number(action.slice(7)), 1);
   else if (["month", "year"].includes(action)) period = action;
-  else if (["main", "voice", "vision", "research", "workspace", "monitor", "studio", "meetings", "plans", "admin", "guide"].includes(action)) {
+  else if (["main", "voice", "vision", "research", "workspace", "monitor", "studio", "meetings", "plans", "admin", "guide", "business"].includes(action)) {
+    if (action === "business" && (!session || review)) return;
     if (action === "meetings" && (review || (!session?.customer && !meetingsAllowed()))) return;
     if (action === "admin" && !review && !session?.sessionAdmin) return;
     if (["vision", "research", "studio"].includes(action) && (review || session?.role !== "creator")) return;
@@ -3503,6 +3527,7 @@ app.addEventListener("click", async (event) => {
   }
   if (action === "logout" && guideActive()) void guideUI.refresh();
   if (page === "main" && action === "main" && session && !historyLoaded) void loadConversation();
+  if (action === "business") void businessUI.load();
   if (action === "monitor" && session && !review) void updateConnector();
   if (action === "studio" && session) {
     const media = studioFocus;
@@ -3531,7 +3556,7 @@ app.addEventListener("input", (event) => {
   if (event.target.id === "draft") {
     draft = event.target.value;
     const send = app.querySelector("#conversation button[type=submit]");
-    if (send) send.disabled = sending || !(session?.chatAvailable || (!review && session && adaptiveIntent(draft)));
+    if (send) send.disabled = sending || !(session?.chatAvailable || (!review && session && (adaptiveIntent(draft) || businessIntent(draft))));
     if (draft.trim() !== retryMessage) {
       retryMessage = null;
       app.querySelector('[data-action="chat-retry"]')?.remove();
@@ -3755,6 +3780,7 @@ function showSession(user) {
     void guideUI.refresh();
   }
   if (privateProjects()) void updateProjects();
+  else if (page === "business") void businessUI.load();
   else if (page === "studio") void updateStudio();
   else if (page === "research") void research.loadProjects();
   else if (page === "meetings" && meetingsAllowed())
@@ -3829,7 +3855,7 @@ window.addEventListener("popstate", async (event) => {
   if (!session || review) return;
   const requester = session;
   const view = event.state?.jarvisView;
-  if (typeof view !== "string" || !Object.hasOwn({ main: 1, workspace: 1, voice: 1, vision: 1, research: 1,
+  if (typeof view !== "string" || !Object.hasOwn({ main: 1, business: 1, workspace: 1, voice: 1, vision: 1, research: 1,
     studio: 1, meetings: 1, guide: 1, plans: 1, monitor: 1, admin: 1 }, view)) return;
   stopAudio();
   textRun?.abort();

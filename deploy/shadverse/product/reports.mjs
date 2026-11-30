@@ -80,7 +80,7 @@ export function openReports(db, stateDir) {
   };
 }
 
-function csvCell(value) {
+export function csvCell(value) {
   const raw = String(value ?? "");
   const escaped = typeof value === "string" && /^(?:[\s\uFEFF]*[=+\-@]|[\t\r\n])/u.test(raw) ? "'" + raw : raw;
   return '"' + escaped.replaceAll('"', '""') + '"';

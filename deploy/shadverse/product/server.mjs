@@ -1,3 +1,5 @@
+import { openBusiness } from "./business-service.mjs";
+import { businessBodyLimit } from "./business-data.mjs";
 import { randomUUID } from "node:crypto";
 import { chmod, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -79,6 +81,9 @@ const conversations = openConversations(db);
 const [documentProcessor, localMedia, localOcr] = customer
   ? [null, null, null] : await Promise.all([loadDocumentProcessor(), loadLocalMedia(), loadLocalOcr()]);
 const actions = openActions(db, (owner) => limits(owner).projects);
+const business = openBusiness(process.env.JARVIS_STATE, documentProcessor);
+const canScheduleBusiness = (user) => entitlements ? entitlements.allowsWorkflows()
+  : user.role === "creator" || Boolean(membership(user.userId)?.limits.workflows);
 const documents = openDocuments(db, documentProcessor, limits, localMedia, localOcr);
 const studio = customer ? null : openStudio(db, documents, documentProcessor, () => guardian.signal("studio"), [], localMedia);
 const meetings = openMeetings(db, actions, documentProcessor);
@@ -187,7 +192,7 @@ const creatorReports = customer ? null : openReports(db, process.env.JARVIS_STAT
 const customerRoutes = new Set([
   "/api/activate", "/api/recover", "/api/login", "/api/logout", "/api/session", "/api/conversation", "/api/conversations",
   "/api/actions", "/api/subscription", "/api/workspace/search", "/api/documents", "/api/memory", "/api/memory/context", "/api/workflows", "/api/integrations",
-  "/api/devices", "/api/personal-skills", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
+  "/api/business", "/api/devices", "/api/personal-skills", "/api/entitlement", "/api/meetings", "/api/meeting-audio", "/api/meeting-pipeline",
 ]);
 if (customerGateway && models) {
   for (const path of ["/api/chat", "/api/conversation/routing"]) customerRoutes.add(path);
@@ -295,7 +300,7 @@ const types = {
 const cookie = (value, age) =>
   `__Host-jarvis=${value}; Path=/; HttpOnly; Secure; SameSite=Strict${age === undefined ? "" : `; Max-Age=${age}`}`;
 function authRedirect(res, path, result, fields = {}) {
-  const destinations = ["main", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor"];
+  const destinations = ["main", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor", "business"];
   const destination = destinations.includes(fields.destination) ? fields.destination : null;
   const params = new URLSearchParams();
   if (destination) params.set("view", destination);
@@ -357,6 +362,7 @@ function runLocalWorkflows() {
     meetingAudio.expire();
     researchHistory?.purge();
     if (!entitlements || entitlements.allowsWorkflows()) workflows.tick();
+    if (!entitlements || entitlements.allowsWorkflows()) void business.tick();
   } catch {
     console.error("Local workflow cycle failed; scheduled work will remain eligible for retry.");
   }
@@ -437,6 +443,26 @@ const server = createServer(async (req, res) => {
         return json(200, { routes: models.forPlan(entitlements.read().plan), routingModes });
       }
       if (path === "/api/session") return json(200, sessionInfo(session));
+      if (path === "/api/business") {
+        const org = url.searchParams.get("org");
+        if (!org) {
+          const list = await business.list(session.userId);
+          if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error:"auth" });
+          return json(list.error ? 503 : 200, { ...list, formats: { ...business.capabilities, schedule:canScheduleBusiness(session) } });
+        }
+        const report = await business.report(session.userId, org, url.searchParams.get("period"), url.searchParams.get("snapshot"));
+        if (report.error) return json(report.error === "business_missing" ? 404 : 503, report);
+        const format = url.searchParams.get("format");
+        if (!format) {
+          if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error:"auth" });
+          return json(200, { ...report, formats: { ...business.capabilities, schedule:canScheduleBusiness(session) } });
+        }
+        const output = await business.export(report, format);
+        if (output.error) return json(400, output);
+        if (getSession(db, req.headers.cookie)?.id !== session.id) return json(401, { error:"auth" });
+        res.writeHead(200, { "Content-Type":output.mime, "Content-Disposition":'attachment; filename="business-report.' + format + '"' });
+        return res.end(output.bytes);
+      }
       if (path === "/api/conversations") {
         if (!customer && session.role !== "creator") return json(403, { error: "forbidden" });
         if (url.search) return json(400, { error: "invalid" });
@@ -720,6 +746,7 @@ const server = createServer(async (req, res) => {
     const managePersonalSkills = path === "/api/personal-skills";
     const manageBootstrap = path === "/api/creator/bootstrap";
     const manageIntegrations = path === "/api/integrations";
+    const manageBusiness = path === "/api/business";
     if (
       chat ||
       manageConversations ||
@@ -746,6 +773,7 @@ const server = createServer(async (req, res) => {
       reviewSkills ||
       managePersonalSkills ||
       manageIntegrations ||
+      manageBusiness ||
       path === "/api/logout"
     ) {
       if (!session) {
@@ -791,7 +819,7 @@ const server = createServer(async (req, res) => {
     if (visionRequest && !vision) return json(503, { error: "vision_unavailable" });
     const chunks = [];
     let length = 0;
-    const maxBody = captureMeeting ? meetingAudioBodyLimit : manageBootstrap
+    const maxBody = manageBusiness ? businessBodyLimit : captureMeeting ? meetingAudioBodyLimit : manageBootstrap
       ? bootstrapBodyLimit
       : visionRequest
         ? visionBodyLimit
@@ -1024,6 +1052,13 @@ const server = createServer(async (req, res) => {
       } finally {
         res.off("close", onClose);
       }
+    }
+    if (manageBusiness) {
+      if (body?.operation === "schedule" && !canScheduleBusiness(session))
+        return json(403, { error:"plan" });
+      if (rateLimit(db, "business/" + session.userId, 100)) return json(429, { error:"limit" });
+      const result = await business.change(session.userId, body);
+      return json(result.error === "business_missing" ? 404 : result.error ? 400 : 200, result);
     }
     if (manageIntegrations) {
       if (body?.connector === mcpConnector) {

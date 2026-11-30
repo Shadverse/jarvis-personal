@@ -512,3 +512,7 @@ F03 targeted regression passed 15 of 15 tests. The dedicated Research suite pass
 
 - The [master specification](MASTER_PRODUCT_SPEC.md) classifies all product capabilities and preserves the existing Creator decisions. The [development checkpoint](DEVELOPMENT_CHECKPOINT.md) records exact continuation and the next local slice.
 - Creators and customers share the private skill lifecycle with owner-selected evidence, revisions, explicit approval, read-only execution, version feedback, template import/export and rollback. OpenClaw installed-skill inventory and all existing live gates remain separate. [Personal skills](deploy/shadverse/product/PERSONAL_SKILLS.md)
+
+## Business Intelligence staging candidate
+
+The private local dashboard and operative limitations are recorded in [Business Intelligence](deploy/shadverse/product/BUSINESS_INTELLIGENCE.md). Live connector, device and provider acceptance remain pending under the [acceptance queue](LIVE_ACCEPTANCE_QUEUE.md).

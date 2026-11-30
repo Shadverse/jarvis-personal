@@ -74,3 +74,7 @@ NGINX_TEST_BINARY="$NGINX_TEST_BINARY" node --test tests/*.test.mjs
 ## Exact next slice
 
 After final Creator visual approval and separate staging authorization, verify the exact Ubuntu 24.04 core deployment with synthetic state, encrypted storage, isolation, ingress and rollback. Qualify the optional local workers individually, with filesystem policy, pinned language assets, CPU/RAM telemetry and temporary-state cleanup. Keep generative media, provider-assisted learning, OpenRouter, physical-device voice and an eventual isolated read-only OpenClaw skill trial as separate acceptance tracks. [Worker prerequisites](deploy/shadverse/product/LOCAL_MEDIA_AND_OCR.md) · [Skill runtime prerequisites](deploy/shadverse/product/SKILL_SECURITY_READINESS.md)
+
+## Business Intelligence and private staging checkpoint
+
+The business candidate continues from the verified luxury source revision. The new dashboard uses private organizations, ledger and operational reporting, deterministic Persian routing, explicit local ingestion and the existing memory, project, skill and entitlement boundaries. See the [functionality](deploy/shadverse/product/BUSINESS_INTELLIGENCE.md), [release readiness](deploy/shadverse/product/BUSINESS_RELEASE_READINESS.md) and [review evidence](deploy/shadverse/product/review/business-release/README.md). Physical-device, approved provider and private deployment acceptance remain separate.

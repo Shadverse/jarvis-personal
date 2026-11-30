@@ -4,7 +4,7 @@ The source snapshot is reproducible. It is a review input for the final release 
 
 ## Build and verify locally
 
-From the pinned repository checkout, run the following with an absolute, unused output directory. The archive uses only committed files from the exact supplied commit. The allowlist excludes worktree state, review images, art tools, generated output, environment files, and private media. Bundled identity geometry is the generic MakeHuman CC0 asset documented in RENDERING.md.
+From the pinned repository checkout, run the following with an absolute, unused output directory. The archive uses only committed files from the exact supplied commit. The allowlist excludes worktree state, review images, art tools, generated output, environment files, and private media. Bundled runtime identity assets include the approved robot and Tehran artwork. No personal face data or account state is packaged.
 
 ```sh
 bash deploy/shadverse/product/release-template/pack.sh FULL_GIT_COMMIT /private/shadverse-review
@@ -55,3 +55,5 @@ Final signing and distribution require a separately accepted visual milestone, a
 - **PROVIDER BLOCKED:** Persian recognition and diarization, visual interpretation, private and public meeting participation, moderation, executable skills and external creative providers. No provider-dependent work can dispatch.
 - **MISSING:** reviewed executable skill runtime and authorized external transcription, diarization, and creative adapters. Billing and customer AI remain disabled.
 - **CREATOR APPROVAL PENDING:** final visual design and release signing. See [visual handoff](VISUAL_HANDOFF.md).
+
+For the current business candidate, use the [business release readiness checklist](BUSINESS_RELEASE_READINESS.md).
