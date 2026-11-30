@@ -109,6 +109,10 @@ test(
     page.setDefaultTimeout(4500);
     const action = (name) => page.locator(`[data-action="${name}"]:visible`);
     async function signIn(name) {
+      const guest = page.locator('[data-action="guest-signin"]');
+      const gate = page.locator("#auth [name=name]");
+      await guest.or(gate).first().waitFor({ state: "visible" });
+      if (await guest.isVisible() && !(await gate.isVisible())) await guest.click();
       await page.locator("#auth [name=name]").fill(name);
       await page.locator("#auth [name=password]").fill(password);
       await page.locator("#auth [type=submit]").click();
@@ -170,12 +174,12 @@ test(
     await action("reminder-save").click();
     await page.locator('[data-action^="reminder-cancel-"]').waitFor();
     state.prepare("UPDATE project_task_reminders SET due=1").run();
-    await action("tab-projects").click();
+    await nav("workspace");
     const acknowledge = page.locator('[data-action^="reminder-ack-"]');
     await acknowledge.click();
     await acknowledge.waitFor({ state: "hidden" });
     const memoryLoaded = page.waitForResponse((res) => res.url().includes("/api/memory?project="));
-    await action("tab-memory").click();
+    await nav("tab-memory");
     assert.equal((await memoryLoaded).status(), 200);
     await page.locator("#item-name").fill("حافظهٔ پروژه");
     const noteSaved = page.waitForResponse(
@@ -222,7 +226,7 @@ test(
     const job = (await (await scheduled).json()).workflows[0];
     assert.equal(job.taskTitle, "وظیفهٔ بازبینی‌شده");
     assert.equal(job.status, "scheduled");
-    await action("tab-files").click();
+    await nav("tab-files");
     const literal = "<script>untrusted</script> سلام";
     await page.locator("#private-document").setInputFiles({
       name: "synthetic.txt",
@@ -267,13 +271,12 @@ test(
     await action("logout").click();
     await signIn("member");
     assert.equal(await page.locator(".turn").count(), 0);
-    await nav("workspace");
     const projects = page.waitForResponse((res) => res.url().endsWith("/api/actions"));
-    await action("tab-projects").click();
+    await nav("workspace");
     assert.deepEqual((await (await projects).json()).projects, []);
     assert.equal(await page.getByText("پروژهٔ آزمایشی", { exact: true }).count(), 0);
     const documents = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/documents");
-    await action("tab-files").click();
+    await nav("tab-files");
     assert.deepEqual((await (await documents).json()).files, []);
     assert.equal(await page.getByText("synthetic.txt", { exact: true }).count(), 0);
   },

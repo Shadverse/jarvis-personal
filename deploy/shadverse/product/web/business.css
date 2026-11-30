@@ -281,3 +281,10 @@
 @media (prefers-reduced-motion:reduce) {
   .business-command .xvi-wave i { animation:none !important; }
 }
+.business-quick { order:-4; padding:10px 12px; }
+.business-quick-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.business-quick-actions button { white-space:normal; min-height:44px; padding:4px 5px; font-size:.82rem; }
+.business-quick-actions .business-crystal-icon { width:19px; height:19px; }
+@media (max-width:660px) {
+  .business-quick-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

@@ -1,3 +1,4 @@
+import { canOpenRoute, knownRoute, navigationGroups, routeAction, routeFor, routes, workspaceTab } from "../routes.mjs";
 import { createBusinessUI } from "./business.js";
 import { businessIntent } from "../business-shared.mjs";
 import { capabilities, modules } from "../capabilities.mjs";
@@ -24,8 +25,11 @@ const standalone =
   location.protocol === "file:" || document.documentElement.hasAttribute("data-standalone");
 const entryPage = standalone || ["/login", "/review"].includes(location.pathname) ? "login" : "guest";
 const entryParams = new URLSearchParams(location.search);
-const resumeView = ["main", "business", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor"]
-  .find((view) => view === entryParams.get("view"));
+function resumeDestination() {
+  const requested = new URL(location.href).searchParams.get("view");
+  return knownRoute(requested) ? requested : null;
+}
+const resumeView = resumeDestination();
 const resumeCapability = resumeView === "guide" && Object.hasOwn(capabilities, entryParams.get("capability") ?? "") ? entryParams.get("capability") : null;
 const gateResult = entryParams.get("result");
 const guideEntry = !standalone && location.pathname === "/guide";
@@ -297,7 +301,7 @@ function openBusinessRequest(message) {
     voiceRetry = voiceDraftReady = false;
     drawer = false;
     page = "business";
-    history.pushState({ jarvisView: page }, "", location.href);
+    routeHistory();
   }
   demoState = "idle";
   micState = "";
@@ -345,16 +349,16 @@ function gatePanel(contextual = false) {
   const context = contextual && (authCapability || authIntent !== "signin")
     ? `<p class="sub">${t("برای ادامه وارد شوید", "Sign in to continue")} · ${safe(authCapability ? guideUI.copy(authCapability)[0] : guestModules()[authIntent].name)}</p>`
     : "";
-  return `<${section} class="gateform glass${contextual ? "" : " dna-gate"}" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="identity">${dnaWordmark()}</div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${recovery ? t("کد یک‌بارمصرف را از اپراتور پس از احراز هویت دریافت کنید.", "Obtain a single-use code from your operator after identity verification.") : activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
+  return `<${section} class="gateform product-gate glass${contextual ? "" : " dna-gate"}" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="identity">${dnaWordmark()}</div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${recovery ? t("کد یک‌بارمصرف را از اپراتور پس از احراز هویت دریافت کنید.", "Obtain a single-use code from your operator after identity verification.") : activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
  <form id="auth" method="post" action="/api/${recovery ? "recover" : activation ? "activate" : "login"}">
  <input type="hidden" name="entry" value="${entryPage}">
- <input type="hidden" name="destination" value="${authCapability ? "guide" : guestModules()[authIntent]?.destination ?? (authIntent === "signin" && !gateResult ? (guideEntry ? "guide" : "main") : resumeView) ?? (guideEntry ? "guide" : "main")}">
+ <input type="hidden" name="destination" value="${authCapability ? "guide" : guestModules()[authIntent]?.destination ?? resumeDestination() ?? (guideEntry ? "guide" : "main")}">
  <input type="hidden" name="capability" value="${safe(authCapability ?? resumeCapability ?? "")}">
  <input type="hidden" name="language" value="${lang}">
  ${field("name", t("نام کاربری", "Username"), "text", "user", "username", "jarvis.user")}
  ${field("password", recovery ? t("رمز عبور جدید", "New password") : t("رمز عبور", "Password"), reveal ? "text" : "password", "lock", activation || recovery ? "new-password" : "current-password", "••••••••••••")}
  ${activation || recovery ? field("code", recovery ? t("کد بازیابی", "Recovery code") : t("کد ثبت‌نام", "Registration code"), "password", "key", "off", "•••• ••••")
-  : `<label><input type="checkbox" name="remember"> ${t("من را در این دستگاه خصوصی به خاطر بسپار (۷ روز)", "Remember me on this private device (7 days)")}</label>`}
+  : `<label class="remember-device"><input type="checkbox" name="remember"> ${t("من را در این دستگاه خصوصی به خاطر بسپار (۷ روز)", "Remember me on this private device (7 days)")}</label>`}
  ${notice()}<button class="primary" type="submit">${recovery ? t("تغییر رمز عبور", "Reset password") : activation ? t("فعال‌سازی", "Activate") : t("ورود به جارویس شادوِرس", "Sign in to SHADVERSE JARVIS")}</button></form>
  <div class="gateactions">${activation || recovery ? button("auth-back", t("بازگشت به ورود", "Back to sign in"), "textbtn")
   : button("activation", t("فعال‌سازی با کد ثبت‌نام", "Activate with a registration code"), "textbtn") +
@@ -420,10 +424,6 @@ const meetingUI = createMeetingUI({
   user: () => session, active: () => page === "meetings", render,
   show: (message) => { feedback = message; }, onAuth: returnToGate,
 });
-function nav(k) {
-  const selected = k === page;
-  return `<button type="button" class="navbtn${selected ? " selected" : ""}" data-action="${k}"${selected ? ' aria-current="page"' : ""} aria-label="${safe(label(k))}">${crystalIcon(pageGlyph[k])}<span class="orbit-label">${label(k)}</span></button>`;
-}
 const starters = () => ({
   summarize: [
     t("خلاصه‌سازی متن", "Summarize text"),
@@ -726,7 +726,8 @@ function syncVoice() {
   if (portrait) portrait.dataset.state = demoState;
   head?.setState(demoState);
   stage.querySelector("#state-title").textContent =
-    page === "business" && demoState === "disconnected" ? t("گزارش محلی", "Local reporting")
+    demoState === "disconnected" && !review
+      ? page === "business" ? t("گزارش محلی", "Local reporting") : t("مدل گفت‌وگو در دسترس نیست", "Chat model unavailable")
       : voiceRun && demoState === "speaking" ? t("در حال صحبت", "Speaking") : t(...voiceStates[demoState]);
   for (const b of stage.querySelectorAll(".modes button"))
     b.setAttribute("aria-pressed", String(b.dataset.action === "demo-" + demoState));
@@ -998,6 +999,7 @@ function openAdaptiveRequest(message) {
   personalSkillsUI.prepare(message.trim().slice(0, 500), project);
   page = "workspace";
   tab = "skills";
+  routeHistory();
   render();
   void personalSkillsUI.load();
   app.querySelector("#adaptive-request [name=request]")?.focus();
@@ -1007,10 +1009,9 @@ function space() {
   const add = tab === "projects" || tab === "memory";
   const editing = workspaceMemory() && visibleNotes().find((note) => note.id === editingNote);
   return (
-    title("workspace") +
-    `<div class="orbit-workspace">
- <aside class="surface stack orbit-spaces"><h2>${label("workspace")}</h2><div class="seg">${["history", "projects", "memory", "files", "gallery", ...(session && !review ? ["skills"] : [])].map((k) =>
-   button("tab-" + k, icon(glyph[k]) + label(k), tab === k ? "on" : "")).join("")}</div></aside>
+    title(tab) +
+    `<div class="orbit-workspace product-workspace">${review ? `<div class="seg">${["history", "projects", "memory", "files", "gallery"].map(k =>
+      button("tab-" + k, label(k))).join("")}</div>` : ""}
  <div class="orbit-workspace-content">${tab === "skills" && session && !review ? personalSkillsUI.view() : `${projectTasks()}<section class="surface stack">
  <h2>${label(tab)}</h2><p class="sub">${privateProjects() ? t("پروژه‌های خصوصی در حساب شما ذخیره می‌شوند.", "Private projects stay in your account.") : workspaceMemory()
    ? t("تنها یادداشت‌هایی که خودتان ذخیره می‌کنید در حساب شما می‌مانند.", "Only notes you save explicitly stay in your account.")
@@ -1160,10 +1161,11 @@ function studio() {
   const jobs = (data?.jobs ?? []).filter(({ state }) => !studioAssetsOnly || state === "completed");
   return title("studio") + `<div class="dna-studio-workbench">
     <section class="surface stack dna-studio-routes">
-    <h2>${t("مسیرهای تولید خلاق", "Creative generation routes")}</h2>
+    <h2>${t("دسترسی به تولید خلاق", "Creative generation access")}</h2>
     ${button("studio-refresh", t("به‌روزرسانی", "Refresh"), "outline", Boolean(studioPending))}
-    ${data ? `<ul>${Object.entries(labels).map(([capability, label]) => `<li>${label} · ${providers.some((p) => p.capability === capability)
-      ? t("مسیر مصوب دارد", "Approved route available") : t("ارائه‌دهندهٔ مصوب ندارد", "No approved provider")}</li>`).join("")}</ul>` : ""}
+    ${data ? `<details><summary>${t("دسترسی تصویر، ویدئو، صدا و موسیقی", "Image, video, audio and music availability")}</summary>
+      <ul>${Object.entries(labels).map(([capability, label]) => `<li>${label} · ${providers.some((p) => p.capability === capability)
+      ? t("مسیر مصوب دارد", "Approved route available") : t("ارائه‌دهندهٔ مصوب ندارد", "No approved provider")}</li>`).join("")}</ul></details>` : ""}
     </section><section class="surface stack dna-studio-editor">
     <h2>${t("آماده‌سازی و ویرایش", "Preparation and editing")}</h2>
     ${edits.map(({ capability, formats }) => {
@@ -1363,13 +1365,16 @@ function adminOverview() {
       <dd><bdi>${safe(String(value))}</bdi></dd></div>`).join("")}</dl>
     <p>${t("هزینهٔ واقعی ارائه‌دهنده و درآمد ناموجودند.", "Actual provider spend and revenue are unavailable.")}</p></section>
     <section id="admin-plans" class="surface stack"><h2>${t("طرح‌های اشتراک", "Subscription plans")}</h2>
-      ${Object.entries(plans).map(([id, limits]) => `<p><bdi>${safe(id.toUpperCase())}</bdi> ·
-        ${t("حساب‌های تخصیص‌یافته", "Assigned accounts")} ${report.accounts.byPlan.find(({ plan }) => plan === id)?.count ?? 0} ·
-        ${t("فعال ماهانه", "Active monthly")} ${report.accounts.activeTerms.find(({ plan, term }) => plan === id && term === "monthly")?.count ?? 0} ·
-        ${t("فعال سالانه", "Active annual")} ${report.accounts.activeTerms.find(({ plan, term }) => plan === id && term === "annual")?.count ?? 0} ·
-        ${limits.projects} ${t("پروژه", "projects")} · ${limits.notes} ${t("یادداشت", "notes")} ·
-        ${limits.files} ${t("فایل", "files")} · ${limits.storageBytes / 1048576} MiB ·
-        ${limits.meetings ? t("جلسات و پیگیری", "Meetings and follow-ups") : t("فضای کار پایه", "Basic workspace")}</p>`).join("")}
+      <div class="product-plan-grid">${Object.entries(plans).map(([id, limits]) => `<article class="product-plan">
+        <h3 dir="ltr">${safe(id.toUpperCase())}</h3>
+        <dl>
+          <div><dt>${t("حساب‌های تخصیص‌یافته", "Assigned accounts")}</dt><dd>${report.accounts.byPlan.find(({ plan }) => plan === id)?.count ?? 0}</dd></div>
+          <div><dt>${t("فعال ماهانه", "Active monthly")}</dt><dd>${report.accounts.activeTerms.find(({ plan, term }) => plan === id && term === "monthly")?.count ?? 0}</dd></div>
+          <div><dt>${t("فعال سالانه", "Active annual")}</dt><dd>${report.accounts.activeTerms.find(({ plan, term }) => plan === id && term === "annual")?.count ?? 0}</dd></div>
+          <div><dt>${t("پروژه / یادداشت / فایل", "Projects / notes / files")}</dt><dd><bdi>${limits.projects} / ${limits.notes} / ${limits.files}</bdi></dd></div>
+          <div><dt>${t("فضای ذخیره‌سازی", "Storage")}</dt><dd><bdi>${limits.storageBytes / 1048576} MiB</bdi></dd></div>
+        </dl><p>${limits.meetings ? t("جلسات و پیگیری", "Meetings and follow-ups") : t("فضای کار پایه", "Basic workspace")}</p>
+      </article>`).join("")}</div>
       <p>${t("مشتریان تجاری به سرویس مستقل و مسیر مدل تأییدشده نیاز دارند. پرداخت بسته است.", "Commercial customers require isolated runtimes and approved model routes. Payments are closed.")}</p>
     </section>`;
 }
@@ -1579,7 +1584,7 @@ function admin() {
       ${route.requestsRemaining !== null ? `<span>${t("سهمیهٔ محلی باقی‌مانده", "Remaining local request quota")} · <bdi>${route.requestsRemaining}</bdi></span>` : ""}
       ${route.eligible ? button("model-" + (route.paused ? "resume-" : "pause-") + route.id, route.paused ? t("ازسرگیری", "Resume") : t("توقف", "Pause")) : ""}</div>`).join("")}`;
   return (
-    `<div class="nexus-dashboard">${commandCenter ? `<aside class="nexus-rail"><h2>${label("admin")}</h2>
+    `<div class="nexus-dashboard">${commandCenter ? `<aside class="nexus-rail product-admin-tools">
       <div role="group" aria-label="${t("بخش‌های مدیریت", "Administration sections")}">
       ${sections.map(([id, caption], i) => button("admin-section-" + id, icon(["core","user","plan","key","wave","shield","memory","clock","layers"][i]) + caption)).join("")}</div></aside>` : ""}
       <div class="nexus-content">${title("admin")}` +
@@ -1616,8 +1621,8 @@ function admin() {
         · ${safe(row.target ?? "—")} · ${accountDate(row.recorded)}</bdi></p>`).join("")}</section>` + deviceUI.admin() + bootstrapUI.view() + (commandCenter ? reportPanel() : "") + "</div></div>"
   );
 }
-function flagshipLink(action, glyph, text) {
-  return `<button type="button" class="xvi-crystal xvi-link" data-action="${action}"${action === page ? ' aria-current="page"' : ""}>
+function flagshipLink(action, glyph, text, selected = false) {
+  return `<button type="button" class="xvi-crystal xvi-link" data-action="${action}"${selected ? ' aria-current="page"' : ""}>
     ${crystalIcon(glyph)}<span>${text}</span>
   </button>`;
 }
@@ -1652,36 +1657,40 @@ function flagshipDock() {
     ${flagshipLink("tab-memory", "memory", label("memory"))}
   </div>`;
 }
-function flagshipShell() {
+function routeHistory(replace = false) {
+  if (review || standalone || !session) return;
+  const view = routeFor(page, tab);
+  if (!knownRoute(view) || (!replace && history.state?.jarvisView === view)) return;
+  const url = new URL(location.href);
+  url.pathname = "/";
+  url.searchParams.delete("flow");
+  url.searchParams.delete("result");
+  if (view === "main") url.searchParams.delete("view"); else url.searchParams.set("view", view);
+  if (view !== "guide") url.searchParams.delete("capability");
+  history[replace ? "replaceState" : "pushState"]({ jarvisView: view }, "", url);
+}
+function shell() {
   const creator = flagshipCreator();
-  const rail = [
-    ["main", "home", t("دستیار", "Assistant")], ["workspace", "workspace", label("workspace")],
-    ...(!review && session ? [["business", "workspace", label("business")]] : []),
-    ...(creator ? [["studio", "studio", t("استودیوی خلاق", "Creative Studio")]] : []),
-    ["tab-projects", "projects", label("projects")], ["tab-memory", "memory", label("memory")],
-    ["tab-skills", "skills", label("skills")], ["assistant-models", "models", t("مدل‌های هوش مصنوعی", "AI models")],
-    ...(session?.sessionAdmin || review ? [["admin", "admin", label("admin")]] : []),
-    ["monitor", "settings", t("تنظیمات", "Settings")],
-  ];
-  const more = [
-    ["voice", "audio", label("voice")],
-    ...(creator ? [["vision", "image", label("vision")], ["research", "research", label("research")],
-      ["studio-audio", "audio", t("ویرایش صدا", "Audio editing")]] : []),
-    ...(!review && (meetingsAllowed() || session?.customer) ? [["meetings", "audio", label("meetings")]] : []),
-    ["tab-files", "documents", t("اسناد", "Documents")],
-    ["plans", "tools", label("plans")],
-    ...(!review ? [["guide", "documents", label("guide")]] : []),
-  ];
-  return `<div class="shell xvi-shell">
+  const flagship = page === "main";
+  const current = routeFor(page, tab);
+  const group = (index) => navigationGroups[index].filter(id => canOpenRoute(id, session, review)).map(id =>
+    flagshipLink(routeAction(id), routes[id].glyph, label(routes[id].label ?? id), id === current)).join("");
+  const content = flagship
+    ? voice() + notice() + `<section id="assistant-chat" aria-label="${t("گفت‌وگوی متنی", "Text conversation")}">${home()}</section>`
+    : { business: businessUI.view, voice, vision: vision.view, research: research.view, workspace: space,
+      monitor, studio, meetings: meetingUI.view, plans, admin, guide: guideUI.view }[page]() + notice();
+  return `<div class="shell xvi-shell product-shell${flagship ? "" : " dna-shell product-interior" + (page === "voice" ? " voice-shell" : " orbit-shell") + (page === "admin" ? " nexus-shell" : "")}" data-page="${page}"${page === "workspace" ? ` data-workspace="${safe(tab)}"` : ""}>
+    ${flagship ? "" : room()}
     <button type="button" class="scrim ${drawer ? "open" : ""}" data-action="menu" aria-label="${t("بستن منو", "Close menu")}"></button>
     <aside id="product-navigation" class="rail xvi-rail xvi-crystal${drawer ? " open" : ""}">
       ${button("menu", icon("close"), "iconbtn drawerclose")}
       <div class="xvi-rail-title"><strong dir="ltr">JARVIS</strong><span>${t("دستیار هوشمند شادوِرس", "SHADVERSE AI assistant")}</span></div>
-      <nav aria-label="${t("پیمایش اصلی", "Primary navigation")}">${rail.map((item) => flagshipLink(...item)).join("")}</nav>
+      <nav aria-label="${t("پیمایش اصلی", "Primary navigation")}">${group(0)}</nav>
       <details class="xvi-more" open><summary>${t("بخش‌های بیشتر", "More sections")}</summary>
-        <nav aria-label="${t("بخش‌های بیشتر", "More sections")}">${more.map((item) => flagshipLink(...item)).join("")}</nav>
+        <nav aria-label="${t("بخش‌های بیشتر", "More sections")}">${group(1)}</nav>
       </details>
-      <div class="xvi-signature">${signature()}<small dir="ltr">SHADVERSE ©</small></div>
+      <div class="xvi-signature">${signature()}<small dir="ltr">SHADVERSE ©</small>
+        <bdi>${review ? previewLabel() : safe(session.name)}</bdi></div>
       ${button("logout", icon("logout") + t("خروج", "Sign out"), "xvi-crystal xvi-signout")}
     </aside>
     <main class="main xvi-main"${drawerInert(1050)}>
@@ -1700,22 +1709,10 @@ function flagshipShell() {
           ${language()}
         </div>
       </header>
-      <div class="page">${voice()}${notice()}<section id="assistant-chat" aria-label="${t("گفت‌وگوی متنی", "Text conversation")}">${home()}</section></div>
+      <div class="page" id="product-content" tabindex="-1">${content}</div>
       <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer>
     </main>
   </div>`;
-}
-function shell() {
-  if (page === "main") return flagshipShell();
-  const creator = session?.sessionAdmin || review;
-  return `<div class="shell dna-shell${page === "voice" ? " voice-shell" : " orbit-shell"}${page === "admin" ? " nexus-shell" : ""}" data-page="${page}"${page === "workspace" ? ` data-workspace="${safe(tab)}"` : ""}>${room()}<button class="scrim ${drawer ? "open" : ""}" aria-label="${t("بستن منو", "Close menu")}" data-action="menu"></button><aside id="product-navigation" class="rail glass ${drawer ? "open" : ""}">${button("menu", icon("close"), "iconbtn drawerclose")}${brand()}
- <nav class="navgroup"><small>${t("محیط شخصی", "Personal space")}</small>${["main", "voice", ...(!review && session ? ["business"] : []), ...(session?.role === "creator" && !review ? ["vision", "research", "studio"] : []), "workspace", ...(!review && (meetingsAllowed() || session?.customer) ? ["meetings"] : []), "monitor"].map(nav).join("")}</nav>
- <nav class="navgroup"><small>${t("حساب کاربری", "Account")}</small>${nav("plans")}${!review ? nav("guide") : ""}${creator ? nav("admin") : ""}</nav>
- <div class="railbottom"><span class="pill">${icon("user")}${review ? previewLabel() : `<bdi>${safe(session.name)}</bdi>`}</span><button type="button" class="navbtn" data-action="logout" aria-label="${t("خروج", "Sign out")}">
-   ${icon("logout")}<span class="orbit-label">${t("خروج", "Sign out")}</span></button></div></aside>
- <main class="main"${drawerInert(800)}><header class="top dna-topline"><div class="topstart">${button("menu", icon("menu"), "iconbtn mobilemenu")}</div><div class="topname">${dnaWordmark()}<span class="dna-product-page">${page === "guest" ? "" : label(page)}</span></div><div class="topactions">${review ? `<span class="pill">${previewLabel()}</span>` : ""}${language()}</div></header>
- <div class="page">${{ main: home, business: businessUI.view, voice, vision: vision.view, research: research.view, workspace: space, monitor, studio, meetings: meetingUI.view, plans, admin, guide: guideUI.view }[page]()}${notice()}</div>
- <footer class="footnote"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main></div>`;
 }
 function render() {
   const search = app.querySelector("#guide-search");
@@ -1733,6 +1730,9 @@ function render() {
   if (page !== "research" && app.querySelector("#research-title")) research.close();
   const commandInput = page === "business" && document.activeElement?.id === "business-draft" ? document.activeElement : null;
   const commandSelection = commandInput ? [commandInput.selectionStart,commandInput.selectionEnd] : null;
+  const oldProductRail = app.querySelector(".product-shell .xvi-rail");
+  const railPosition = oldProductRail?.scrollTop ?? 0;
+  const moreOpen = oldProductRail?.querySelector(".xvi-more")?.open ?? true;
   const businessPanels = page === "business" ? [...app.querySelectorAll("[data-business-panel][open]")].map(panel => panel.id) : [];
   const old = app.querySelector(".portrait");
   if (old?.dataset.renderer)
@@ -1766,6 +1766,11 @@ function render() {
   else if (keepDetail) app.querySelector("#guide-detail-title")?.focus({ preventScroll: true });
   else if (keepTitle) app.querySelector("#guide-title")?.focus({ preventScroll: true });
 
+  const newProductRail = app.querySelector(".product-shell .xvi-rail");
+  if (newProductRail) {
+    newProductRail.querySelector(".xvi-more").open = moreOpen;
+    newProductRail.scrollTop = railPosition;
+  }
   if (commandSelection) {
     const next = app.querySelector("#business-draft");
     next?.focus({ preventScroll:true });
@@ -2660,8 +2665,8 @@ app.addEventListener("click", async (event) => {
       app.querySelector('nav [data-action="main"]')?.click();
       app.querySelector("#draft")?.focus();
     } else if (targetTab) {
-      tab = targetTab;
-      app.querySelector('nav [data-action="workspace"]')?.click();
+      app.querySelector('nav [data-action="' + routeAction(routeFor("workspace", targetTab)) + '"]')?.click();
+      routeHistory();
     } else if (destination && destination !== "guide") {
       app.querySelector(`nav [data-action="${destination}"]`)?.click();
     }
@@ -3087,6 +3092,7 @@ app.addEventListener("click", async (event) => {
         if (session === requester && workspaceDocuments() && documentPreview === preview) {
           const extension = preview.name.split(".").at(-1).toLowerCase();
           page = "vision";
+          routeHistory();
           render();
           await vision.choose(new File([bytes], preview.name, { type: "image/" + (extension === "jpg" ? "jpeg" : extension) }));
         }
@@ -3116,23 +3122,28 @@ app.addEventListener("click", async (event) => {
     query = "";
     if (row.kind === "meeting") {
       page = "meetings";
+      routeHistory();
       render();
       await meetingUI.load({ id: row.id });
     } else if (row.kind === "research") {
       page = "research";
+      routeHistory();
       render();
       await research.loadProjects();
     } else if (row.kind === "conversation") {
       page = "main";
       selectConversation({ id: row.id, title: row.title, projectId: row.projectId });
+      routeHistory();
       render();
     } else if (row.kind === "file") {
       tab = "files";
+      routeHistory();
       render();
       if (loadedDocumentScope !== memoryScope()) await updateDocuments();
       if (workspaceDocuments() && memoryScope() === row.projectId) await updateDocuments({ operation: "view", id: row.id });
     } else if (row.kind === "note") {
       tab = "memory";
+      routeHistory();
       render();
       await loadWorkspaceMemory();
     } else {
@@ -3175,6 +3186,7 @@ app.addEventListener("click", async (event) => {
     if (!selected) return;
     page = "workspace";
     tab = "skills";
+    routeHistory();
     render();
     await personalSkillsUI.click("personal-open-" + selected.id);
     await personalSkillsUI.load();
@@ -3233,6 +3245,7 @@ app.addEventListener("click", async (event) => {
       rankedMemory = null;
       selectedMemory = { text: note.text, ref: { id: note.id, updated: note.updated, projectId: memoryScope() } };
       page = "main";
+      routeHistory();
       render();
       app.querySelector("#draft")?.focus();
     } else if (noteAction[1] === "edit") {
@@ -3408,6 +3421,7 @@ app.addEventListener("click", async (event) => {
   if (privateProjects() && taskView && action === "task-project-chat" && !sending) {
     activeProject = taskView.name;
     page = "main";
+    routeHistory();
     render();
     if (!conversationThreads) await updateConversationCatalog("search", { query: "" });
     app.querySelector("#thread-create input")?.focus();
@@ -3428,11 +3442,16 @@ app.addEventListener("click", async (event) => {
       page = "main";
     }
     query = "";
+    routeHistory();
     render();
     if (workspaceDocuments() && loadedDocumentScope !== memoryScope()) void updateDocuments();
     return;
   }
-  if (page === "main" && ["assistant-chat", "assistant-models"].includes(action)) {
+  if (session && ["assistant-chat", "assistant-models"].includes(action)) {
+    if (page !== "main") {
+      app.querySelector('nav [data-action="main"]')?.click();
+      routeHistory();
+    }
     if (drawer) {
       drawer = false;
       render();
@@ -3489,6 +3508,8 @@ app.addEventListener("click", async (event) => {
     stopAudio();
     clearWorkspace();
     page = entryPage;
+    if (!standalone) history.replaceState(null, "", entryPage === "login" ? "/login" : guideEntry ? "/guide" : "/");
+
     authIntent = authCapability = null;
     activation = recovery = false;
     reveal = false;
@@ -3546,19 +3567,17 @@ app.addEventListener("click", async (event) => {
       if (activeVoice()) syncVoice();
     }
     return;
-  } else if (action.startsWith("tab-")) {
+  } else if (workspaceTab(action)) {
     stopAudio();
     query = "";
-    tab = action.slice(4);
+    tab = workspaceTab(action);
     page = "workspace";
     drawer = false;
   } else if (action.startsWith("remove-")) files.splice(Number(action.slice(7)), 1);
   else if (["month", "year"].includes(action)) period = action;
-  else if (["main", "voice", "vision", "research", "workspace", "monitor", "studio", "meetings", "plans", "admin", "guide", "business"].includes(action)) {
-    if (action === "business" && (!session || review)) return;
-    if (action === "meetings" && (review || (!session?.customer && !meetingsAllowed()))) return;
-    if (action === "admin" && !review && !session?.sessionAdmin) return;
-    if (["vision", "research", "studio"].includes(action) && (review || session?.role !== "creator")) return;
+  else if (action === "workspace" || (knownRoute(action) && !routes[action].tab)) {
+    if (!canOpenRoute(action, session, review)) return;
+    if (action === "workspace") tab = routes.workspace.tab;
     stopAudio();
     demoState = "idle";
     micState = "";
@@ -3612,8 +3631,12 @@ app.addEventListener("click", async (event) => {
   }
   render();
   if (action === "menu") app.querySelector(drawer ? ".rail .drawerclose" : ".mobilemenu")?.focus();
-  if (event.isTrusted && session && action === page && history.state?.jarvisView !== page) {
-    history.pushState({ jarvisView: page }, "", location.href);
+  if (event.isTrusted && session && (action === page || workspaceTab(action))) {
+    routeHistory();
+    if (control.closest("#product-navigation")) {
+      app.querySelector("#product-content")?.focus({ preventScroll: true });
+      scrollTo(0, 0);
+    }
   }
   if (action === "guide") {
     app.querySelector("#guide-title")?.focus();
@@ -3838,7 +3861,21 @@ app.addEventListener("change", async (event) => {
     render();
   }
 });
+const drawerViewport = window.visualViewport;
+function syncDrawerViewport() {
+  if (drawerViewport) document.documentElement.style.setProperty("--product-viewport", drawerViewport.height + "px");
+}
+drawerViewport?.addEventListener("resize", syncDrawerViewport);
+syncDrawerViewport();
 document.addEventListener("keydown", (event) => {
+  if (drawer && event.key === "Tab") {
+    const controls = [...app.querySelectorAll("#product-navigation :is(button:not(:disabled), summary)")].filter(item => item.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (first && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
   if (event.key === "Escape" && drawer) {
     drawer = false;
     render();
@@ -3854,7 +3891,7 @@ function useGuideDraft() {
 }
 function showSession(user) {
   if (session) return;
-  const destination = authCapability ? "guide" : guestModules()[authIntent]?.destination ?? resumeView ?? (guideEntry ? "guide" : "main");
+  const destination = authCapability ? "guide" : guestModules()[authIntent]?.destination ?? resumeDestination() ?? (guideEntry ? "guide" : "main");
   const capability = authCapability ?? resumeCapability;
   clearWorkspace();
   session = user;
@@ -3865,13 +3902,11 @@ function showSession(user) {
   reveal = false;
   drawer = false;
   feedback = "";
-  const canOpen = destination === "meetings"
-    ? user.role === "creator" || user.customer || user.membership?.limits.meetings
-    : !["vision", "studio", "research"].includes(destination) || user.role === "creator";
-  page = canOpen ? destination : "main";
-  if (page !== destination) feedback = t("این بخش به دسترسی Creator نیاز دارد.", "This section requires Creator access.");
-  if (page === "workspace") tab = "projects";
-  history.replaceState({ jarvisView: page }, "", location.href);
+  const allowed = canOpenRoute(destination, user);
+  page = allowed ? (routes[destination].tab ? "workspace" : destination) : "main";
+  if (!allowed) feedback = t("این بخش در حساب شما در دسترس نیست.", "This section is unavailable to your account.");
+  if (page === "workspace") tab = routes[destination].tab;
+  routeHistory(true);
   if (page === "guide" && capability) guideUI.select(capability);
   render();
   if (page === "guide") {
@@ -3879,6 +3914,10 @@ function showSession(user) {
     void guideUI.refresh();
   }
   if (privateProjects()) void updateProjects();
+  else if (workspaceMemory()) void loadWorkspaceMemory();
+  else if (workspaceDocuments()) void updateDocuments();
+  else if (page === "workspace" && tab === "skills") { void updateProjects(); void personalSkillsUI.load(); }
+  else if (page === "admin") app.querySelector('nav [data-action="admin"]')?.click();
   else if (page === "business") void businessUI.load();
   else if (page === "studio") void updateStudio();
   else if (page === "research") void research.loadProjects();
@@ -3954,15 +3993,20 @@ window.addEventListener("popstate", async (event) => {
   if (!session || review) return;
   const requester = session;
   const view = event.state?.jarvisView;
-  if (typeof view !== "string" || !Object.hasOwn({ main: 1, business: 1, workspace: 1, voice: 1, vision: 1, research: 1,
-    studio: 1, meetings: 1, guide: 1, plans: 1, monitor: 1, admin: 1 }, view)) return;
+  if (!knownRoute(view)) return;
   stopAudio();
   textRun?.abort();
   try {
     const current = await api("session");
     if (requester !== session || history.state?.jarvisView !== view) return;
     Object.assign(requester, current);
-    app.querySelector('nav [data-action="' + view + '"]')?.click();
+    if (!canOpenRoute(view, requester)) {
+      app.querySelector('nav [data-action="main"]')?.click();
+      routeHistory(true);
+      return;
+    }
+    app.querySelector('nav [data-action="' + routeAction(view) + '"]')?.click();
+    scrollTo(0, 0);
   } catch (error) {
     if (requester === session && error.message === "auth") returnToGate();
   }

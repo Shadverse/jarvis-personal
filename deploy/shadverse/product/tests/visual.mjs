@@ -142,7 +142,7 @@ try {
     }
     await nav("workspace");
     await snap("workspace");
-    await page.click("[data-action=tab-gallery]");
+    await nav("tab-gallery");
     await page.locator("#search").fill("تصویر");
     await nav("monitor");
     assert.equal(await page.locator(".portrait").count(), 0);

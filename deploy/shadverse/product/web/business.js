@@ -19,6 +19,8 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
   const options = (map, selected) => Object.entries(map).map(([id,caption]) => option(id,caption,selected)).join("");
   const time = (value) => new Date(value).toISOString().slice(0,16).replace("T"," ") + " UTC";
   const id = "business-center";
+  const currencyName = (currency) => currency === "IRR" ? t("ریال ایران","Iranian rial") : currency;
+  const quickKinds = ["income","expense","receivable","payable"];
   function size(value, kind) {
     if (value == null) return "—";
     const money = !["completed","tasks","activity"].includes(kind);
@@ -37,6 +39,7 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
         const changed = await api("business",change);
         if (!valid()) return;
         if (change.operation === "create") org = changed.id;
+        if (change.operation === "entry") error = t("ثبت شد. گزارش به‌روز شد.","Entry saved. Report refreshed.");
         snapshot = "";
       }
       const list = await api("business");
@@ -140,7 +143,7 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
     }).join("")}</div>`;
     const metricsStrip = `<div class="business-metrics">${["income","expense","profit","receivable","payable"].map(key =>
       `<article class="business-glass business-metric" data-metric="${key}"><h3>${businessIcon(glyphs[key])}${map[key]}</h3>
-      <strong><bdi>${size(current[key],key)}</bdi></strong><bdi>${safe(r.organization.currency)}</bdi></article>`).join("")}</div>`;
+      <strong><bdi>${size(current[key],key)}</bdi></strong><bdi>${safe(currencyName(r.organization.currency))}</bdi></article>`).join("")}</div>`;
     const ratio = previous.income > 0 ? (current.income - previous.income) / previous.income * 100 : null;
     const comparison = ratio === null ? "—" : new Intl.NumberFormat(document.documentElement.lang, {
       style:"percent", maximumFractionDigits:1, signDisplay:"exceptZero",
@@ -187,14 +190,21 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       ${form("save","",t("ذخیرهٔ گزارش جاری","Save current report"))}
       ${formats?.schedule ? form("schedule",select("period",t("تناوب","Cadence"),options(periods(),period)),t("زمان‌بندی گزارش محلی","Schedule local report")) : `<p>${t("زمان‌بندی در طرح فعلی فعال نیست.","Scheduling is unavailable in the current plan.")}</p>`}
       ${r.schedule ? button("business-cancel-schedule",t("لغو زمان‌بندی","Cancel schedule")) : ""}`);
-    const overview = dock + `<div class="business-overview">${metricsStrip}${performance}</div>` + operational;
+    const quick = snapshot ? "" : `<section class="business-glass business-quick">
+      <h2>${t("ثبت سریع","Quick entry")}</h2><div class="business-quick-actions">
+      ${quickKinds.map(kind => button("business-entry-"+kind, businessIcon(glyphs[kind]) +
+         t("ثبت " + map[kind], "Record " + map[kind].toLowerCase()), "outline", busy)).join("")}</div></section>`;
+    const overview = quick + dock + `<div class="business-overview">${metricsStrip}${performance}</div>` + operational;
     if (snapshot) return layout(overview + table + history);
     const projects = form("project",select("project",t("پیوند پروژه","Project link"),
       option("",t("بدون پروژه","No project"),r.organization.project) + (r.availableProjects ?? []).map(row => option(row.id,row.name,r.organization.project)).join("")),
       t("ذخیرهٔ پیوند","Save link"));
     const records = panel("ledger",t("ثبت مالی و دفتر عملیات","Financial entries and ledger"),`
       ${form("entry", select("kind",t("نوع","Type"),kinds.map(kind=>option(kind,map[kind])).join("")) +
-        text("date",t("تاریخ (YYYY-MM-DD)","Date (YYYY-MM-DD)"),10) + text("amount",t("مبلغ یا دقیقه","Amount or minutes"),14) +
+        `<label>${t("تاریخ","Date")}<input type="date" name="date" value="${new Date().toISOString().slice(0,10)}" required></label>
+        <label>${t("مبلغ (ریال برای حساب ریالی) یا دقیقهٔ فعالیت", "Amount in account currency or activity minutes")}
+        <input name="amount" inputmode="decimal" maxlength="14" dir="ltr" required></label>` +
+        (r.organization.currency === "IRR" ? `<p class="sub">${t("مبالغ را به ریال وارد کنید. هر تومان ۱۰ ریال است.","Enter Iranian rials. One toman equals ten rials.")}</p>` : "") +
         text("title",t("شرح","Description"),160),t("ثبت دستی","Add entry"))}
       ${r.entries.slice(0,100).map(row => `<div class="work-row"><bdi>${row.date} · ${map[row.kind]} · ${size(row.minor,row.kind)} · ${safe(row.title)} · ${sourceMap[row.source]}</bdi>
         ${!row.settled && ["receivable","payable"].includes(row.kind) ? button("business-settle-"+row.id,t("ثبت تسویه","Mark settled"),"outline",busy) : ""}</div>`).join("")}
@@ -247,6 +257,17 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       void load();
     },
     click(action) {
+      const kind = action.startsWith("business-entry-") ? action.slice(15) : null;
+      if (quickKinds.includes(kind)) {
+        const ledger = document.getElementById("business-ledger");
+        const form = ledger?.querySelector('form[data-business-operation="entry"]');
+        if (!form || busy) return;
+        ledger.open = true;
+        form.elements.kind.value = kind;
+        form.elements.amount.focus({ preventScroll:true });
+        form.scrollIntoView({ block:"center" });
+        return;
+      }
       if (action.startsWith("business-jump-")) {
         const target = document.getElementById("business-" + action.slice(14));
         if (!target) return;

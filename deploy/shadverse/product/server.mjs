@@ -1,3 +1,4 @@
+import { knownRoute } from "./routes.mjs";
 import { openBusiness } from "./business-service.mjs";
 import { businessBodyLimit } from "./business-data.mjs";
 import { randomUUID } from "node:crypto";
@@ -300,8 +301,7 @@ const types = {
 const cookie = (value, age) =>
   `__Host-jarvis=${value}; Path=/; HttpOnly; Secure; SameSite=Strict${age === undefined ? "" : `; Max-Age=${age}`}`;
 function authRedirect(res, path, result, fields = {}) {
-  const destinations = ["main", "workspace", "voice", "vision", "research", "studio", "meetings", "guide", "plans", "monitor", "business"];
-  const destination = destinations.includes(fields.destination) ? fields.destination : null;
+  const destination = knownRoute(fields.destination) ? fields.destination : null;
   const params = new URLSearchParams();
   if (destination) params.set("view", destination);
   if (destination === "guide" && Object.hasOwn(capabilities, fields.capability ?? ""))

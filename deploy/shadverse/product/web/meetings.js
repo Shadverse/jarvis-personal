@@ -146,7 +146,8 @@ export function createMeetingUI({ api, t, safe, button, title, user, active, ren
         <label>${t("تعداد شرکت‌کنندگان", "Participants")} <input type="number" name="participants" min="1" max="30" value="1" required></label>
         <label>${t("روز نگهداری", "Retention days")} <select name="retention"><option>7</option><option selected>30</option><option>90</option></select></label>
         <button type="submit" class="primary">${t("ساخت جلسه", "Create meeting")}</button></form>` :
-        `<p class="sub">${t("ابتدا پروژه‌ای در فضای کار بسازید.", "Create a workspace project first.")}</p>`}` : `
+        `<div class="stack"><p class="sub">${t("برای ثبت جلسه، یک پروژه بسازید.", "Create a project to organize this meeting.")}</p>
+        ${button("tab-projects",t("ساخت پروژه","Create a project"),"primary")}</div>`}` : `
       <h2><bdi>${safe(item.title)}</bdi></h2><p>${modeLabels[item.mode]}</p>
       ${item.withdrawn ? `<p>${t("رضایت پس گرفته شد.", "Consent was withdrawn.")}</p>` : ""}
       <p>${{ ready: t("در انتظار رضایت", "Consent pending"), open: t("ثبت دستی فعال", "Manual entry active"),

@@ -235,7 +235,7 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       await page.getByRole("button", { name: "Open capability" }).waitFor();
       assert.equal(await page.locator('[data-action="guide-ask-projects"]').count(), 0);
       await tryButton.click();
-      await page.locator('[data-action="tab-projects"].on').waitFor();
+      await page.locator('[data-workspace="projects"]').waitFor();
       assert.equal(await page.locator("#guide-title").count(), 0);
     } finally {
       await browser.close();
@@ -275,12 +275,23 @@ test("Persian Gate with isolated accounts", { timeout: 60000 }, async (t) => {
       await page.locator("#auth [name=name]").fill("visitor");
       await page.locator("#auth [name=password]").fill(password);
       await page.locator("#auth [type=submit]").click();
-      await page.locator('[data-action="tab-projects"].on').waitFor();
+      await page.locator('[data-workspace="projects"]').waitFor();
       assert.equal(await page.locator('nav [data-action="admin"]').count(), 0);
       await page.locator('nav [data-action="main"]').click();
       await page.locator("#draft").waitFor();
+      const actions = () => page.locator("#product-navigation nav button").evaluateAll(items =>
+        items.map(item => item.dataset.action));
+      const shared = await actions();
       await page.goBack();
-      await page.locator('[data-action="tab-projects"].on').waitFor();
+      await page.locator('[data-workspace="projects"]').waitFor();
+      assert.deepEqual(await actions(),shared);
+      assert.equal(new URL(page.url()).searchParams.get("view"),"workspace");
+      await page.goto(origin + "/?view=memory");
+      await page.locator('[data-workspace="memory"]').waitFor();
+      assert.equal(await page.locator('#product-navigation [aria-current="page"]').getAttribute("data-action"),"tab-memory");
+      await page.goto(origin + "/?view=admin");
+      await page.locator("#draft").waitFor();
+      assert.equal(await page.locator('#product-navigation [data-action=admin]').count(),0);
       await page.locator("[data-action=logout]").click();
       const guestLogin = page.locator('[data-action="guest-signin"]');
       await guestLogin.click();

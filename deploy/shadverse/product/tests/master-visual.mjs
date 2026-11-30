@@ -159,6 +159,12 @@ try {
     }
 
     const post = await signedIn(page);
+    const business = await post("business", { operation:"create", name:"سازمان آزمایشی " + type, currency:"IRR" });
+    for (const [days, income, expense] of [[0,7800000,3400000],[1,5400000,4200000],[2,6300000,3900000],[3,4200000,2300000],[5,3700000,2000000],[8,21000000,11000000]]) {
+      const date = new Date(Date.now()-days*86400000).toISOString().slice(0,10);
+      for (const [kind, amount] of [["income",income],["expense",expense]])
+        await post("business",{ operation:"entry",org:business.id,kind,date,amount:String(amount),title:"ثبت آزمایشی" });
+    }
     process.stdout.write(type + ":authenticated ");
     if (!skill) {
       const preference = "گزارش هفتگی را با خلاصهٔ تصمیم‌ها آغاز کن";
@@ -181,7 +187,7 @@ try {
       await page.locator('.cinematic-voice .portrait[data-renderer="WebGL relief"]').waitFor();
       await shot("09-voice");
       await navigate(page, "workspace");
-      await action(page, "tab-files", ".orbit-spaces ");
+      await navigate(page, "tab-files");
       await captureOcr(page, shot);
       assert.deepEqual(errors, []);
       await context.close();
@@ -219,7 +225,18 @@ try {
     await shot("09-voice");
     await navigate(page, "workspace");
     await shot("10-workspace");
-    await action(page, "tab-projects", ".orbit-spaces ");
+    await navigate(page,"business");
+    await page.locator("#business-context > summary").click();
+    await page.locator("#business-pick select[name=org]").selectOption(business.id);
+    await page.locator(".business-chart").waitFor();
+    await page.locator("#business-context > summary").click();
+    await shot("33-business");
+    await navigate(page,"tab-gallery");
+    await shot("34-gallery");
+    await navigate(page,"tab-history");
+    await shot("35-workspace-history");
+
+    await navigate(page, "workspace");
     await page.locator("#results").getByText(projectName, { exact: true }).waitFor();
     await shot("11-projects");
     await action(page, "project-tasks-0");
@@ -227,14 +244,14 @@ try {
     await shot("12-tasks", "#task-title");
     await page.locator('[data-action^="reminder-edit-"]').first().click();
     await shot("13-reminders", "#reminder-due");
-    await action(page, "tab-memory", ".orbit-spaces ");
+    await navigate(page, "tab-memory");
     await page.locator("#project-filter").selectOption("");
     await page.getByText("گزارش هفتگی را با خلاصهٔ تصمیم‌ها آغاز کن", { exact: true }).waitFor();
     await shot("14-memory");
-    await action(page, "tab-skills", ".orbit-spaces ");
+    await navigate(page, "tab-skills");
     await action(page, "personal-open-" + skill);
     await shot("15-private-skills");
-    await action(page, "tab-files", ".orbit-spaces ");
+    await navigate(page, "tab-files");
     await page.locator("#project-filter").selectOption("");
     await page.getByText("صورت حساب آزمایشی.png", { exact: true }).first().waitFor();
     await shot("16-documents");

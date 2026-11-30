@@ -220,6 +220,17 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
   assert.equal(await page.locator("html").getAttribute("dir"),"rtl");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   assert.deepEqual(errors,[]);
+  const weekly = await (await owner.get("?org="+org+"&period=week")).json();
+  await page.locator("[data-action=business-entry-income]").click();
+  const ledger = page.locator("#business-ledger [data-business-operation=entry]");
+  assert.equal(await ledger.locator("[name=kind]").inputValue(),"income");
+  await ledger.locator("[name=amount]").fill("7.25");
+  await ledger.locator("[name=title]").fill("درآمد آزمایشی ثبت سریع");
+  await ledger.locator("[type=submit]").click();
+  await page.getByText("ثبت شد. گزارش به‌روز شد.",{exact:true}).waitFor();
+  const refreshed = await (await owner.get("?org="+org+"&period=week")).json();
+  assert.equal(refreshed.totals.income,weekly.totals.income+725);
+  assert.equal(refreshed.totals.profit,weekly.totals.profit+725);
   if (process.env.JARVIS_BUSINESS_DESKTOP_CAPTURE) {
     const desktop = await browser.newPage({ viewport:{width:1440,height:900}, reducedMotion:"reduce" });
     await desktop.context().addCookies(await page.context().cookies());

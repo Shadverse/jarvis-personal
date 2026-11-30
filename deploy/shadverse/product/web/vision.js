@@ -210,6 +210,10 @@ export function createVisionUI({ root, api, render, active, limits, t, safe, but
       ${!hasCamera || !hasScreen ? `<p class="sub">${!hasCamera
         ? t("دسترسی به دوربین در این مرورگر در دسترس نیست.", "Camera access is unavailable in this browser.") : ""}
         ${!hasScreen ? t("اشتراک صفحه در دسترس نیست؛ می‌توانید نماگرفت بارگذاری کنید.", "Screen sharing is unavailable; you can upload a screenshot.") : ""}</p>` : ""}
+      <div class="vision-preview-stage">${streaming || frame ? "" : `<p>${t("برای پیش‌نمایش، دوربین را باز کنید یا یک تصویر انتخاب کنید.", "Open the camera or choose an image to preview.")}</p>`}
+      ${streaming ? '<video id="vision-video" class="vision-media" autoplay muted playsinline></video>' : ""}
+      ${frame ? `<img class="vision-media" src="data:image/png;base64,${frame}" alt="${t("پیش‌نمایش تصویر انتخاب‌شده", "Selected image preview")}">` : ""}
+      </div>
       <div class="controls">
         <label>${t("دوربین", "Camera")} <select id="vision-facing" ${blocked || !hasCamera ? "disabled" : ""}>
           <option value="environment" ${camera === "environment" ? "selected" : ""}>${t("پشت", "Rear")}</option>
@@ -228,11 +232,9 @@ export function createVisionUI({ root, api, render, active, limits, t, safe, but
         ${streaming || opening || running || loadingFrame ? button("vision-stop", t("توقف", "Stop")) : ""}
       </div>
       ${grantedFacing ? `<p class="sub">${grantedFacing === "user" ? t("نمای فعال از دوربین جلو است.", "The active preview uses the front camera.") : t("نمای فعال از دوربین پشت است.", "The active preview uses the rear camera.")}</p>` : ""}
-      ${streaming ? '<video id="vision-video" class="vision-media" autoplay muted playsinline></video>' : ""}
       ${
         frame
-          ? `<img class="vision-media" src="data:image/png;base64,${frame}" alt="${t("پیش‌نمایش تصویر انتخاب‌شده", "Selected image preview")}">
-      <div class="controls">${button("vision-rotate", t("چرخاندن", "Rotate"), "outline", blocked)}
+          ? `<div class="controls">${button("vision-rotate", t("چرخاندن", "Rotate"), "outline", blocked)}
         ${button("vision-clear", t("پاک‌کردن تصویر و زمینه", "Clear image and context"))}</div>`
           : ""
       }

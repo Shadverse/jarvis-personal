@@ -88,3 +88,7 @@ The Personal & Business Intelligence Dashboard now carries the approved desktop 
 ## Private staging release package
 
 The approved application revision 09a40afdb99b55909efeecae1177dab1acf8d531 is frozen in the reproducible release jarvis-private-20261130-09a40afdb99b. The source and runtime archives matched across two builds. Seven targeted release, tenant and Gateway admission tests passed. The extracted runtime passed local provenance, authorization and recovery checks. The next step is the authorized operator's private staging cutover. No live provider, staging server or payment was activated. [Release and operator handoff](deploy/shadverse/product/review/private-release-20261130/README.md)
+
+## Product unification correction candidate
+
+Authenticated pages share the route registry, header and navigation. The correction also adds quick ledger entry, a focused Vision preview, research and subscription presentation and a direct project action for meetings. Existing gates remain in force. Google account linking, live integrations and physical-device acceptance remain separate. [Interaction matrix and limitations](deploy/shadverse/product/review/product-unification/ACCEPTANCE.md)

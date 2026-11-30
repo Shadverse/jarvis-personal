@@ -40,8 +40,8 @@ export function createResearchUI({
     const busy = controller !== null;
     const enabled = available();
     const fresh = expiresAt === null || Date.now() < expiresAt;
-    return `<section class="surface stack" aria-labelledby="research-title" aria-busy="${busy}">
-      <h1 id="research-title">${t("پژوهش جارویس", "JARVIS Research")}</h1>
+    return `<section class="surface stack research-workspace" aria-labelledby="research-title" aria-busy="${busy}">
+      <h1 id="research-title">${t("پژوهش جارویس", "JARVIS Research")}</h1><div class="stack research-results">
       ${projects.length ? `<label>${t("پروژهٔ پژوهش", "Research project")} <select id="research-project" ${busy ? "disabled" : ""}>
         <option value="">${t("بدون پروژه", "No project")}</option>
         ${projects.map(({ id, name }) => `<option value="${safe(id)}" ${id === projectId ? "selected" : ""}>${safe(name)}</option>`).join("")}
@@ -60,7 +60,7 @@ export function createResearchUI({
       ${sources
         .map((source, index) => {
           const read = details.get(source.id);
-          return `<section class="stack">
+          return `<section class="stack research-source">
           <h3><bdi>${index + 1}. ${safe(read?.title ?? source.title)}</bdi></h3>
           <a href="${safe(source.url)}" target="_blank" rel="noopener noreferrer">${t("باز کردن منبع اصلی", "Open original source")} · <bdi>${safe(source.url)}</bdi></a>
           <p class="sub">${read?.verified ? t("دسترسی به همین نشانی تأیید شد", "Retrieval from this exact URL verified")
@@ -72,7 +72,7 @@ export function createResearchUI({
         </section>`;
         })
         .join("")}
-      ${historyAllowed() ? `<section class="stack"><h2>${t("تاریخچهٔ خصوصی پژوهش", "Private research history")}</h2>
+      </div>${historyAllowed() ? `<section class="stack"><h2>${t("تاریخچهٔ خصوصی پژوهش", "Private research history")}</h2>
         <p class="sub">${t("تا ۲۵ جست‌وجوی اخیر و پیوندهای منابع برای ۳۰ روز نگه‌داری می‌شوند.",
           "Up to 25 recent searches and citation links are kept for 30 days.")}</p>
         <div class="controls">${button("research-history-load", t("بارگیری تاریخچه", "Load history"), "outline", busy)}
