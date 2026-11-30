@@ -1,4 +1,4 @@
-import { crystalIcon } from "./assistant-hud.js";
+import { businessCrystal, businessIcon } from "./business-crystal.js";
 import { businessIntent, currencies, currencyDigits, kinds, metrics, sources } from "../business-shared.mjs";
 
 export function createBusinessUI({ api, t, safe, button, render, title, command, user, active, onAuth }) {
@@ -64,13 +64,12 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
     <button type="submit" class="outline" ${busy ? "disabled" : ""}>${caption}</button></form>`;
   const text = (name, caption, limit = 120) => `<label>${caption}<input name="${name}" maxlength="${limit}" required dir="auto"></label>`;
   const select = (name, caption, items) => `<label>${caption}<select name="${name}">${items}</select></label>`;
-  const glyphs = { income:"business-income", expense:"business-expense", profit:"business-finance",
-    receivable:"documents", payable:"plans", reports:"business-finance", ledger:"business-income",
-    projects:"projects", tasks:"business-tasks", sources:"business-link", alerts:"business-alert" };
-  const heading = (symbol, label) => `<h2>${crystalIcon(glyphs[symbol])}${label}</h2>`;
+  const glyphs = { income:"coins", expense:"wallet", profit:"bars", receivable:"papers", payable:"balance",
+    reports:"bars", ledger:"coins", projects:"projects", tasks:"tasks", sources:"link", alerts:"alerts" };
+  const heading = (symbol, label) => `<h2>${businessIcon(glyphs[symbol])}${label}</h2>`;
   const empty = (fa, en) => `<p class="business-empty">${t(fa,en)}</p>`;
   const panel = (name, label, body) => `<details id="business-${name}" class="business-glass business-detail" data-business-panel>
-    <summary>${crystalIcon(glyphs[name] ?? "settings")}${label}</summary><div class="business-detail-content stack">${body}</div></details>`;
+    <summary>${businessIcon(glyphs[name] ?? "papers")}${label}</summary><div class="business-detail-content stack">${body}</div></details>`;
   function chart(rows, period, map) {
     if (!rows.some(row => row.income || row.expense)) return empty("برای این دوره دادهٔ مالی ثبت نشده است.","No financial data was recorded for this period.");
     const max = Math.max(...rows.map(row => Math.max(row.income,row.expense)));
@@ -79,16 +78,27 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       ...row, x: 12 + Math.min(1,Math.max(0,(Date.parse(row.date) - period.start) / span)) * 596,
     }));
     const series = ["income","expense"].map(key => {
-      const points = data.map(row => ({ x:row.x.toFixed(2), y:(128 - row[key] / max * 114).toFixed(2) }));
-      const path = points.map(({x,y},index) => `${index ? "L" : "M"}${x},${y}`).join(" ");
-      return `<path class="business-chart-fill" fill="url(#business-chart-${key})" d="${path} L${points.at(-1).x},128 L${points[0].x},128 Z"/>
+      const points = data.map(row => ({ x:Number(row.x.toFixed(2)), y:Number((128 - row[key] / max * 114).toFixed(2)) }));
+      const first = points[0], last = points.at(-1);
+      // Horizontal tangents keep the curve between neighboring measured values.
+      let path = `M${first.x},${first.y}`;
+      for (let i = 1; i < points.length; i++) {
+        const from = points[i-1], to = points[i];
+        const middle = (from.x + to.x) / 2;
+        path += ` C${middle},${from.y} ${middle},${to.y} ${to.x},${to.y}`;
+      }
+      const area = `${path} L${last.x},128 L${first.x},128 Z`;
+      return `<path fill="url(#business-chart-${key})" d="${area}"/>
+        <path fill="url(#business-chart-prisms)" d="${area}"/>
+        <path class="business-chart-halo business-chart-${key}" d="${path}"/>
         <path class="business-chart-line business-chart-${key}" d="${path}"/>
         ${points.length <= 32 ? points.map(({x,y}) => `<circle class="business-chart-${key}" cx="${x}" cy="${y}" r="3"/>`).join("") : ""}`;
     });
     return `<figure class="business-chart">
       <svg viewBox="0 0 620 140" preserveAspectRatio="none" aria-hidden="true"><defs>
-        <linearGradient id="business-chart-income" x2="0" y2="1"><stop stop-color="#08cbff" stop-opacity=".48"/><stop offset="1" stop-color="#0789ff" stop-opacity=".03"/></linearGradient>
-        <linearGradient id="business-chart-expense" x2="0" y2="1"><stop stop-color="#bd5dff" stop-opacity=".45"/><stop offset="1" stop-color="#9646ff" stop-opacity=".03"/></linearGradient>
+        <linearGradient id="business-chart-income" x2="0" y2="1"><stop stop-color="#60f5ff" stop-opacity=".84"/><stop offset=".37" stop-color="#008dff" stop-opacity=".44"/><stop offset="1" stop-color="#0789ff" stop-opacity=".03"/></linearGradient>
+        <linearGradient id="business-chart-expense" x2="0" y2="1"><stop stop-color="#f0a4ff" stop-opacity=".84"/><stop offset=".36" stop-color="#922aff" stop-opacity=".48"/><stop offset="1" stop-color="#9646ff" stop-opacity=".03"/></linearGradient>
+        <pattern id="business-chart-prisms" width="3" height="2" patternUnits="userSpaceOnUse"><path d="M0 0v2" stroke="#a2ebff" opacity=".16"/></pattern>
       </defs>${series.join("")}</svg>
       <figcaption><bdi>${period.from}</bdi><span class="business-chart-legend" dir="${document.documentElement.dir}">
         <span><i aria-hidden="true"></i>${map.income}</span><span class="expense"><i aria-hidden="true"></i>${map.expense}</span>
@@ -105,12 +115,18 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       <summary>${t("افزودن کسب‌وکار یا سازمان","Add a business or organization")}</summary>
       ${form("create", text("name",t("نام","Name")) + select("currency",t("ارز","Currency"),
         currencies.map(code => option(code,code)).join("")),t("ایجاد سازمان","Create organization"))}</details>`;
-    const intro = `<section class="business-glass business-filter" id="${id}" aria-busy="${busy}">
-      ${formPicker}${creation}<p role="status">${safe(error)}</p>
-      ${!report && !busy ? `<p>${t("برای شروع، یک سازمان خصوصی انتخاب یا ایجاد کنید.","Choose or create a private organization to begin.")}</p>` : ""}
+    const organization = organizations.find(item => item.id === org);
+    const intro = `<section id="${id}" aria-busy="${busy}">
+      <details class="business-context business-glass" id="business-context" data-business-panel ${formats && !organizations.length && !busy ? "open" : ""}>
+        <summary>${businessIcon("papers")}<span>${organization ? safe(organization.name) : t("سازمان و دوره","Organization and period")}</span>
+          <span>${periods()[period]}</span></summary>
+        <div class="business-filter">${formPicker}${creation}</div>
+      </details>
+      <p class="business-feedback" role="status">${safe(error)}</p>
+      ${!report && formats && !busy && !organizations.length ? `<p class="business-feedback">${t("برای شروع، یک سازمان خصوصی ایجاد کنید.","Create a private organization to begin.")}</p>` : ""}
       </section>`;
-    const layout = (body) => title("business") + `<div class="business-dashboard">
-      ${command()}<div class="business-board">${intro}${body}</div></div>`;
+    const layout = (body) => `${businessCrystal()}<header class="business-heading">${title("business")}${intro}</header>
+      <div class="business-dashboard">${command()}<div class="business-board">${body}</div></div>`;
     if (!report || report.organization.id !== org) return layout("");
     const r = report, current = r.totals, previous = r.previous, selected = r.organization.widgets;
     const query = new URLSearchParams({org,period});
@@ -119,11 +135,11 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       ["reports",t("گزارش‌ها","Reports")], ["ledger",t("مالی","Finance")], ["projects",t("پروژه‌ها","Projects")],
       ["tasks",t("وظایف","Tasks")], ["sources",t("منابع","Sources")],
     ].filter(([key]) => !snapshot || key === "reports" || key === "tasks").map(([key,caption]) => {
-      const artwork = crystalIcon(glyphs[key]) + `<span>${caption}</span>`;
+      const artwork = businessIcon(glyphs[key]) + `<span>${caption}</span>`;
       return button(key === "projects" ? "tab-projects" : "business-jump-"+key, artwork, "business-glass business-dock-key");
     }).join("")}</div>`;
     const metricsStrip = `<div class="business-metrics">${["income","expense","profit","receivable","payable"].map(key =>
-      `<article class="business-glass business-metric" data-metric="${key}"><h3>${crystalIcon(glyphs[key])}${map[key]}</h3>
+      `<article class="business-glass business-metric" data-metric="${key}"><h3>${businessIcon(glyphs[key])}${map[key]}</h3>
       <strong><bdi>${size(current[key],key)}</bdi></strong><bdi>${safe(r.organization.currency)}</bdi></article>`).join("")}</div>`;
     const ratio = previous.income > 0 ? (current.income - previous.income) / previous.income * 100 : null;
     const comparison = ratio === null ? "—" : new Intl.NumberFormat(document.documentElement.lang, {
@@ -143,7 +159,7 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
         ${button("tab-projects",t("باز کردن پروژه‌ها","Open projects"),"outline")}</section>
       <section class="business-glass business-summary">${heading("ledger",t("فعالیت‌های اخیر","Recent activity"))}
         ${selected.includes("activity") && r.entries.length ? `<ul>${r.entries.slice(0,3).map(row =>
-          `<li>${crystalIcon("documents")}<bdi>${safe(row.title)}</bdi><span>${map[row.kind]}</span></li>`).join("")}</ul>`
+          `<li>${businessIcon("papers")}<bdi>${safe(row.title)}</bdi><span>${map[row.kind]}</span></li>`).join("")}</ul>`
           : empty("فعالیتی برای نمایش در ابزارک وجود ندارد.","No activity to show in this widget.")}</section>
       <section class="business-glass business-summary">${heading("alerts",t("هشدارها و شاخص‌ها","Alerts and KPIs"))}
         ${r.signals.length ? `<p>${t("هزینه نسبت به دورهٔ پیشین دست‌کم ۵۰٪ افزایش یافته است.","Expenses rose at least 50% over the previous period.")}</p>` : ""}

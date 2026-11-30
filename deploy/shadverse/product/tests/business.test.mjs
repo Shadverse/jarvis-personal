@@ -186,11 +186,13 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
   await page.locator("#draft").fill("گزارش مالی هفتگی من");
   await page.locator("#conversation button[type=submit]").click();
   await page.getByRole("heading",{name:"مدیریت کسب‌وکار"}).waitFor();
+  await page.locator("#business-context > summary").click();
   await page.locator("select[name=org]").selectOption(org);
   await page.locator(".business-chart svg circle").first().waitFor();
   const portraitBox = await page.locator(".business-command .portrait").boundingBox();
   const controlsBox = await page.locator("#business-command").boundingBox();
   assert.ok(portraitBox.width / portraitBox.height > .8 && portraitBox.width <= portraitBox.height && controlsBox.y >= portraitBox.y + portraitBox.height);
+  await page.locator("#business-context > summary").click();
   if (process.env.JARVIS_BUSINESS_CAPTURE) {
     await page.evaluate(() => scrollTo(0,0));
     await page.screenshot({ path:process.env.JARVIS_BUSINESS_CAPTURE, fullPage:true });
@@ -223,9 +225,11 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
     await desktop.context().addCookies(await page.context().cookies());
     await desktop.goto(origin + "/");
     await desktop.locator("#product-navigation [data-action=business]").click();
+    await desktop.locator("#business-context > summary").click();
     await desktop.locator("select[name=org]").selectOption(org);
     await desktop.locator("#business-pick [name=period]").selectOption("week");
     await desktop.locator(".business-chart").waitFor();
+    await desktop.locator("#business-context > summary").click();
     assert.ok(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await desktop.screenshot({ path:process.env.JARVIS_BUSINESS_DESKTOP_CAPTURE });
   }

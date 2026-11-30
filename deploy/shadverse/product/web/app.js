@@ -613,8 +613,11 @@ function businessCommand() {
   const canSubmit = Boolean(businessDraft.trim() && (session?.chatAvailable || businessIntent(businessDraft))) && !sending;
   return `<aside class="business-command business-glass voice-stage" data-state="${demoState}" aria-labelledby="business-jarvis">
     <div class="business-hologram">${assistantPortrait(demoState)}</div>
-    <div class="business-command-controls">
+    <div class="business-identity">
       <strong id="business-jarvis" dir="ltr">JARVIS</strong>
+      <p>${t("دستیار هوشمند شادوِرس","SHADVERSE AI assistant")}</p>
+    </div>
+    <div class="business-command-controls">
       <div class="business-wave">${crystalWaves()}${voiceMic(canCapture,t("فرمان صوتی","Voice command"))}${crystalWaves()}</div>
       <p id="state-title" aria-live="polite"></p>
       <div class="signal-meter" hidden>
@@ -622,6 +625,7 @@ function businessCommand() {
         <meter aria-label="${t("طیف صدا","Spectrum")}" min="0" max="1"></meter>
       </div>
       <form id="business-command">
+        <span class="business-keyboard" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></span>
         <textarea id="business-draft" rows="1" maxlength="4000" dir="auto" placeholder="${t("مثال: گزارش مالی هفتگی","Example: weekly business report")}" aria-label="${t("فرمان متنی","Text command")}">${safe(businessDraft)}</textarea>
         <button type="submit" ${canSubmit ? "" : "disabled"} aria-label="${t("ارسال فرمان","Send command")}">${icon("send")}</button>
       </form>
