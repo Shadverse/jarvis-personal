@@ -94,3 +94,11 @@ The approved application revision 09a40afdb99b55909efeecae1177dab1acf8d531 is fr
 Authenticated pages share the route registry, header and navigation. The correction also adds quick ledger entry, a focused Vision preview, research and subscription presentation and a direct project action for meetings. Existing gates remain in force. Google account linking, live integrations and physical-device acceptance remain separate. [Interaction matrix and limitations](deploy/shadverse/product/review/product-unification/ACCEPTANCE.md)
 
 The unification candidate passed the final 64-test product regression and 24 independent Persian visual checks. Eighty browser captures, the interaction inventory, and reproducible archives are attached in the [unification review](deploy/shadverse/product/review/product-unification/README.md). Creator visual acceptance, external integrations and device verification remain pending.
+
+## Creator visual correction
+
+The Creator rejected the unification build at `a0939c9777991e136b5c360f541f21fb728c32ed`. This correction applies the existing Crystal Glass visual system to a more compact Persian Gate and uses the document as the shared scroll surface. The mobile navigation drawer retains its own modal scroll. Business Intelligence keeps the same calculations and authorization while moving quick entry and its amount field together. The file-import form fits the 320 px viewport. The approved JARVIS artwork and rendering code are unchanged.
+
+The local Chromium layout review checked 162 route and interaction states at 320, 375, 390, 430, 768 and 1440 px. The strict run found no horizontal spill, clipped visible controls or nested content scrollers in the exercised states. Local verification uses isolated synthetic accounts and data. See [before-and-after captures and verification](deploy/shadverse/product/review/creator-visual-correction/README.md).
+
+The continuation point is Creator review of the visual and usability gates. Physical-device acceptance and live integrations are separate. This checkpoint has no deployment.

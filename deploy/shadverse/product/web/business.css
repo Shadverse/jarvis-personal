@@ -16,11 +16,9 @@
   display:grid; grid-template-columns:minmax(0,1fr) clamp(255px,24vw,375px);
   grid-template-areas:"board command"; align-items:start; gap:13px; padding-block-end:17px;
 }
-.business-board { grid-area:board; display:flex; flex-direction:column; gap:12px; min-width:0; }
+.business-board { grid-area:board; display:grid; align-content:start; grid-auto-rows:max-content; gap:12px; min-width:0; }
 .business-board:empty { display:none; }
-.business-overview { order:-3; display:grid; gap:12px; }
-.business-operational { order:-2; }
-.business-dock { order:-1; }
+.business-overview { display:grid; gap:12px; }
 .business-glass {
   --business-glint:#3adbff;
   --business-flare:#b949ff;
@@ -244,7 +242,7 @@
   .business-heading #business-center { width:auto; }
   .business-dashboard { display:flex; flex-direction:column; gap:10px; }
   .business-board { width:100%; gap:9px; }
-  .business-dock { order:-4; gap:5px; }
+  .business-dock { gap:5px; }
   .business-dock .business-dock-key { min-height:62px; border-radius:14px; font-size:.75rem; }
   .business-dock-key .business-crystal-icon { width:35px; height:35px; }
   .business-overview .business-performance { grid-row:1; }
@@ -281,10 +279,54 @@
 @media (prefers-reduced-motion:reduce) {
   .business-command .xvi-wave i { animation:none !important; }
 }
-.business-quick { order:-4; padding:10px 12px; }
 .business-quick-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
 .business-quick-actions button { white-space:normal; min-height:44px; padding:4px 5px; font-size:.82rem; }
 .business-quick-actions .business-crystal-icon { width:19px; height:19px; }
 @media (max-width:660px) {
   .business-quick-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
+/* Short path from selecting a transaction to the confirmation form. */
+.business-dashboard { grid-template-areas:"board command" "tools command"; }
+.business-tools { grid-area:tools; display:grid; gap:7px; min-inline-size:0; }
+.business-quick { padding:10px; }
+.business-quick .business-detail {
+  margin-top:7px; padding:2px 0; background:none; box-shadow:none; border:0; backdrop-filter:none;
+}
+.business-quick .business-detail::before,.business-quick .business-detail::after { content:none; }
+.business-quick .business-detail-content { gap:7px; }
+.business-quick #business-ledger form {
+  display:grid; align-items:end; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px;
+}
+.business-quick #business-ledger form :is(.sub,button[type=submit]) { grid-column:1 / -1; }
+.business-quick #business-ledger form label { display:grid; gap:2px; min-inline-size:0; font-size:.85rem; }
+.business-quick #business-ledger :is(input,select) { width:100%; min-width:0; }
+.business-entry-date,.business-ledger-list { grid-column:1/-1; }
+.business-quick :is(.business-entry-date,.business-ledger-list) > summary { min-height:32px; color:#d0e2ff; font-size:.82rem; }
+.business-tools .business-detail { padding:5px 10px; }
+#business-sources :is(.business-detail-content, form) { grid-template-columns:minmax(0,1fr); }
+#business-sources input[type=file] { display:block; width:100%; min-width:0; }
+.business-dashboard .business-detail .nexus-account-table { min-width:0; }
+@media (max-width:860px) {
+  .business-dashboard { display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"command" "board" "tools"; }
+  .business-quick #business-ledger form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .business-quick #business-ledger form > label:nth-of-type(3) { grid-column:1/-1; }
+  .business-board { gap:9px; }
+  .business-quick-actions button { min-height:44px; }
+  .voice-stage.business-command { grid-template-columns:90px minmax(0,1fr); padding:7px; }
+  .business-hologram { grid-column:1; grid-row:1/3; }
+  .voice-stage.business-command .portrait { width:min(100%,82px); height:92px; }
+  .business-identity { grid-column:2; grid-row:1; }
+  .business-identity p { display:none; }
+  .business-command-controls { grid-column:2; grid-row:2; padding:0; border:0; background:none; box-shadow:none; }
+  .business-wave { min-height:56px; }
+  .business-wave .voice-main-control { width:49px; min-height:49px; margin:0; }
+  .business-wave .voice-main-control .xvi-icon { width:31px; height:31px; }
+  .business-wave .xvi-wave i { height:calc(var(--peak,.46) * 25px); }
+}
+@media (max-width:380px) {
+  .business-performance { grid-template-columns:minmax(0,1fr) 78px; gap:5px; }
+  .business-metric h3 { font-size:.72rem; }
+  .business-metric strong { font-size:.85rem; }
+  .business-dock .business-dock-key { font-size:.68rem; }
 }

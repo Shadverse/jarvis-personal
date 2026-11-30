@@ -3119,3 +3119,151 @@ body:has(.xvi-shell)::before { content: none; }
 @media (max-width:720px) {
   .product-plan-grid { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Product layout. The document owns content scrolling. An open drawer or dialog owns its modal scroll. */
+.shell.product-shell { position:relative; overflow:visible; min-block-size:100dvh; }
+.shell.product-shell.voice-shell { block-size:auto; }
+.product-shell .xvi-main { min-block-size:100dvh; }
+.product-shell .orbit-message-scroll,
+.product-shell .orbit-message-scroll:has(.turn) {
+  max-block-size:none; min-block-size:0; overflow:visible;
+  padding:clamp(6px,1.3vw,16px) 0;
+}
+.product-shell .orbit-chat-canvas { min-block-size:0; }
+.product-shell .orbit-empty-chat { min-block-size:0; margin-block:0; padding:10px 0; }
+.product-shell .report-trend { max-block-size:none; overflow:visible; }
+.product-shell .orbit-kanban {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,214px),1fr)); overflow:visible;
+}
+.product-shell .orbit-kanban-lane { min-block-size:0; min-inline-size:0; }
+.product-shell :is(.nexus-table-scroll,.business-detail .nexus-table-scroll) { overflow:visible; }
+.product-shell :is(.nexus-account-table,.guide-table) { table-layout:fixed; width:100%; min-width:0; }
+.product-shell :is(td,th,.work-row,.auditrow,.readouts) { overflow-wrap:anywhere; }
+.product-shell .page :is(section,article,form,fieldset,.controls,.stack, details) { min-inline-size:0; }
+.product-shell .page :is(input:not([type=checkbox],[type=radio]),select,textarea,button,svg,canvas,video) { max-inline-size:100%; }
+.product-shell .page :is(fieldset,.controls label) { max-inline-size:100%; }
+.product-shell .page .controls { flex-wrap:wrap; min-inline-size:0; }
+.product-shell .page :is(.controls,.work-row,.auditrow) :is(button,a.outline) { white-space:normal; overflow-wrap:anywhere; }
+.product-shell .page :is(.pagetitle h1,.research-workspace h1,[data-vision-state] h1) {
+  line-height:1.28; font-size:clamp(1.26rem,2.8vw,2.15rem); text-wrap:balance;
+}
+.product-shell .page :is(h2,h3) { text-wrap:balance; }
+.product-interior .xvi-main > .page {
+  padding-inline:var(--product-edge) var(--product-edge);
+}
+@media (min-width:1051px) {
+  .shell.product-shell { display:grid; grid-template-columns:minmax(0,1fr); }
+  .shell.product-shell > :is(.xvi-rail,.xvi-main) { grid-area:1/1; }
+  .shell.product-shell .xvi-rail {
+    position:sticky; align-self:start; justify-self:right; max-height:none; overflow:visible;
+    inset-inline:auto; inset-block-start:max(9px,env(safe-area-inset-top)); inset-block-end:auto;
+    margin-block-start:max(9px,env(safe-area-inset-top)); margin-inline:0 max(9px,env(safe-area-inset-right));
+  }
+  [dir=rtl] .shell.product-shell .xvi-rail { margin-inline:max(9px,env(safe-area-inset-right)) 0; }
+  .product-shell .xvi-rail-title { min-height:62px; }
+  .product-shell .xvi-rail .xvi-more { order:0; }
+  .product-shell .xvi-rail .xvi-more[open] nav { max-height:none; overflow:visible; }
+  .product-shell .xvi-rail .xvi-signature { padding:8px 0; }
+  .product-interior .xvi-main > .page { padding-right:calc(var(--xvi-rail-reserve) + var(--product-edge)); }
+}
+@media (max-width:1050px) {
+  .shell.product-shell .xvi-rail.open { overscroll-behavior:contain; justify-content:flex-start; }
+  .product-shell:has(.xvi-rail.open) .scrim { touch-action:none; }
+  .product-interior .xvi-main > .page {
+    padding-right:max(var(--product-edge),env(safe-area-inset-right));
+    padding-left:max(var(--product-edge),env(safe-area-inset-left));
+  }
+}
+@media (max-width:720px) {
+  .product-shell #admin-users .nexus-account-table { display:block; }
+  .product-shell #admin-users .nexus-account-table thead {
+    position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;
+  }
+  .product-shell #admin-users .nexus-account-table :is(tbody,tr,th,td) { display:block; }
+  .product-shell #admin-users .nexus-account-table tr { padding-block:6px; border-block-end:1px solid var(--line); }
+  .product-shell #admin-users .nexus-account-table :is(th,td) { padding:4px 6px; border:0; }
+  .product-shell .page :is(.nexus-account-table,.guide-table) :is(th,td) { padding-inline:5px; }
+  .product-shell .page .surface { max-inline-size:100%; }
+}
+@media (max-width:380px) {
+  .product-shell .xvi-top { left:8px; right:8px; }
+  .product-shell .xvi-top .xvi-brand strong { font-size:clamp(11px,3.9vw,14px); }
+  .product-shell .xvi-top .xvi-brand { padding-inline:5px; }
+  .product-shell .xvi-top .xvi-brand small { letter-spacing:.12em; }
+  .product-shell .xvi-top-tools button { min-width:40px; }
+}
+
+/* Persian Gate. Reflected light crosses the bevel and the glass without reducing text contrast. */
+.dna-gate.gate-entrance {
+  grid-template-rows:auto minmax(0,1fr) auto; min-block-size:100dvh;
+  padding:max(10px,env(safe-area-inset-top)) clamp(13px,5vw,74px)
+    max(10px,env(safe-area-inset-bottom)); gap:7px;
+}
+.gate-entrance .gate-top { min-block-size:44px; }
+.gate-entrance .gatebody {
+  min-height:0; padding-block:4px; align-items:center;
+  grid-template-columns:minmax(0,430px) minmax(0,1fr); gap:clamp(14px,5vw,84px);
+}
+.gate-entrance .dna-room::after {
+  background:radial-gradient(ellipse at 65% 49%,#0c173638,transparent 58%),
+    linear-gradient(120deg,#0b122bb0,#02081760 44%,#030719ad);
+}
+.gateform.product-gate {
+  --gate-light:#9df2ff;
+  position:relative; isolation:isolate; color:#f6f9ff; text-align:start;
+  border:1px solid #a6c9ff8b; border-radius:30px;
+  background:radial-gradient(ellipse at 0 0,#4db8ff37,transparent 45%),
+    radial-gradient(ellipse at 100% 100%,#ab4be542,transparent 48%),
+    linear-gradient(143deg,#152646b5,#071124e8 53%,#1a1335d2);
+  backdrop-filter:blur(11px) saturate(1.35);
+  box-shadow:inset 0 1px 2px #ecf9ff96,inset 0 -4px 9px #a14ffa66,
+    0 0 34px #6389fb32,0 24px 53px #010513b5;
+  padding:clamp(16px,3.05vw,35px);
+}
+.gateform.product-gate .gate-edge {
+  position:absolute; inset:4px; z-index:-1; border-radius:inherit; pointer-events:none;
+  border:1px solid #b7d7ff34;
+  background:linear-gradient(126deg,#f1fbff22,transparent 17% 83%,#d698ff1c),
+    radial-gradient(ellipse 32% 17% at 11% 0%,#c9fbff65,transparent);
+}
+.gateform.product-gate .identity { justify-items:start; margin:0 0 13px; }
+.gateform.product-gate .dna-brand { font-size:clamp(.95rem,2vw,1.28rem); }
+.gateform.product-gate .dna-brand .xvi-mark { width:34px; }
+.gateform.product-gate h1 { font-size:clamp(1.6rem,3.8vw,2.3rem); line-height:1.24; letter-spacing:0; margin:0 0 7px; }
+.gateform.product-gate .sub { margin:0; font-size:.93rem; color:#dce7ff; }
+.gateform.product-gate #auth { gap:10px; margin-block-start:16px; }
+.gateform.product-gate label { line-height:1.45; gap:3px; }
+.gateform.product-gate .field {
+  display:flex; align-items:center; min-height:48px; padding-inline:9px;
+  border-color:#a4b8ea79; background:linear-gradient(98deg,#071025,#121b37d9);
+}
+.gateform.product-gate .field input { min-width:0; flex:1; font-size:16px; }
+.gateform.product-gate .field:focus-within { border-color:var(--gate-light); box-shadow:0 0 0 2px #63cfff5c; }
+.gateform.product-gate .primary {
+  background:linear-gradient(106deg,#145c90,#332887 53%,#622d95);
+  box-shadow:inset 0 1px #d0f8ff9b,0 7px 23px #182d7361;
+  border-color:#b7c8ff99;
+}
+.gateform.product-gate .gateactions { justify-content:start; align-items:center; gap:4px 11px; }
+.gateform.product-gate .gateactions button { min-height:44px; font-size:.86rem; }
+.gateform.product-gate .notice:empty { display:none; }
+.gate-entrance .gate-gallery {
+  width:100%; display:grid; align-content:center; justify-items:center;
+  background:radial-gradient(ellipse at 50% 44%,#224f9577,transparent 66%);
+}
+.gate-entrance .gate-gallery .identity-stage { width:100%; height:clamp(295px,53dvh,555px); }
+.gate-gallery > span { margin-block-start:-14px; font:650 clamp(1.8rem,4vw,4rem)/1.3 Space,sans-serif; letter-spacing:.2em; text-shadow:0 0 28px #6a86ff; }
+html:has(#guest-auth[open]) { overflow:hidden; }
+#guest-auth.product-gate { max-height:calc(var(--product-viewport,100dvh) - 22px); overflow:auto; overscroll-behavior:contain; }
+@media (max-width:760px) {
+  .gate-entrance .gatebody { grid-template-columns:minmax(0,1fr); gap:6px; align-content:center; }
+  .gate-entrance .gate-gallery { grid-row:1; }
+  .gate-entrance .gate-gallery .identity-stage { height:clamp(77px,15svh,137px); }
+  .gate-entrance .gate-gallery .portrait { width:min(44%,130px); }
+  .gate-entrance .gate-gallery > span { display:none; }
+  .dna-gate.gate-entrance .gatebody .gateform { border-radius:25px; }
+}
+@media (max-height:660px) and (max-width:760px) {
+  .gate-entrance .gate-gallery .identity-stage { height:68px; }
+  .gateform.product-gate #auth { gap:7px; }
+}

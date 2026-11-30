@@ -191,7 +191,10 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
   await page.locator(".business-chart svg circle").first().waitFor();
   const portraitBox = await page.locator(".business-command .portrait").boundingBox();
   const controlsBox = await page.locator("#business-command").boundingBox();
-  assert.ok(portraitBox.width / portraitBox.height > .8 && portraitBox.width <= portraitBox.height && controlsBox.y >= portraitBox.y + portraitBox.height);
+  assert.ok(portraitBox.width / portraitBox.height > .8 && portraitBox.width <= portraitBox.height);
+  assert.ok(controlsBox.y >= portraitBox.y + portraitBox.height ||
+    controlsBox.x >= portraitBox.x + portraitBox.width || portraitBox.x >= controlsBox.x + controlsBox.width,
+    "the portrait must not cover the command input");
   await page.locator("#business-context > summary").click();
   if (process.env.JARVIS_BUSINESS_CAPTURE) {
     await page.evaluate(() => scrollTo(0,0));
@@ -226,6 +229,15 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
   assert.equal(await ledger.locator("[name=kind]").inputValue(),"income");
   await ledger.locator("[name=amount]").fill("7.25");
   await ledger.locator("[name=title]").fill("درآمد آزمایشی ثبت سریع");
+  const dateDisclosure = ledger.locator(".business-entry-date");
+  const dateField = dateDisclosure.locator("input");
+  const defaultDate = await dateField.inputValue();
+  await dateDisclosure.locator("summary").click();
+  await dateField.fill("");
+  await dateDisclosure.locator("summary").click();
+  await ledger.locator("[type=submit]").click();
+  assert.ok(await dateField.isVisible(), "an invalid transaction date reopens its disclosure");
+  await dateField.fill(defaultDate);
   await ledger.locator("[type=submit]").click();
   await page.getByText("ثبت شد. گزارش به‌روز شد.",{exact:true}).waitFor();
   const refreshed = await (await owner.get("?org="+org+"&period=week")).json();

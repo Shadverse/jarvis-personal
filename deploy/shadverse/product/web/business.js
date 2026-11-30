@@ -128,8 +128,9 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       <p class="business-feedback" role="status">${safe(error)}</p>
       ${!report && formats && !busy && !organizations.length ? `<p class="business-feedback">${t("برای شروع، یک سازمان خصوصی ایجاد کنید.","Create a private organization to begin.")}</p>` : ""}
       </section>`;
-    const layout = (body) => `${businessCrystal()}<header class="business-heading">${title("business")}${intro}</header>
-      <div class="business-dashboard">${command()}<div class="business-board">${body}</div></div>`;
+    const layout = (body, tools = "") => `${businessCrystal()}<header class="business-heading">${title("business")}${intro}</header>
+      <div class="business-dashboard">${command()}<div class="business-board">${body}</div>
+        ${tools ? `<div class="business-tools">${tools}</div>` : ""}</div>`;
     if (!report || report.organization.id !== org) return layout("");
     const r = report, current = r.totals, previous = r.previous, selected = r.organization.widgets;
     const query = new URLSearchParams({org,period});
@@ -190,25 +191,28 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       ${form("save","",t("ذخیرهٔ گزارش جاری","Save current report"))}
       ${formats?.schedule ? form("schedule",select("period",t("تناوب","Cadence"),options(periods(),period)),t("زمان‌بندی گزارش محلی","Schedule local report")) : `<p>${t("زمان‌بندی در طرح فعلی فعال نیست.","Scheduling is unavailable in the current plan.")}</p>`}
       ${r.schedule ? button("business-cancel-schedule",t("لغو زمان‌بندی","Cancel schedule")) : ""}`);
-    const quick = snapshot ? "" : `<section class="business-glass business-quick">
-      <h2>${t("ثبت سریع","Quick entry")}</h2><div class="business-quick-actions">
-      ${quickKinds.map(kind => button("business-entry-"+kind, businessIcon(glyphs[kind]) +
-         t("ثبت " + map[kind], "Record " + map[kind].toLowerCase()), "outline", busy)).join("")}</div></section>`;
-    const overview = quick + dock + `<div class="business-overview">${metricsStrip}${performance}</div>` + operational;
-    if (snapshot) return layout(overview + table + history);
+    const overview = dock + `<div class="business-overview">${metricsStrip}${performance}</div>` + operational;
+    if (snapshot) return layout(overview, table + history);
     const projects = form("project",select("project",t("پیوند پروژه","Project link"),
       option("",t("بدون پروژه","No project"),r.organization.project) + (r.availableProjects ?? []).map(row => option(row.id,row.name,r.organization.project)).join("")),
       t("ذخیرهٔ پیوند","Save link"));
-    const records = panel("ledger",t("ثبت مالی و دفتر عملیات","Financial entries and ledger"),`
+    const quick = `<section class="business-glass business-quick">
+      <h2>${t("ثبت سریع","Quick entry")}</h2><div class="business-quick-actions">
+      ${quickKinds.map(kind => button("business-entry-"+kind, businessIcon(glyphs[kind]) +
+         t("ثبت " + map[kind], "Record " + map[kind].toLowerCase()), "outline", busy)).join("")}</div>
+      ${panel("ledger",t("ثبت دستی و مشاهدهٔ دفتر","Manual entry and ledger"),`
       ${form("entry", select("kind",t("نوع","Type"),kinds.map(kind=>option(kind,map[kind])).join("")) +
-        `<label>${t("تاریخ","Date")}<input type="date" name="date" value="${new Date().toISOString().slice(0,10)}" required></label>
-        <label>${t("مبلغ (ریال برای حساب ریالی) یا دقیقهٔ فعالیت", "Amount in account currency or activity minutes")}
-        <input name="amount" inputmode="decimal" maxlength="14" dir="ltr" required></label>` +
-        (r.organization.currency === "IRR" ? `<p class="sub">${t("مبالغ را به ریال وارد کنید. هر تومان ۱۰ ریال است.","Enter Iranian rials. One toman equals ten rials.")}</p>` : "") +
-        text("title",t("شرح","Description"),160),t("ثبت دستی","Add entry"))}
+        `<label>${t("مبلغ یا دقیقه","Amount or minutes")}<input name="amount" inputmode="decimal" maxlength="14" dir="ltr" required></label>` +
+        text("title",t("شرح","Description"),160) +
+        `<details class="business-entry-date"><summary>${t("تاریخ تراکنش","Transaction date")}</summary>
+        <label>${t("تاریخ","Date")}<input type="date" name="date" value="${new Date().toISOString().slice(0,10)}" required></label></details>` +
+        (r.organization.currency === "IRR" ? `<p class="sub">${t("مبالغ به ریال است. هر تومان ۱۰ ریال است.","Amounts are in rials. One toman is ten rials.")}</p>` : ""),
+        t("ثبت تراکنش","Save entry"))}
+      <details id="business-ledger-entries" class="business-ledger-list" data-business-panel><summary>${t("تراکنش‌های این دوره","Entries in this period")}</summary>
       ${r.entries.slice(0,100).map(row => `<div class="work-row"><bdi>${row.date} · ${map[row.kind]} · ${size(row.minor,row.kind)} · ${safe(row.title)} · ${sourceMap[row.source]}</bdi>
         ${!row.settled && ["receivable","payable"].includes(row.kind) ? button("business-settle-"+row.id,t("ثبت تسویه","Mark settled"),"outline",busy) : ""}</div>`).join("")}
-      `);
+      </details>`)}
+      </section>`;
     const sourcePanel = panel("sources",t("ورود فایل مجاز و وضعیت منابع","Authorized file import and source status"),`
       <p>${t("سرستون‌ها: date,kind,amount,title. دریافت فایل محلی است؛ حساب بیرونی متصل نیست.","Headers: date,kind,amount,title. File intake is local and no external account is connected.")}</p>
       ${form("import", select("source",t("منبع","Source"),sources.map(key=>option(key,sourceMap[key])).join(""))+
@@ -234,7 +238,7 @@ export function createBusinessUI({ api, t, safe, button, render, title, command,
       ${button("business-approved-skills",t("دیدن مهارت‌های تأییدشدهٔ من","Show my approved skills"),"outline",busy)}
       ${approved.map(skill=>`<p><bdi>${safe(skill.title)}</bdi> · ${t("تأییدشده","Approved")}</p>`).join("")}
       `);
-    return layout(overview + table + records + sourcePanel + settings + history);
+    return layout(quick + overview, table + sourcePanel + settings + history);
   }
   return {
     view, load,

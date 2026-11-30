@@ -342,14 +342,14 @@ const attribution = () =>
 function gatePanel(contextual = false) {
   const heading = recovery ? t("بازیابی حساب", "Recover account") : activation
     ? t("فعال‌سازی حساب", "Activate account")
-    : t("به جارویس شادوِرس خوش آمدید", "Welcome to SHADVERSE JARVIS");
+    : t("ورود به جارویس", "Sign in to JARVIS");
   const field = (id, text, type, ico, ac, placeholder) =>
     `<label>${text}<span class="field">${icon(ico)}<input name="${id}" type="${type}" autocomplete="${ac}" required dir="${id === "code" ? "ltr" : id === "name" ? "auto" : lang === "fa" ? "rtl" : "ltr"}" placeholder="${placeholder}" ${id === "name" ? 'minlength="3" maxlength="48" pattern="[A-Za-z0-9_.\\-]+" autocapitalize="none" spellcheck="false"' : id === "code" ? 'minlength="43" maxlength="43" autocapitalize="none" spellcheck="false"' : 'minlength="12" maxlength="256"'}>${id === "password" ? button("reveal", icon("eye"), "eye") : ""}</span></label>`;
   const section = contextual ? "dialog" : "section";
   const context = contextual && (authCapability || authIntent !== "signin")
     ? `<p class="sub">${t("برای ادامه وارد شوید", "Sign in to continue")} · ${safe(authCapability ? guideUI.copy(authCapability)[0] : guestModules()[authIntent].name)}</p>`
     : "";
-  return `<${section} class="gateform product-gate glass${contextual ? "" : " dna-gate"}" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="identity">${dnaWordmark()}</div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${recovery ? t("کد یک‌بارمصرف را از اپراتور پس از احراز هویت دریافت کنید.", "Obtain a single-use code from your operator after identity verification.") : activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
+  return `<${section} class="gateform product-gate glass${contextual ? "" : " dna-gate"}" dir="${lang === "fa" ? "rtl" : "ltr"}"${contextual ? ' id="guest-auth" aria-labelledby="gate-title"' : ""}><div class="gate-edge" aria-hidden="true"></div><div class="identity">${dnaWordmark()}</div><h1 id="gate-title">${heading}</h1>${context}<p class="sub">${recovery ? t("کد یک‌بارمصرف را از اپراتور پس از احراز هویت دریافت کنید.", "Obtain a single-use code from your operator after identity verification.") : activation ? t("حساب خود را با کد ثبت‌نام فعال کنید.", "Activate your account with a registration code.") : t("وارد فضای شخصی خود شوید.", "Sign in to your private workspace.")}</p>
  <form id="auth" method="post" action="/api/${recovery ? "recover" : activation ? "activate" : "login"}">
  <input type="hidden" name="entry" value="${entryPage}">
  <input type="hidden" name="destination" value="${authCapability ? "guide" : guestModules()[authIntent]?.destination ?? resumeDestination() ?? (guideEntry ? "guide" : "main")}">
@@ -367,8 +367,8 @@ function gatePanel(contextual = false) {
  ${contextual ? button("guest-dismiss", t("بستن", "Close"), "textbtn") : ""}</${section}>`;
 }
 function gate() {
-  return `<main class="gate dna-gate">${room()}<header class="bar">${language()}</header><div class="gatebody">
- ${gatePanel()}${identityStage()}</div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
+  return `<main class="gate dna-gate gate-entrance">${room()}<header class="bar gate-top">${language()}</header><div class="gatebody">
+ ${gatePanel()}<div class="gate-gallery" aria-hidden="true">${identityStage()}<span dir="ltr">JARVIS</span></div></div><footer class="foot"><span class="en">SHADVERSE ©</span>${attribution()}</footer></main>`;
 }
 function guestModules() {
   return Object.fromEntries(modules.map((id) => {
@@ -1682,7 +1682,7 @@ function shell() {
   return `<div class="shell xvi-shell product-shell${flagship ? "" : " dna-shell product-interior" + (page === "voice" ? " voice-shell" : " orbit-shell") + (page === "admin" ? " nexus-shell" : "")}" data-page="${page}"${page === "workspace" ? ` data-workspace="${safe(tab)}"` : ""}>
     ${flagship ? "" : room()}
     <button type="button" class="scrim ${drawer ? "open" : ""}" data-action="menu" aria-label="${t("بستن منو", "Close menu")}"></button>
-    <aside id="product-navigation" class="rail xvi-rail xvi-crystal${drawer ? " open" : ""}">
+    <aside id="product-navigation" aria-label="${t("پیمایش محصول","Product navigation")}" class="rail xvi-rail xvi-crystal${drawer ? " open" : ""}">
       ${button("menu", icon("close"), "iconbtn drawerclose")}
       <div class="xvi-rail-title"><strong dir="ltr">JARVIS</strong><span>${t("دستیار هوشمند شادوِرس", "SHADVERSE AI assistant")}</span></div>
       <nav aria-label="${t("پیمایش اصلی", "Primary navigation")}">${group(0)}</nav>
@@ -2178,6 +2178,11 @@ app.addEventListener("change", (event) => {
   if (event.target.matches("#admin-report-filter [name=period]"))
     event.target.form.querySelector(".report-dates").hidden = event.target.value !== "custom";
 });
+app.addEventListener("invalid", (event) => {
+  const date = event.target.closest("#business-ledger .business-entry-date input");
+  if (date) date.closest("details").open = true;
+}, true);
+
 app.addEventListener("submit", async (event) => {
   const form = event.target;
   if (form.id === "auth" && !standalone) {
@@ -3630,7 +3635,13 @@ app.addEventListener("click", async (event) => {
     }
   }
   render();
-  if (action === "menu") app.querySelector(drawer ? ".rail .drawerclose" : ".mobilemenu")?.focus();
+  if (action === "menu") {
+    const rail = app.querySelector("#product-navigation");
+    if (drawer && rail) {
+      rail.scrollTop = 0;
+      rail.querySelector(".drawerclose")?.focus({ preventScroll: true });
+    } else app.querySelector(".mobilemenu")?.focus({ preventScroll: true });
+  }
   if (event.isTrusted && session && (action === page || workspaceTab(action))) {
     routeHistory();
     if (control.closest("#product-navigation")) {
