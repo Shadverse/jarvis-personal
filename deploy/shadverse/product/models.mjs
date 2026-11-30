@@ -8,11 +8,16 @@ const tasks = ["chat", "analysis", "code", "translation"];
 const modes = ["codex", "siwc", "api-key", "local"];
 const modelRef = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_./:\-]{0,126}$/i;
 const validInt = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
+export const creatorSiwcAgent = "jarvis-siwc";
+const siwcSlots = new Map([["siwc-luna", "luna"], ["siwc-astra", "astra"]]);
+const siwcChecks = ["planUsageGranted", "includedAllowanceOnly", "apiKeyDisabled",
+  "gatewayRetriesDisabled", "singleBillableCall", "completeUsageMetering", "supportedLocation"];
+const siwcModel = /^openai\/gpt-(?:6(?:\.[0-9]+)?|5\.6)-(luna|astra)$/u;
 const dayMs = 86_400_000;
 const cooldown = 60_000;
 export const routingModes = ["free-first", "balanced", "quality", "manual"];
 
-export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FILE, { requireReview = false, requirePlans = false, allowPaid = false } = {}) {
+export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FILE, { requireReview = false, requirePlans = false, allowPaid = false, allowCreatorSiwc = false } = {}) {
   if (path === undefined) return null;
   if (!isAbsolute(path)) throw Error("Use an absolute owner-only model policy file.");
   const file = await open(path);
@@ -40,6 +45,9 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
       !Array.isArray(policy.catalog?.models)
     )
       throw Error();
+    const creatorSiwc = policy.mode === "creator-siwc";
+    if (creatorSiwc && (!allowCreatorSiwc || requirePlans ||
+        ![0, 2].includes(policy.routes.length))) throw Error();
     const byModel = new Map(policy.catalog.models.map((model) => [model.key, model]));
     const ids = new Set();
     const now = Date.now();
@@ -81,6 +89,12 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         !validInt(maxOutputTokens, 1, 2048)
       )
         throw Error();
+      const slot = creatorSiwc ? siwcSlots.get(id) : null;
+      if (creatorSiwc && (!slot || siwcModel.exec(model)?.[1] !== slot || authentication !== "siwc" ||
+          cost !== "free" || dailyRequests !== 3 || allowedPlans !== undefined ||
+          !languages.includes("fa") || !route.tasks.includes("chat"))) throw Error();
+      const siwcApproved = Boolean(slot && review?.expires > now && review.expires <= now + dayMs &&
+        siwcChecks.every((key) => verification?.[key] === true));
       ids.add(id);
       const discovered = byModel.get(model);
       const input =
@@ -95,7 +109,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
       const available = discovered?.available === true;
       const provider = model.split("/")[0];
       const pricing = allowPaid && !requirePlans && cost === "paid" ? reviewedPricing(route, now) : null;
-      const verified = verification?.authentication === true &&
+      const verified = (authentication !== "siwc" || siwcApproved) && verification?.authentication === true &&
         verification?.eligibility === true && verification?.gatewayFallbacksDisabled === true &&
         (cost === "free" ? verification?.noCharge === true && provider.toLowerCase() !== "nabeghe" : Boolean(pricing));
       const reviewApproved = review?.accountScope === true && review?.dataRetention === true &&
@@ -109,7 +123,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
       );
       const eligible =
         verified && cloudApproved &&
-        (!requireReview || reviewApproved) &&
+        (!(requireReview || creatorSiwc) || reviewApproved) &&
         (!requirePlans || Array.isArray(allowedPlans)) &&
         available &&
         input.includes("text") &&
@@ -121,6 +135,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         model,
         provider,
         ...(pricing && { pricing }),
+        ...(slot && { creatorSiwc: slot }),
         ...(gateway ? { catalogPricing: listing?.pricing ?? "unknown", catalogExpires: listing?.expires ?? null } : {}),
         authentication,
         cost,
@@ -133,8 +148,8 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         capabilities: {
           text: input.includes("text"),
           reasoning: route.tasks.includes("analysis"),
-          vision: !gateway && input.includes("image"),
-          multimodal: !gateway && input.length > 1,
+          vision: !slot && !gateway && input.includes("image"),
+          multimodal: !slot && !gateway && input.length > 1,
           // OpenClaw's model inventory reports input modalities, not speech services.
           speechRecognition: "unverified",
           speechSynthesis: "unverified",
@@ -151,7 +166,7 @@ export async function loadModelPolicy(path = process.env.JARVIS_MODEL_POLICY_FIL
         estimatedSpendMicros: eligible && cost === "free" ? 0 : null,
       };
     });
-    return { dailyTokens: policy.dailyTokens, dailySpendMicros: 0, routes };
+    return { dailyTokens: policy.dailyTokens, dailySpendMicros: 0, routes, ...(creatorSiwc && { creatorSiwc: true }) };
   } catch {
     throw Error("Invalid model policy. Use the OpenClaw catalog and documented approval fields.");
   }
@@ -208,8 +223,13 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
   const reviewed = (route, now) => route.eligible && (route.reviewExpires === null || route.reviewExpires > now);
   const routeUsage = db.prepare(`SELECT COUNT(*) AS n FROM model_attempts
     WHERE route=? AND model=? AND started>=? AND status<>'rejected'`);
+  const siwcHeld = db.prepare(`SELECT 1 FROM model_attempts WHERE route=? AND model=?
+    AND (status IN ('pending','limit_exceeded') OR (status IN ('uncertain','completed') AND total IS NULL)) LIMIT 1`);
+  const siwcUsage = db.prepare("SELECT COUNT(*) AS n FROM model_attempts WHERE model=? AND started>=?");
+  const isHeld = (route) => route.creatorSiwc && Boolean(siwcHeld.get(route.id, route.model));
   const publicRoute = (route, now, owner = null) => {
-    const paused = Boolean(db.prepare("SELECT 1 FROM model_pauses WHERE id=?").get(route.id));
+    const held = isHeld(route);
+    const paused = held || Boolean(pausedRoute.get(route.id));
     const last = db
       .prepare(
         "SELECT status, started, latency FROM model_attempts WHERE route=? AND model=? ORDER BY started DESC, rowid DESC LIMIT 1",
@@ -219,7 +239,9 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       ? "unknown"
       : last.status === "completed"
         ? "healthy"
-        : last.status === "pending" && now - last.started < 120_000
+        : route.creatorSiwc && last.status === "rejected"
+          ? "retryable"
+          : last.status === "pending" && now - last.started < 120_000
           ? "busy"
           : now - last.started < cooldown
             ? "cooldown"
@@ -229,9 +251,11 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       ...route,
       ...(route.catalogExpires !== undefined && { catalogPricing: route.catalogExpires > now ? route.catalogPricing : "unknown" }),
       eligible, estimatedSpendMicros: eligible ? route.estimatedSpendMicros : null,
-      paused, health, latencyMs: last?.latency ?? null,
+      paused, ...(route.creatorSiwc && { accountingHeld: Boolean(held) }), health, latencyMs: last?.latency ?? null,
       requestsRemaining: route.dailyRequests === null ? null
-        : Math.max(0, route.dailyRequests - routeUsage.get(route.id, route.model, Math.floor(now / dayMs) * dayMs).n),
+        : Math.max(0, route.dailyRequests - (route.creatorSiwc
+          ? siwcUsage.get(route.model, Math.floor(now / dayMs) * dayMs).n
+          : routeUsage.get(route.id, route.model, Math.floor(now / dayMs) * dayMs).n)),
     };
   };
   const use = (now) =>
@@ -249,13 +273,14 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
   const pausedRoute = db.prepare("SELECT 1 FROM model_pauses WHERE id=?");
   const matchesPlan = (route, plan) => !plan || route.allowedPlans.includes(plan);
   const eligible = (language, plan) => policy.routes.some((route) => reviewed(route, Date.now()) &&
-    route.cost === "free" && matchesPlan(route, plan) && (!language || route.languages.includes(language)) && !pausedRoute.get(route.id));
+    route.cost === "free" && !isHeld(route) && matchesPlan(route, plan) && (!language || route.languages.includes(language)) && !pausedRoute.get(route.id));
   return {
+    creatorSiwc: Boolean(policy.creatorSiwc),
     hasTextRoute: (plan) => eligible(null, plan),
     hasPersianRoute: (plan) => eligible("fa", plan),
     forPlan(plan) {
       const now = Date.now();
-      return policy.routes.filter((route) => matchesPlan(route, plan))
+      return policy.routes.filter((route) => !route.creatorSiwc && matchesPlan(route, plan))
         .map((route) => publicRoute(route, now))
         .filter((route) => route.eligible && !route.paused)
         .map(({ id, model, provider, languages, requestsRemaining }) => ({ id, model, provider, languages, requestsRemaining, eligible: true, paused: false }));
@@ -286,6 +311,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
         routes: policy.routes.map((route) => publicRoute(route, now, owner)),
         ...(paid && { paid: paid.inspect(paidRoute, owner, now) }),
         routingModes,
+        ...(policy.creatorSiwc && { creatorSiwc: true }),
         evidence,
         lastSelection:
           db
@@ -301,7 +327,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
     },
     setPaused(id, paused) {
       const route = policy.routes.find((item) => item.id === id);
-      if (!route || typeof paused !== "boolean" || (!paused && !reviewed(route, Date.now()))) return false;
+      if (!route || typeof paused !== "boolean" || (!paused && (!reviewed(route, Date.now()) || isHeld(route)))) return false;
       if (paused) db.prepare("INSERT OR IGNORE INTO model_pauses VALUES (?)").run(id);
       else db.prepare("DELETE FROM model_pauses WHERE id=?").run(id);
       return true;
@@ -309,7 +335,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
     setProviderPaused(provider, paused) {
       const routes = policy.routes.filter((route) => route.provider === provider);
       if (!routes.length || typeof paused !== "boolean") return false;
-      const selected = paused ? routes : routes.filter((route) => reviewed(route, Date.now()));
+      const selected = paused ? routes : routes.filter((route) => reviewed(route, Date.now()) && !isHeld(route));
       if (!selected.length) return false;
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -335,6 +361,11 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       try {
         const remaining = policy.dailyTokens - use(now).chargedTokens;
         const manuallyPaid = strategy === "manual" && !plan && !image && capability === "text" && paidRoute?.id === routeId;
+        const pinnedId = policy.creatorSiwc && strategy !== "manual" ? "siwc-luna" : routeId;
+        if (policy.creatorSiwc && (plan || image || capability !== "text" || !siwcSlots.has(pinnedId) || !owner)) {
+          db.exec("COMMIT");
+          return { error: "no_model" };
+        }
         const candidates = policy.routes
           .filter((route) => (route.cost === "free" && paidRequestId === null) || (manuallyPaid && route === paidRoute))
           .map((route) => publicRoute(route, now, owner))
@@ -345,7 +376,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
               (strategy !== "quality" || route.qualityRank !== null) &&
               route.capabilities[capability] === true &&
               (!image || route.capabilities.vision) &&
-              (routeId === null || route.id === routeId) &&
+              (pinnedId === null || route.id === pinnedId) &&
               !route.paused &&
               !exclude.has(route.model) &&
               route.health !== "cooldown" &&
@@ -401,9 +432,12 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       }
     },
     finish(attempt, status, usage, now = Date.now()) {
+      const siwcUncertain = attempt.route.creatorSiwc && status !== "rejected" &&
+        (!usage || usage.input === 0 || usage.total !== usage.input + usage.output);
+      if (siwcUncertain) usage = null;
       let exceeded =
         usage &&
-        (usage.output > attempt.route.maxOutputTokens ||
+        ((attempt.route.creatorSiwc && usage.input > attempt.route.contextWindow) || usage.output > attempt.route.maxOutputTokens ||
           usage.total > attempt.route.contextWindow + attempt.route.maxOutputTokens);
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -413,7 +447,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
           .prepare(`UPDATE model_attempts SET status=?,input=?,output=?,total=?,latency=?
           WHERE id=? AND status='pending'`)
           .run(
-            exceeded ? "limit_exceeded" : paidError ? "uncertain" : status,
+            exceeded ? "limit_exceeded" : paidError || siwcUncertain ? "uncertain" : status,
             usage?.input ?? null,
             usage?.output ?? null,
             usage?.total ?? null,
@@ -424,7 +458,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
           db.prepare("INSERT OR IGNORE INTO model_pauses VALUES (?)").run(attempt.route.id);
         }
         db.exec("COMMIT");
-        return paidError;
+        return paidError || (attempt.route.creatorSiwc && (siwcUncertain || exceeded) ? "siwc_metering" : null);
       } catch (err) {
         db.exec("ROLLBACK");
         throw err;

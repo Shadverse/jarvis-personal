@@ -1915,6 +1915,7 @@ function errorText(code) {
       "Activation failed. Check the code and username.",
     ),
     memory_import: t("فایل حافظه معتبر نیست. خروجی JSON جارویس را انتخاب کنید.", "Invalid memory file. Use a JARVIS JSON export."),
+    siwc_metering: t("ثبت مصرف قابل تأیید نبود و مسیر مدل متوقف شد.", "Usage could not be verified and the model route was suspended."),
     paid_closed: t("مسیر پولی بسته است.", "The paid route is closed."),
     paid_budget: t("سقف هزینه برای رزرو این درخواست کافی نیست.", "The budget cannot cover this reservation."),
     paid_duplicate: t("این درخواست قبلاً ارسال شده است. وضعیت آن را در مدیریت مصرف بررسی کنید.", "This request was already sent. Check its status in usage management."),
@@ -2212,7 +2213,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
         const reason = error.name === "TimeoutError" && !voiceTranscript ? "speech_empty" : error.message;
         if (!completed) {
           voiceReply = "";
-          voiceRetry = Boolean(voiceTranscript) && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(reason);
+          voiceRetry = Boolean(voiceTranscript) && !requester.creatorSiwc && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(reason);
         }
         demoState = ["gateway", "gateway_timeout", "no_model"].includes(reason) ? "disconnected"
           : reason === "feature_paused" ? "paused" : "error";
@@ -2444,7 +2445,7 @@ app.addEventListener("submit", async (event) => {
         returnToGate();
         return;
       }
-      if (!businessTurn && !paidRoute && !run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(err.message))
+      if (!businessTurn && !paidRoute && !requester.creatorSiwc && !run.signal.aborted && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(err.message))
         retryMessage = message;
       const status = run.signal.aborted ? t("پاسخ متوقف شد.", "Response stopped.") : errorText(err.message);
       if (businessTurn) businessFeedback = status;

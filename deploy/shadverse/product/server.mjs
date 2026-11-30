@@ -58,7 +58,7 @@ import { openMeetingPipeline } from "./meeting-pipeline.mjs";
 import { openMeetings } from "./meetings.mjs";
 import { memoryImportLimit, openMemory } from "./memory.mjs";
 import { paidAgent, validPaidRequestId } from "./paid-models.mjs";
-import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
+import { creatorSiwcAgent, createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch, openResearchHistory } from "./research.mjs";
 import { openReports, reportCsv, reportPeriod } from "./reports.mjs";
 import { openSkillApprovals } from "./skill-review.mjs";
@@ -187,7 +187,7 @@ const customerGateway = customer ? await loadCustomerGateway(customer).catch(() 
 }) : null;
 const modelPolicy = customer
   ? customerGateway && await loadModelPolicy(customerGateway.policyFile, { requireReview: true, requirePlans: true }).catch(() => null)
-  : await loadModelPolicy(undefined, { requireReview: true, allowPaid: true });
+  : await loadModelPolicy(undefined, { requireReview: true, allowPaid: true, allowCreatorSiwc: true });
 const conversationGateway = customer ? customerGateway : gateway;
 const models = modelPolicy && createModelRegistry(db, modelPolicy, accounting);
 let activePaidRun = null;
@@ -232,6 +232,7 @@ const sessionInfo = (user) => ({
   role: user.role,
   ...(customer ? { customer: true, entitlement: entitlementView() } : {}),
   csrf: user.csrf,
+  ...(canChat(user) && models?.creatorSiwc && { creatorSiwc: true }),
   chatAvailable: customer ? canUseCustomerIntelligence(user) && models.hasTextRoute(entitlements.read().plan)
     : canChat(user) && !guardian?.signal("inference").aborted && creatorChatReady(user),
   ...(customer ? { chatConnection: entitlementView().intelligence.status === "configured" ? "configured" : "closed" } : {}),
@@ -1421,7 +1422,7 @@ const server = createServer(async (req, res) => {
       if (body.paidRequestId !== undefined && (customer || body.channel || strategy !== "manual" ||
           !validPaidRequestId(body.paidRequestId)))
         return json(400, { error: "paid_request_id" });
-      const maxAttempts = models && strategy !== "manual" ? 2 : 1;
+      const maxAttempts = models && strategy !== "manual" && !models.creatorSiwc ? 2 : 1;
       if (chatPending) return json(429, { error: "busy" });
       if (res.destroyed) return;
       chatPending = true;
@@ -1463,12 +1464,12 @@ const server = createServer(async (req, res) => {
       try {
         const exclude = new Set();
         for (let retry = 0; retry < maxAttempts; retry++) {
-          if (body.paidRequestId && !hasSession()) return json(401, { error: "auth" });
+          if ((body.paidRequestId || models?.creatorSiwc) && !hasSession()) return json(401, { error: "auth" });
           const attempt = models?.reserve(message, exclude, input, {
             strategy,
             plan: admittedPlan,
             routeId: routing?.routeId ?? null,
-            owner: !customer && !body.channel ? session.userId : null,
+            owner: !customer && (!body.channel || models?.creatorSiwc) ? session.userId : null,
             paidRequestId: body.paidRequestId,
           });
           if (attempt?.error) {
@@ -1477,17 +1478,18 @@ const server = createServer(async (req, res) => {
             return json(status, { error: attempt.error });
           }
           const isPaid = attempt?.route.cost === "paid";
-          const agent = isPaid ? paidAgent : "main";
+          const isSiwc = Boolean(attempt?.route.creatorSiwc);
+          const agent = isSiwc ? creatorSiwcAgent : isPaid ? paidAgent : "main";
           if (isPaid) activePaidRun = paidStop;
           const upstream = await postResponses(
             conversationGateway.socketPath ?? conversationGateway.port,
             {
               model: "openclaw:" + agent,
-              ...(isPaid ? { tool_choice: "none" } : {}),
+              ...(isPaid || isSiwc ? { tool_choice: "none" } : {}),
               instructions: customer
                 ? "Your product identity is جارویس شادوِرس (SHADVERSE JARVIS). Serve only the authenticated tenant. Do not invent personal or organization facts."
                 : "Your product identity is جارویس شادوِرس (SHADVERSE JARVIS). The authenticated Creator is your authorized primary user. Do not invent their name, identity or organization facts.",
-              user: isPaid ? "shadverse-paid:" + user : user,
+              user: isPaid ? "shadverse-paid:" + user : isSiwc ? "shadverse-siwc:" + user : user,
               input,
               ...(streaming ? { stream: true } : {}),
               max_output_tokens: attempt?.route.maxOutputTokens ?? 2048,
@@ -1550,15 +1552,15 @@ const server = createServer(async (req, res) => {
                 }
                 sendEvent("delta", { text });
               },
-              { rejectTools: isPaid },
+              { rejectTools: isPaid || isSiwc },
             ).catch(() => ({ result: null, firstTextMs: null }));
             ({ result, firstTextMs } = outcome);
           } else {
             result = await readGatewayJson(upstream, 256 * 1024).catch(() => null);
           }
-          const invalidPaidResponse = isPaid && (result?.model !== "openclaw:" + paidAgent ||
+          const invalidGuardedResponse = (isPaid || isSiwc) && (result?.model !== "openclaw:" + agent ||
             !Array.isArray(result?.output) || result.output.some((item) => item?.type !== "message"));
-          const usage = invalidPaidResponse ? null : readUsage(result?.usage);
+          const usage = invalidGuardedResponse ? null : readUsage(result?.usage);
           const reply = (Array.isArray(result?.output) ? result.output : [])
             .filter((item) => item?.type === "message" && item.role === "assistant")
             .flatMap((item) => (Array.isArray(item.content) ? item.content : []))

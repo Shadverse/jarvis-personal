@@ -1,0 +1,34 @@
+{
+  "mode": "creator-siwc",
+  "dailyTokens": 12000000,
+  "dailySpendMicros": 0,
+  "catalog": { "models": [] },
+  "routes": [
+    {
+      "id": "siwc-luna",
+      "model": "openai/gpt-6-luna",
+      "authentication": "siwc",
+      "cost": "free",
+      "languages": ["fa", "en"],
+      "tasks": ["chat"],
+      "priority": 0,
+      "maxOutputTokens": 1024,
+      "dailyRequests": 3,
+      "review": { "expires": 1 },
+      "verification": {}
+    },
+    {
+      "id": "siwc-astra",
+      "model": "openai/gpt-6-astra",
+      "authentication": "siwc",
+      "cost": "free",
+      "languages": ["fa", "en"],
+      "tasks": ["chat"],
+      "priority": 1,
+      "maxOutputTokens": 1024,
+      "dailyRequests": 3,
+      "review": { "expires": 1 },
+      "verification": {}
+    }
+  ]
+}
