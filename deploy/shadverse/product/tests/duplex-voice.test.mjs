@@ -230,3 +230,42 @@ test("browser duplex grants access, drives speaking, interrupts playback and lis
   assert.equal(stored.prepare("SELECT SUM(reserved) AS rials FROM voice_duplex_attempts").get().rials, 12);
   stored.close();
 });
+
+test("Saeed STT quote adapter uses the verified field or multipart and redacts provider validation values", async (t) => {
+  const { state, write, terms } = await setup(t);
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const secret = "PRIVATE-VALUE-DO-NOT-LOG";
+  const logs = [];
+  t.mock.method(console, "warn", (...parts) => logs.push(parts.join(" ")));
+  const wav = encodeVoiceWav([new Float32Array(16001)], 16000);
+  const calls = [];
+  const provider = async (url, init) => {
+    calls.push({ path: new URL(url).pathname, body: init.body, headers: init.headers });
+    if (url.endsWith("/quote")) return calls.length === 1
+      ? Response.json({ detail: [{ loc: ["body", "duration_seconds"], type: "missing", input: secret },
+        { loc: ["body", secret], type: secret, msg: secret }] }, { status: 422 })
+      : Response.json({ ok: true, estimated_rial: 3 });
+    return Response.json({ text: "سلام" });
+  };
+  const submit = async (settings) => {
+    await write("voice-duplex.json", { ...terms, ttsModel: "nabeghe/voice", voice: "tmjwTYKW6oHk6qNRE4fA",
+      sttQuote: settings });
+    const duplex = await openDuplexVoice(db, state, provider);
+    const lease = duplex.authorize("session");
+    return duplex.process({ session: "session", owner: 1, kind: "transcribe",
+      payload: { lease, id: randomUUID(), wav }, permitted: () => true,
+      forbidden: "gateway-secret", signal: new AbortController().signal });
+  };
+  assert.deepEqual(await submit({ transport: "json", secondsField: "duration_seconds", language: true }), { error: "duplex_quote" });
+  assert.equal(calls.length, 1, "failed quote never dispatches transcription");
+  assert.deepEqual(JSON.parse(calls[0].body), { model: routes.sttModel, duration_seconds: 2, language_code: "fa" });
+  assert.match(logs[0], /duration_seconds/u);
+  assert.ok(!logs[0].includes(secret));
+  assert.deepEqual(await submit({ transport: "file", secondsField: null, language: true }), { transcript: "سلام" });
+  assert.equal(calls[1].body.get("model"), routes.sttModel);
+  assert.equal(calls[1].body.get("language_code"), "fa");
+  assert.equal(calls[1].body.get("file").type, "audio/wav");
+  assert.equal(calls[1].headers["Content-Type"], undefined, "fetch must supply the multipart boundary");
+  assert.equal(calls[2].path, "/v1/audio/transcriptions");
+});

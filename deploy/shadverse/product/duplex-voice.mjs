@@ -10,6 +10,50 @@ export const duplexBodyLimit = 520_000;
 const audioLimit = 2 * 1024 * 1024;
 const sessionLength = 10 * 60_000;
 const termsFile = "voice-duplex.json";
+const secondsFields = new Set(["duration", "duration_seconds", "duration_sec", "audio_duration_seconds", "audio_seconds", "seconds"]);
+const defaultSttQuote = Object.freeze({ transport: "json", secondsField: "duration", language: false });
+
+function validSttQuote(value) {
+  return value && Object.keys(value).length === 3 && typeof value.language === "boolean" &&
+    (value.transport === "json" ? secondsFields.has(value.secondsField)
+      : value.transport === "file" && (value.secondsField === null || secondsFields.has(value.secondsField)));
+}
+
+function audioForm(payload, wav) {
+  const form = new FormData();
+  for (const [field, value] of Object.entries(payload)) form.append(field, String(value));
+  form.append("file", new Blob([wav], { type: "audio/wav" }), "turn.wav");
+  return form;
+}
+
+function sttQuoteRequest(settings, model, wav) {
+  const payload = { model };
+  if (settings.secondsField) payload[settings.secondsField] = Math.ceil((wav.length - 44) / 32000);
+  if (settings.language) payload.language_code = "fa";
+  return settings.transport === "file" ? audioForm(payload, wav) : JSON.stringify(payload);
+}
+
+async function logQuoteFailure(response, target) {
+  if (response.status !== 422) {
+    await response.body?.cancel();
+    return;
+  }
+  const fields = new Set([...secondsFields, "body", "query", "form", "file", "model", "language_code", "input", "voice"]);
+  const types = new Set(["missing", "value_error.missing", "int_type", "int_parsing", "greater_than",
+    "greater_than_equal", "less_than_equal", "extra_forbidden", "invalid_request_error", "validation_error"]);
+  let details = [];
+  try {
+    const data = JSON.parse(await readBytes(response, 8192));
+    const error = data?.error;
+    const items = Array.isArray(data?.detail) ? data.detail
+      : Array.isArray(error?.details) ? error.details : [error];
+    details = items.slice(0, 8).filter(Boolean).map(({ loc, param, type, code }) => ({
+      fields: (Array.isArray(loc) ? loc : [param]).slice(0, 6).map((field) => fields.has(field) ? field : "<redacted>"),
+      type: types.has(type ?? code) ? type ?? code : "<unclassified>",
+    }));
+  } catch { /* Do not write unstructured provider responses to the journal. */ }
+  console.warn("Nabeghe quote validation", JSON.stringify({ target, status: 422, details }));
+}
 
 function budgetValue(value, max) {
   return Number.isSafeInteger(value) && value > 0 && value <= max;
@@ -22,6 +66,7 @@ async function configuration(state) {
       ![c.sttModel, c.ttsModel].every((x) => typeof x === "string" && identifier.test(x)) ||
       typeof c.voice !== "string" || !token.test(c.voice) ||
       typeof c.keyFile !== "string" || !isAbsolute(c.keyFile) ||
+      (Object.hasOwn(c, "sttQuote") && !validSttQuote(c.sttQuote)) ||
       !budgetValue(c.maxTotalRial, 1_000_000_000) || !budgetValue(c.maxRequestRial, c.maxTotalRial))
     throw Error("Invalid voice approval.");
   const key = (await privateText(c.keyFile, 1024)).trim();
@@ -146,15 +191,15 @@ export async function openDuplexVoice(db, state, request = fetch) {
         const text = isMic ? null : Array.from(reply).slice(0, 1200).join("").trim();
         if (!isMic && !clean(text, key, forbidden)) return { error: "invalid" };
         const synth = { model, input: text, voice: c.voice };
-        const duration = isMic ? Math.ceil((wav.length - 44) / 32000) : null;
+        const quoteBody = isMic ? sttQuoteRequest(c.sttQuote ?? defaultSttQuote, model, wav) : JSON.stringify(synth);
         const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
         const call = (path, body, json) => request(nabegheEndpoint + "/audio/" + path, {
           method: "POST", redirect: "error", signal: deadline, body,
           headers: { Authorization: "Bearer " + key, ...(json && { "Content-Type": "application/json" }) },
         });
-        const quote = await call(target + "/quote", JSON.stringify(isMic ? { model, duration } : synth), true);
+        const quote = await call(target + "/quote", quoteBody, typeof quoteBody === "string");
         if (!quote.ok) {
-          await quote.body?.cancel();
+          await logQuoteFailure(quote, target);
           return { error: "duplex_quote" };
         }
         const { estimated_rial: estimated, ok } = JSON.parse(await readBytes(quote, 8192));
@@ -164,12 +209,7 @@ export async function openDuplexVoice(db, state, request = fetch) {
         if (problem) return { error: problem };
         reserved = true;
         if (!isMic) tickets.delete(session);
-        const form = isMic ? new FormData() : null;
-        if (form) {
-          form.append("model", model);
-          form.append("language_code", "fa");
-          form.append("file", new Blob([wav], { type: "audio/wav" }), "turn.wav");
-        }
+        const form = isMic ? audioForm({ model, language_code: "fa" }, wav) : null;
         const result = await call(target, form ?? JSON.stringify(synth), !form);
         if (!result.ok) {
           await result.body?.cancel();
