@@ -521,6 +521,22 @@ function paidModelPanel(paid, evidence) {
   </section>`;
 }
 
+function nabegheSmokePanel(smoke) {
+  if (!smoke) return "";
+  const armed = smoke.state === "armed";
+  return `<section class="stack" id="nabeghe-web-smoke">
+    <h3>${t("آزمون یک‌بارهٔ نبغه", "One-shot Nabeghe test")}</h3>
+    <p><bdi>nabeghe/cheap</bdi> · ${t("حد درخواست ۱۰۰ توکن خروجی", "Requested maximum 100 output tokens")}</p>
+    <p>${t("سقف مالی اعلام‌شده در پنل نبغه", "Attested Nabeghe-side limit")} · <bdi>${safe(String(smoke.maxSpendableRial))}</bdi>
+      ${t("ریال. جارویس سقف برداشت ارائه‌دهنده را اعمال نمی‌کند.", "IRR. JARVIS does not enforce the provider debit ceiling.")}</p>
+    ${armed ? `<p>${safe(smoke.prompt)}</p>
+      ${button("nabeghe-web-smoke", t("تأیید و ارسال یک درخواست پولی", "Authorize and send one paid request"), "outline")}`
+      : `<p role="status">${t("مجوز یک‌باره مصرف شده است.", "The one-shot authorization has been consumed.")}</p>
+      ${smoke.reply ? `<p>${safe(smoke.reply)}</p>` : ""}
+      <pre dir="ltr">${safe(JSON.stringify(smoke.evidence, null, 2))}</pre>`}
+  </section>`;
+}
+
 function modelControls() {
   if (modelChoices === null)
     return button("routing-load", t("انتخاب مسیر مدل", "Choose model routing"));
@@ -1664,7 +1680,7 @@ function admin() {
         ${commandCenter?.next ? button("admin-accounts-next", t("صفحهٔ بعد", "Next page"), "outline") : ""}
         ${accountAfter ? button("admin-accounts-first", t("صفحهٔ اول", "First page"), "outline") : ""}
     </section>` + adminCodes() + adminOperations() +
-    `<section id="admin-models" class="surface stack">${diagnostics}${models || `<p>${t("هیچ مسیر مدل تأییدشده‌ای بارگذاری نشده است.", "No approved model route is loaded.")}</p>`}</section>
+    `<section id="admin-models" class="surface stack">${diagnostics}${models || `<p>${t("هیچ مسیر مدل تأییدشده‌ای بارگذاری نشده است.", "No approved model route is loaded.")}</p>`}${nabegheSmokePanel(modelRegistry?.smoke)}</section>
     <section id="admin-security" class="surface stack">${adminSkills()}${guardianControls()}</section>
     <section id="admin-audit" class="surface stack"><h2>${t("ممیزی و عملیات", "Audit and operations")}</h2>
       ${sessionAudit}${(commandCenter?.audit ?? []).map((row) => `<p><bdi>${safe(row.actor)} · ${safe(row.operation)}
@@ -1915,6 +1931,8 @@ function errorText(code) {
       "Activation failed. Check the code and username.",
     ),
     memory_import: t("فایل حافظه معتبر نیست. خروجی JSON جارویس را انتخاب کنید.", "Invalid memory file. Use a JARVIS JSON export."),
+    smoke_unarmed: t("مجوز آزمون یا دسترسی به کلید معتبر نیست.", "The test authorization or credential is unavailable."),
+    smoke_consumed: t("مجوز این آزمون قبلاً مصرف شده است.", "The test authorization has already been consumed."),
     paid_closed: t("مسیر پولی بسته است.", "The paid route is closed."),
     paid_budget: t("سقف هزینه برای رزرو این درخواست کافی نیست.", "The budget cannot cover this reservation."),
     paid_duplicate: t("این درخواست قبلاً ارسال شده است. وضعیت آن را در مدیریت مصرف بررسی کنید.", "This request was already sent. Check its status in usage management."),
@@ -3098,6 +3116,24 @@ app.addEventListener("click", async (event) => {
       else feedback = errorText(error.message);
     }
     render();
+    return;
+  }
+  if (action === "nabeghe-web-smoke" && page === "admin" && session?.modelAdmin &&
+      modelRegistry?.smoke?.state === "armed") {
+    if (!confirm(t("همین یک درخواست پولی به نبغه ارسال شود؟", "Send this one paid request to Nabeghe?"))) return;
+    const requester = session;
+    control.disabled = true;
+    try {
+      const { result, reply } = await api("models", { operation: "nabeghe_web_smoke", confirm: true });
+      if (session === requester && page === "admin") modelRegistry.smoke = { ...result, reply };
+    } catch (error) {
+      if (session === requester && page === "admin") {
+        feedback = errorText(error.message);
+        const latest = await api("models").catch(() => null);
+        if (latest && session === requester && page === "admin") modelRegistry = latest;
+      }
+    }
+    if (session === requester && page === "admin") render();
     return;
   }
   const modelAction = /^model-(pause|resume)-([a-z0-9-]+)$/.exec(action);

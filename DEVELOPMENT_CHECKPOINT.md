@@ -112,3 +112,7 @@ The local 67-case product suite passed. A final targeted Chromium and HTTP run p
 ## Nabeghe economy preparation
 
 This release is based on the deployed Nabeghe source `87708e5cd5799e0ae25cc6c464271a12a957cb12`. It keeps `nabeghe/cheap` closed, adds a metadata-only authenticated catalog reader and exercises a cumulative 100,000 IRR experiment ledger with synthetic evidence. Live activation requires an enforceable alias pool and tariff ceiling and authoritative chat receipts. The existing OpenResponses path cannot provide those guarantees. [Economy evidence and deployment](deploy/shadverse/product/NABEGHE_ECONOMY.md)
+
+## Creator-only Nabeghe integration smoke
+
+The one-shot test is separate from the closed economy production route. It reuses the existing provider credential and acquires a durable SQLite singleton before one HTTPS dispatch from the Creator administration UI. The test stores available receipt evidence without writing chat history. Local regression uses a synthetic transport. The actual provider debit and underlying alias behavior remain subject to provider evidence. [Operation and recovery](deploy/shadverse/product/NABEGHE_WEB_SMOKE.md)

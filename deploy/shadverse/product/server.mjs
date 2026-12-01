@@ -57,6 +57,7 @@ import { loadMeetingAudioValidator, openMeetingAudioValidation } from "./meeting
 import { openMeetingPipeline } from "./meeting-pipeline.mjs";
 import { openMeetings } from "./meetings.mjs";
 import { memoryImportLimit, openMemory } from "./memory.mjs";
+import { openNabegheWebSmoke } from "./nabeghe-web-smoke.mjs";
 import { paidAgent, validPaidRequestId } from "./paid-models.mjs";
 import { createModelRegistry, loadModelPolicy, readUsage, routingModes } from "./models.mjs";
 import { openResearch, openResearchHistory } from "./research.mjs";
@@ -75,6 +76,7 @@ const creatorSocket = customer || !process.env.JARVIS_PRODUCT_SOCKET ? null : ve
 const productSocket = customer?.socket ?? creatorSocket;
 const db = openStore(process.env.JARVIS_STATE, customer);
 const guardian = customer ? null : openGuardian(db);
+const webSmoke = customer ? null : openNabegheWebSmoke(db, process.env.JARVIS_STATE);
 const entitlements = customer ? openEntitlements(db) : null;
 const planCodes = openPlanCodes(db, entitlements);
 const membership = (owner) => entitlements?.read() ?? planCodes.read(owner);
@@ -662,7 +664,9 @@ const server = createServer(async (req, res) => {
       }
       if (path === "/api/models") {
         if (!canChat(session) || !canRevokeMembers(session)) return json(403, { error: "forbidden" });
-        return json(200, models?.inspect(Date.now(), session.userId) ?? { status: "unconfigured" });
+        const smoke = await webSmoke.inspect();
+        return json(200, { ...(models?.inspect(Date.now(), session.userId) ?? { status: "unconfigured" }),
+          ...(smoke && { smoke }) });
       }
       if (path === "/api/research/history") {
         if (!canChat(session)) return json(403, { error: "forbidden" });
@@ -1326,6 +1330,18 @@ const server = createServer(async (req, res) => {
       return json(200, { notes: memory.list(session.userId, projectId) });
     }
     if (manageModels) {
+      if (body?.operation === "nabeghe_web_smoke") {
+        if (Object.keys(body).length !== 2 || body.confirm !== true) return json(400, { error: "invalid" });
+        const permitted = () => {
+          const current = getSession(db, req.headers.cookie);
+          return !res.destroyed && current?.id === session.id && canChat(current) && canRevokeMembers(current) &&
+            current.authenticated && Date.now() - current.authenticated < 15 * 60_000;
+        };
+        const outcome = await webSmoke.run(session.userId, permitted, guardian.signal("inference"));
+        if (res.destroyed) return;
+        if (!permitted()) return json(401, { error: "auth" });
+        return outcome.error ? json(outcome.status, { error: outcome.error }) : json(200, outcome);
+      }
       if (body?.operation === "probe" && Object.keys(body).length === 1) {
         if (rateLimit(db, "model-probe/" + session.userId, 4)) return json(429, { error: "limit" });
         return json(200, { diagnostic: await probeResponses(gateway) });
