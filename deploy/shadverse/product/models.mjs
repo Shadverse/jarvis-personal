@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { economyModel } from "./nabeghe-catalog.mjs";
+import { openEconomyLedger } from "./nabeghe-economy-ledger.mjs";
 import { nabegheModel, openPaidModels, reviewedPricing } from "./paid-models.mjs";
 import { cloudGateway, cloudListing } from "./gateway-catalog.mjs";
 
@@ -200,12 +202,15 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
     db.exec("ROLLBACK");
     throw error;
   }
+  const economy = (policy.routes.some((route) => route.model === economyModel) ||
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE name='model_nabeghe_economy_attempts'").get()) &&
+    openEconomyLedger(db);
   const paidRoutes = policy.routes.filter((route) => route.eligible && route.pricing);
   if (paidRoutes.length > 1) throw Error("Configure one reviewed Nabeghe paid route.");
   const paidRoute = paidRoutes[0] ?? policy.routes.find((route) => route.cost === "paid" && route.model === nabegheModel);
   const paid = (paidRoute || db.prepare("SELECT 1 FROM sqlite_schema WHERE name='model_paid_attempts'").get()) &&
     openPaidModels(db);
-  const reviewed = (route, now) => route.eligible && (route.reviewExpires === null || route.reviewExpires > now);
+  const reviewed = (route, now) => route.model !== economyModel && route.eligible && (route.reviewExpires === null || route.reviewExpires > now);
   const routeUsage = db.prepare(`SELECT COUNT(*) AS n FROM model_attempts
     WHERE route=? AND model=? AND started>=? AND status<>'rejected'`);
   const publicRoute = (route, now, owner = null) => {
@@ -227,6 +232,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
     const eligible = reviewed(route, now) && (route.cost === "free" || paid?.inspect(route, owner, now).state === "approved");
     return {
       ...route,
+      ...(route.model === economyModel && { economy: true }),
       ...(route.catalogExpires !== undefined && { catalogPricing: route.catalogExpires > now ? route.catalogPricing : "unknown" }),
       eligible, estimatedSpendMicros: eligible ? route.estimatedSpendMicros : null,
       paused, health, latencyMs: last?.latency ?? null,
@@ -285,6 +291,7 @@ export function createModelRegistry(db, policy, { evidence = "unverified_runtime
       return {
         routes: policy.routes.map((route) => publicRoute(route, now, owner)),
         ...(paid && { paid: paid.inspect(paidRoute, owner, now) }),
+        ...(economy && { economy: economy.inspect() }),
         routingModes,
         evidence,
         lastSelection:

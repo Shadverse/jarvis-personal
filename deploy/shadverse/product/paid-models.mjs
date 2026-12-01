@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
+import { nabegheEndpoint } from "./nabeghe-catalog.mjs";
+export { nabegheEndpoint };
 
 export const nabegheModel = "nabeghe/openai/gpt-4o-mini";
-export const nabegheEndpoint = "https://nabegheapi.ir/v1";
 export const paidAgent = "jarvis-paid";
 const microsPerRial = 1_000_000;
 const maxRials = 1_000_000_000;

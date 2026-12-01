@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { addUser, invite, openStore } from "../auth.mjs";
 import { createModelRegistry, loadModelPolicy } from "../models.mjs";
+import { economyModel } from "../nabeghe-catalog.mjs";
 import { nabegheEndpoint, nabegheModel, openPaidModels, paidAgent, reviewedPricing } from "../paid-models.mjs";
 
 const pricing = () => ({ currency: "IRR", inputRialsPerMillion: 10_000,
@@ -37,7 +38,10 @@ test("Nabeghe HTTP admission is manual, authenticated, metered and stoppable", a
   await addUser(db, "creator", password, "creator");
   await addUser(db, "member", password, "member", invite(db));
   const policyFile = join(dir, "models.json"), tokenFile = join(dir, "token");
-  await writeFile(policyFile, JSON.stringify(policy()), { mode: 0o600 });
+  const candidate = policy();
+  candidate.catalog.models.push({ ...candidate.catalog.models[0], key: economyModel });
+  candidate.routes.push({ ...candidate.routes[0], id: "economy", model: economyModel });
+  await writeFile(policyFile, JSON.stringify(candidate), { mode: 0o600 });
   await writeFile(tokenFile, token, { mode: 0o600 });
   assert.equal((await loadModelPolicy(policyFile)).routes[0].eligible, false);
   assert.equal((await loadModelPolicy(policyFile, { allowPaid: true, requirePlans: true })).routes[0].eligible, false);
@@ -98,7 +102,10 @@ test("Nabeghe HTTP admission is manual, authenticated, metered and stoppable", a
   const inspect = async () => (await fetch(origin + "/api/models", { headers: creator })).json();
   const chat = (options = {}) => post("/api/chat", { message: "سلام آزمایشی",
     routing: { strategy: "manual", routeId: "nabeghe" }, paidRequestId: randomUUID(), ...options }, creator);
-  assert.equal((await inspect()).paid.state, "disabled");
+  const initial = await inspect();
+  assert.equal(initial.paid.state, "disabled");
+  assert.equal(initial.economy.cumulativeLimitRials, 100_000);
+  assert.equal(initial.economy.state, "disabled");
   assert.equal((await chat()).status, 503);
   const terms = (await inspect()).paid.terms;
   const approval = { operation: "paid_approve", terms, limits };
@@ -126,6 +133,8 @@ test("Nabeghe HTTP admission is manual, authenticated, metered and stoppable", a
   } finally {
     await browser.close();
   }
+  assert.equal((await chat({ routing: { strategy: "manual", routeId: "economy" } })).status, 503);
+  assert.equal((await chat({ routing: { strategy: "manual", routeId: "economy" }, paidRequestId: undefined })).status, 503);
   assert.equal((await chat({ routing: { strategy: "balanced" }, paidRequestId: undefined })).status, 503);
   assert.equal((await chat({ routing: undefined, paidRequestId: undefined })).status, 503);
   assert.equal((await chat({ channel: "voice" })).status, 400);
