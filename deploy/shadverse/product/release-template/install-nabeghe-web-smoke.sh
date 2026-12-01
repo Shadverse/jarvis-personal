@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $# == 1 && $EUID == 0 ]]
+[[ $EUID == 0 && ( $# == 1 || ( $# == 2 && $2 == --creator-chat ) ) ]]
+mode=${2:---web-smoke}
+release=nabeghe-web-smoke
+if [[ "$mode" == --creator-chat ]]; then release=nabeghe-chat; fi
 bundle=$(realpath -e -- "$1")
 unit=jarvis-gc01.service
 runtime=/opt/jarvis-gc02
@@ -60,15 +63,19 @@ host=${paths[2]}
 socket=${paths[3]}
 port=${paths[4]}
 current=$(runuser -u "$svc" -- "$node" -p 'require(process.argv[1]).sourceCommit' "$live/dist/guide-version.json")
-case "$current" in
-  87708e5cd5799e0ae25cc6c464271a12a957cb12|29df67a873be7f8a406ac621d603923cce9e4b0d) ;;
+case "$mode:$current" in
+  --web-smoke:87708e5cd5799e0ae25cc6c464271a12a957cb12|--web-smoke:29df67a873be7f8a406ac621d603923cce9e4b0d) ;;
+  --creator-chat:bc6557cbd40985ac4c7889a16ebb12c421c14140)
+    [[ ! -e "$state/nabeghe-chat.json" && ! -L "$state/nabeghe-chat.json" &&
+       ! -e "$state/nabeghe-web-smoke.json" && ! -L "$state/nabeghe-web-smoke.json" ]]
+    ;;
   *) printf 'Unexpected active source revision. Current code was preserved.\n' >&2; exit 1 ;;
 esac
 previous="$live.previous-${commit:0:12}"
 failed="$live.failed-${commit:0:12}"
-backup="$state/nabeghe-web-smoke-backup-${commit:0:12}"
+backup="$state/$release-backup-${commit:0:12}"
 for path in "$previous" "$failed" "$backup"; do [[ ! -e "$path" && ! -L "$path" ]]; done
-stage=$(mktemp -d "$(dirname -- "$live")/.jarvis-smoke.XXXXXXXX")
+stage=$(mktemp -d "$(dirname -- "$live")/.jarvis-release.XXXXXXXX")
 swapped=0
 stopped=0
 cleanup() {

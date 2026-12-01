@@ -521,6 +521,23 @@ function paidModelPanel(paid, evidence) {
   </section>`;
 }
 
+function creatorPaidChatPanel(chat) {
+  if (!chat) return "";
+  const money = (value) => value === null ? t("نامشخص", "Unknown")
+    : new Intl.NumberFormat(lang === "fa" ? "fa-IR" : "en", { maximumFractionDigits: 6 }).format(value);
+  return `<section class="stack">
+    <h3>${t("بودجهٔ آزمایشی چت نبغه", "Nabeghe experimental chat budget")}</h3>
+    <p role="status">${chat.status === "configured" ? t("انتخاب دستی فعال است.", "Manual selection is available.")
+      : t("مسیر بسته است.", "Route closed.")}</p>
+    <p>${t("هزینهٔ قبلی", "Prior charges")} <bdi>${money(chat.priorRial)}</bdi> ·
+      ${t("برداشت تأییدشده", "Confirmed debit")} <bdi>${money(chat.chargedRial)}</bdi> ·
+      ${t("رزرو", "Held")} <bdi>${money(chat.heldRial)}</bdi> ·
+      ${t("مانده", "Remaining")} <bdi>${money(chat.remainingRial)}</bdi> ${t("ریال", "IRR")}</p>
+    ${chat.last ? `<pre dir="ltr">${safe(JSON.stringify(chat.last, null, 2))}</pre>` : ""}
+    ${!chat.stopped ? button("paid-stop", t("توقف اضطراری مصرف پولی", "Emergency stop for paid use")) : ""}
+  </section>`;
+}
+
 function nabegheSmokePanel(smoke) {
   if (!smoke) return "";
   const armed = smoke.state === "armed";
@@ -1680,7 +1697,7 @@ function admin() {
         ${commandCenter?.next ? button("admin-accounts-next", t("صفحهٔ بعد", "Next page"), "outline") : ""}
         ${accountAfter ? button("admin-accounts-first", t("صفحهٔ اول", "First page"), "outline") : ""}
     </section>` + adminCodes() + adminOperations() +
-    `<section id="admin-models" class="surface stack">${diagnostics}${models || `<p>${t("هیچ مسیر مدل تأییدشده‌ای بارگذاری نشده است.", "No approved model route is loaded.")}</p>`}${nabegheSmokePanel(modelRegistry?.smoke)}</section>
+    `<section id="admin-models" class="surface stack">${diagnostics}${models || `<p>${t("هیچ مسیر مدل تأییدشده‌ای بارگذاری نشده است.", "No approved model route is loaded.")}</p>`}${nabegheSmokePanel(modelRegistry?.smoke)}${creatorPaidChatPanel(modelRegistry?.creatorPaidChat)}</section>
     <section id="admin-security" class="surface stack">${adminSkills()}${guardianControls()}</section>
     <section id="admin-audit" class="surface stack"><h2>${t("ممیزی و عملیات", "Audit and operations")}</h2>
       ${sessionAudit}${(commandCenter?.audit ?? []).map((row) => `<p><bdi>${safe(row.actor)} · ${safe(row.operation)}
@@ -2828,7 +2845,10 @@ app.addEventListener("click", async (event) => {
     control.disabled = true;
     try {
       const result = await api(requester.customer ? "conversation/routing" : "models");
-      if (session === requester) modelChoices = (result.routes ?? []).filter((route) => route.eligible && !route.paused);
+      if (session === requester) modelChoices = [
+        ...(result.routes ?? []).filter((route) => route.eligible && !route.paused),
+        ...(result.creatorPaidRoute ? [result.creatorPaidRoute] : []),
+      ];
     } catch (error) {
       if (session !== requester) return;
       if (error.message === "auth") returnToGate();

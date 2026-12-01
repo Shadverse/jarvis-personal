@@ -116,3 +116,9 @@ This release is based on the deployed Nabeghe source `87708e5cd5799e0ae25cc6c464
 ## Creator-only Nabeghe integration smoke
 
 The one-shot test is separate from the closed economy production route. It reuses the existing provider credential and acquires a durable SQLite singleton before one HTTPS dispatch from the Creator administration UI. The test stores available receipt evidence without writing chat history. Local regression uses a synthetic transport. The actual provider debit and underlying alias behavior remain subject to provider evidence. [Operation and recovery](deploy/shadverse/product/NABEGHE_WEB_SMOKE.md)
+
+## Creator-only Nabeghe main chat
+
+The Creator reported a successful live one-shot web smoke on `bc6557cbd40985ac4c7889a16ebb12c421c14140`. It returned HTTP 200, a Persian response, `qwen/qwen3.7-flash` and 34 tokens. The reported evidence contains no charge. The dynamic alias remains closed for general chat. The main composer now supports a separately admitted exact model with an immutable experiment budget, authenticated tariff comparison, per-request reservation, `_nabeghe` receipt settlement and emergency stop. Prior smoke matching, exact-model chat, conversation continuity and opt-in memory use are locally tested against deterministic fixtures. No new paid or server inference was run.
+
+The next operational checkpoint is to obtain the previous billing evidence and raw receipt, verify the authenticated fixed-model tariff and provider-enforced cumulative cap, then use the closed-by-default package and catalog-only preflight. See [Creator live chat operations](deploy/shadverse/product/NABEGHE_CHAT.md).

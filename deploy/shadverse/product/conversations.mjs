@@ -30,6 +30,8 @@ export function openConversations(db) {
       db.exec("ALTER TABLE conversation_turns ADD COLUMN project_id TEXT");
     if (!columns.some(({ name }) => name === "thread_id"))
       db.exec("ALTER TABLE conversation_turns ADD COLUMN thread_id TEXT REFERENCES conversation_threads(id) ON DELETE CASCADE");
+    if (!columns.some(({ name }) => name === "nabeghe_context"))
+      db.exec("ALTER TABLE conversation_turns ADD COLUMN nabeghe_context INTEGER NOT NULL DEFAULT 0");
     db.exec("CREATE INDEX IF NOT EXISTS conversation_turns_thread ON conversation_turns(owner, thread_id, id)");
     db.exec("COMMIT");
   } catch (error) {
@@ -38,12 +40,17 @@ export function openConversations(db) {
   }
   const thread = db.prepare("SELECT id,title,project_id AS projectId,updated FROM conversation_threads WHERE owner=? AND id=?");
   const insert = db.prepare(`
-    INSERT INTO conversation_turns (owner, message, reply, created, project_id, thread_id)
-    VALUES (?, ?, ?, ?, ?, ?) RETURNING id, message, reply, created
+    INSERT INTO conversation_turns (owner, message, reply, created, project_id, thread_id, nabeghe_context)
+    VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, message, reply, created
   `);
   const latest = db.prepare(`
     SELECT id, message, reply, created FROM conversation_turns
     WHERE owner=? AND thread_id IS ? ORDER BY id DESC LIMIT ?
+  `);
+  const nabegheContext = db.prepare(`
+    SELECT message, reply FROM conversation_turns
+    WHERE owner=? AND project_id IS ? AND thread_id IS ? AND nabeghe_context=1
+    ORDER BY id DESC LIMIT 4
   `);
   const earlier = db.prepare(`
     SELECT id, message, reply, created FROM conversation_turns
@@ -89,9 +96,12 @@ export function openConversations(db) {
     recentQuestions(owner, projectId, threadId = null) {
       return recentQuestions.all(owner, projectId, threadId);
     },
-    record(owner, message, reply, projectId = null, threadId = null) {
+    nabegheContext(owner, projectId, threadId) {
+      return nabegheContext.all(owner, projectId, threadId).reverse();
+    },
+    record(owner, message, reply, projectId = null, threadId = null, nabegheContext = false) {
       if (threadId && !updateTime.run(Date.now(), owner, threadId).changes) return null;
-      return insert.get(owner, message, reply, Date.now(), projectId, threadId);
+      return insert.get(owner, message, reply, Date.now(), projectId, threadId, Number(nabegheContext));
     },
     page(owner, before, threadId = null) {
       const rows = before === null

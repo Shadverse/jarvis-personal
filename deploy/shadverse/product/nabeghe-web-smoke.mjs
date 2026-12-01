@@ -10,7 +10,7 @@ const confirmation = "nabeghe_web_smoke_once";
 const tokenLimit = 100;
 const endpoint = nabegheEndpoint + "/chat/completions";
 
-async function privateText(file, limit) {
+export async function privateText(file, limit) {
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
