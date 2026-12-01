@@ -316,6 +316,10 @@ test("restricted vision admission, image forwarding and usage through the authen
           return capture;
         }
         navigator.mediaDevices.getUserMedia = async ({ video }) => {
+          if (!video) {
+            const track = { stop() {} };
+            return { getAudioTracks: () => [track], getTracks: () => [track] };
+          }
           if (window.fixture.deny) throw new DOMException("Denied", "NotAllowedError");
           window.fixture.facing.push(video.facingMode.ideal);
           return stream();

@@ -26,21 +26,24 @@ export class Signal {
   async start(mode) {
     this.stop();
     const epoch = this.epoch;
-    const ctx = (this.context = new AudioContext());
     try {
-      await ctx.resume();
+      const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+      if (!Context) throw Error("speech_audio");
+      const ctx = (this.context = new Context());
+      const resumed = ctx.resume();
+      // Start both actions in the tap. Waiting for resume before requesting
+      // microphone permission can deadlock on a suspended iOS audio session.
+      const capture = mode === "mic" ? navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true }, video: false,
+      }).then((stream) => {
+        if (epoch !== this.epoch) stream.getTracks().forEach((track) => track.stop());
+        else this.stream = stream;
+        return stream;
+      }) : null;
+      const [stream] = await Promise.all([capture, resumed]);
       if (epoch !== this.epoch) return false;
       let source;
       if (mode === "mic") {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true },
-          video: false,
-        });
-        if (epoch !== this.epoch) {
-          stream.getTracks().forEach((track) => track.stop());
-          return false;
-        }
-        this.stream = stream;
         source = ctx.createMediaStreamSource(stream);
         stream.getAudioTracks()[0].onended = () => this.finish(epoch);
       } else {

@@ -870,6 +870,7 @@ const server = createServer(async (req, res) => {
     if (chat && body?.channel !== undefined) {
       if (body.channel !== "voice" || customer) return json(403, { error: "forbidden" });
       safety = AbortSignal.any([safety, guardian.signal("voice")]);
+      if (safety.aborted) return json(503, { error: "feature_paused" });
     }
     if ((manageAccounts || (manageGuardian && body?.operation !== "pause") ||
         (manageModels && !["probe", "paid_stop"].includes(body?.operation)) || reviewSkills) &&
@@ -1451,11 +1452,11 @@ const server = createServer(async (req, res) => {
       )
         return json(400, { error: "routing_invalid" });
       const directNabeghe = routing?.routeId === nabegheChatRoute;
-      if (directNabeghe && (customer || !canRevokeMembers(session) || body.channel))
+      if (directNabeghe && (customer || !canRevokeMembers(session)))
         return json(403, { error: "forbidden" });
       if (routing && !models && !directNabeghe) return json(503, { error: "no_model" });
       const strategy = routing?.strategy ?? "free-first";
-      if (body.paidRequestId !== undefined && (customer || body.channel || strategy !== "manual" ||
+      if (body.paidRequestId !== undefined && (customer || strategy !== "manual" ||
           !validPaidRequestId(body.paidRequestId)))
         return json(400, { error: "paid_request_id" });
       const maxAttempts = models && strategy !== "manual" ? 2 : 1;
@@ -1530,7 +1531,7 @@ const server = createServer(async (req, res) => {
             strategy,
             plan: admittedPlan,
             routeId: routing?.routeId ?? null,
-            owner: !customer && !body.channel ? session.userId : null,
+            owner: !customer ? session.userId : null,
             paidRequestId: body.paidRequestId,
           });
           if (attempt?.error) {

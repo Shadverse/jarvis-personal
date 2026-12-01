@@ -126,3 +126,7 @@ The next operational checkpoint is to obtain the previous billing evidence and r
 ## Creator-only immediate economy chat
 
 Creator deferred authenticated tariffs, receipt reconciliation and provider-side hard-cap verification. The local economy mode is separate from the verified fixed-model mode. It admits the recorded smoke owner through the main chat's manual paid selector, uses the new private key, and consumes a fixed operator-selected allocation for each outbound attempt against the persistent 100,000 IRR local ledger. The resulting evidence labels the actual provider charge as unknown. The Creator's consent, history, private memory, emergency stop and customer isolation remain in place. The provider can debit a different amount. See [Creator economy chat activation](deploy/shadverse/product/NABEGHE_LOCAL_CHAT.md).
+
+## iPhone voice and selected-model routing
+
+The voice session requests microphone permission from the existing tap, releases its permission stream before recognition and checks authenticated Guardian admission. It prefers on-device Persian when available, offers explicitly consented browser recognition and provides a keyboard dictation or text fallback. Local Persian playback has a direct-tap replay when needed. The selected model, saved thread, opt-in memory and per-turn paid confirmation now carry through voice without modifying the approved identity. Physical iPhone Safari, iPhone PWA and Android acceptance remain pending. Follow [iPhone and cross-browser Persian voice](deploy/shadverse/product/IOS_VOICE.md).

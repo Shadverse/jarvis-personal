@@ -137,11 +137,11 @@ test("Nabeghe HTTP admission is manual, authenticated, metered and stoppable", a
   assert.equal((await chat({ routing: { strategy: "manual", routeId: "economy" }, paidRequestId: undefined })).status, 503);
   assert.equal((await chat({ routing: { strategy: "balanced" }, paidRequestId: undefined })).status, 503);
   assert.equal((await chat({ routing: undefined, paidRequestId: undefined })).status, 503);
-  assert.equal((await chat({ channel: "voice" })).status, 400);
+  assert.equal((await chat({ channel: "voice", paidRequestId: undefined })).status, 400);
   assert.equal((await chat({ paidRequestId: undefined })).status, 400);
   assert.equal(requests.length, 0);
   const paidRequestId = randomUUID();
-  const accepted = await chat({ paidRequestId, stream: true });
+  const accepted = await chat({ paidRequestId, stream: true, channel: "voice" });
   assert.equal(accepted.status, 200);
   assert.match(await accepted.text(), /پاسخ آزمایشی/u);
   assert.equal(requests[0].model, nabegheModel);

@@ -11,7 +11,7 @@ import { icon } from "./icons.js";
 import { Signal } from "./identity/audio.js";
 import { mountAssistantHead } from "./identity/assistant-head.js";
 import { crystalIcon, crystalWaves, robotArtwork, environmentArtwork, signature } from "./assistant-hud.js";
-import { localPersianVoice, microphoneAvailable, deviceReadiness, persianRecognitionAvailable, recognizePersian, speakPersian } from "./identity/persian-speech.js";
+import { authorizeMicrophone, awaitPersianVoice, localPersianVoice, microphoneAvailable, deviceReadiness, persianRecognitionAvailable, recognizePersian, speakPersian, voiceCapabilities } from "./identity/persian-speech.js";
 import { mountScope } from "./instruments.js";
 import { createBootstrapUI } from "./bootstrap.js";
 import { createDevicesUI } from "./devices.js";
@@ -85,8 +85,19 @@ const safe = (value) =>
   );
 const canPreview = standalone || ["localhost", "127.0.0.1"].includes(location.hostname);
 let modelChoices = null, routingChoice = null, paidSubmission = null;
-const manualPaidRoute = () => routingChoice?.strategy === "manual" &&
-  modelChoices?.find((route) => route.id === routingChoice.routeId && route.cost === "paid");
+const manualPaidRoute = (choice = routingChoice) => choice?.strategy === "manual" &&
+  modelChoices?.find((route) => route.id === choice.routeId && route.cost === "paid");
+function confirmPaidSubmission(route, message) {
+  const confirmation = route.localAllocationRial
+    ? t("این ارسال از سهم محلی کسر می‌شود. مبلغ برداشت نبغه ممکن است متفاوت باشد. ارسال شود؟",
+      "This dispatch uses the local allocation. Nabeghe may debit a different amount. Send it?")
+    : t("این پیام از بودجهٔ مدل پولی نبغه استفاده می‌کند. ارسال شود؟",
+      "This message uses the paid Nabeghe budget. Send it?");
+  if (!confirm(confirmation)) return false;
+  if (paidSubmission?.route !== route.id || paidSubmission.message !== message)
+    paidSubmission = { route: route.id, message, id: crypto.randomUUID() };
+  return true;
+}
 let textRun = null, partialReply = "", textLatency = null;
 let voiceTiming = null, voiceStopAt = null;
 const threadDrafts = new Map();
@@ -106,7 +117,7 @@ let head = null,
   lastPortrait = null,
   voiceEpoch = 0,
   voiceRun = null;
-let voiceReadiness = null;
+let voiceReadiness = null, voiceKeyboard = false;
 let voiceTranscript = "", voiceReply = "", voiceRetry = false, voiceDraftReady = false, audioOpening = false;
 let projects = [],
   projectsLoaded = false,
@@ -149,6 +160,7 @@ const signal = new Signal(() => {
 function stopAudio() {
   voiceEpoch++;
   voiceReadiness = null;
+  voiceKeyboard = false;
   clearInterval(meterTimer);
   signal.stop();
   if (voiceRun) {
@@ -676,8 +688,8 @@ function voiceChecklist() {
         "Open this site's settings in Safari’s page menu and set Microphone to Ask or Allow. Reload after changing it.")}</li>
       <li>${t("پشتیبانی محلی فارسی را بررسی کنید. در صورت امکان، برای بررسی واقعی صدای ورودی از «آزمایش میکروفون» استفاده کنید.",
         "Check local Persian support. When available, use Test microphone to check actual input.")}</li>
-      <li>${t("اگر بازشناسی محلی در دسترس نیست، «گفت‌وگوی متنی» را باز کنید و فارسی بنویسید. اگر فقط صدای فارسی در دسترس نیست، پاسخ را در بخش متن بخوانید.",
-        "If local recognition is unconfirmed, open Text chat and type in Persian. If only the Persian voice is missing, read the reply in text.")}</li>
+      <li>${t("اگر بازشناسی در مرورگر در دسترس نیست، در صورت پشتیبانی دستگاه از دیکتهٔ فارسی صفحه‌کلید استفاده کنید. اگر صدای فارسی نصب نیست، پاسخ را در بخش متن بخوانید.",
+        "If browser recognition is unavailable, use your keyboard’s Persian dictation if supported. Read the text reply if a Persian voice is not installed.")}</li>
     </ol>
     ${voiceReadiness && !voiceReadiness.pending ? `<p id="voice-microphone-capability">
       ${t("رابط میکروفون در محیط امن", "Microphone API in a secure context")} ·
@@ -696,6 +708,24 @@ function voiceChecklist() {
 function voiceMic(canCapture, caption = voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")) {
   return button("mic", crystalIcon("speech") + `<span class="voice-mic-label">${caption}</span>`,
     "mic-check voice-main-control", !canCapture);
+}
+function voiceFallback() {
+  const platform = voiceCapabilities().platform;
+  const instruction = platform.startsWith("ios")
+    ? t("در صورت پشتیبانی، دیکته را در تنظیمات ← عمومی ← صفحه‌کلید فعال کنید. صفحه‌کلید فارسی را باز کنید و میکروفون آن را بزنید.",
+      "If supported, enable Dictation in Settings → General → Keyboard. Open the Persian keyboard and tap its microphone.")
+    : t("اگر صفحه‌کلید دستگاه از دیکتهٔ فارسی پشتیبانی می‌کند، میکروفون آن را بزنید یا پیام را بنویسید.",
+      "If your keyboard supports Persian dictation, tap its microphone. You can also type the message.");
+  return `<form id="voice-keyboard" class="stack" hidden>
+    <p>${instruction} ${t("دیکته تابع تنظیمات حریم خصوصی دستگاه است.", "Dictation follows your device’s privacy settings.")}</p>
+    <label>${t("متن گفتار", "Dictated text")}<textarea id="voice-keyboard-text" dir="auto" maxlength="4000" rows="2" required></textarea></label>
+    <button type="submit">${t("ارسال متن بازبینی‌شده", "Send reviewed transcript")}</button>
+    ${voiceCapabilities().localProbe ? button("voice-browser-recognize",
+      t("استفاده از سرویس گفتار مرورگر", "Use browser speech service"), "outline") : ""}
+  </form>`;
+}
+function voicePlayback() {
+  return `<span id="voice-playback" hidden>${button("voice-play-reply", t("پخش پاسخ فارسی", "Play Persian reply"))}</span>`;
 }
 function businessCommand() {
   const canCapture = microphoneAvailable() && !session?.voicePaused && !session?.customer;
@@ -720,8 +750,9 @@ function businessCommand() {
       </form>
       <p id="audio-status" role="status"></p>
       <div id="voice-turn-text" hidden><p id="voice-transcript" dir="auto" hidden></p><p id="voice-reply" dir="auto" hidden></p>
-        <span id="voice-edit" hidden>${button("voice-edit-transcript",t("ویرایش متن فرمان","Edit command text"))}</span>
+        <span id="voice-edit" hidden>${button("voice-edit-transcript",t("ویرایش متن فرمان","Edit command text"))}</span>${voicePlayback()}
       </div>
+      ${session && !session.customer ? voiceFallback() : ""}
       <div id="stream-reply" ${businessReply || partialReply ? "" : "hidden"} aria-live="polite"><div><p dir="auto">${safe(partialReply || businessReply)}</p></div></div>
       ${textRun ? button("chat-stop",t("توقف پاسخ","Stop response")) : ""}
       <p class="business-command-status" role="status">${safe(businessFeedback || (!canCapture
@@ -763,11 +794,12 @@ function voice() {
         </div>
       </div>
       <div class="voice-copy">
+        ${!flagship && voiceConnected() ? modelControls() : ""}
         <p class="voice-note">${voiceConnected()
-          ? t("بازشناسی و پخش گفتار به پشتیبانی فارسیِ محلی مرورگر نیاز دارند.", "Speech recognition and playback require local Persian support in your browser.")
+          ? t("از بازشناسی فارسی مرورگر یا دیکتهٔ صفحه‌کلید استفاده کنید. پخش به صدای فارسی دستگاه نیاز دارد.", "Use browser recognition or keyboard dictation. Playback needs a Persian device voice.")
           : t("گفت‌وگوی صوتی زنده در این نشست در دسترس نیست.", "Live voice conversation is unavailable in this session.")}</p>
         ${!canCapture ? `<p>${errorText(session?.voicePaused ? "feature_paused" : "speech_mic")}</p>` : ""}
-        ${!review && canCapture ? button("voice-dictate", t("گفتار برای بازبینی", "Dictate for review")) : ""}
+        ${!review && session && !session.customer && !session.voicePaused ? button("voice-dictate", t("گفتار برای بازبینی", "Dictate for review")) : ""}
         ${voiceConnected() && canCapture ? button("mic-continuous", t("گفت‌وگوی صوتی پیوسته", "Continuous voice"), "outline") : ""}
         ${session && !review ? button("voice-readiness", t("بررسی پشتیبانی محلی فارسی", "Check local Persian support"), "outline", voiceReadiness?.pending || Boolean(voiceRun) || audioOpening) : ""}
         ${voiceReadiness && !voiceReadiness.pending ? `<p role="status" id="voice-readiness">
@@ -782,11 +814,13 @@ function voice() {
       <p id="voice-reply" dir="auto" hidden></p>
       <div class="controls">
         <span id="voice-edit" hidden>${button("voice-edit-transcript", t("ویرایش در گفت‌وگوی متنی", "Edit in text chat"))}</span>
+        ${voicePlayback()}
         <span id="voice-retry" hidden>${button("voice-retry-transcript", t("ارسال دوبارهٔ همین متن", "Retry this transcript"))}</span>
         ${session?.role === "creator" ? button("voice-use-image",
           t("انتخاب تصویر برای این پرسش", "Choose an image for this question")) : ""}
       </div>
     </section>`}
+    ${session && !review && !session.customer ? voiceFallback() : ""}
     <div class="voice-tools">${session && !review ? voiceChecklist() : ""}${review ? `<details class="voice-review-modes" ${flagship ? "" : "open"}><summary>${t("آزمایش حالت‌های حرکت", "Test motion states")}</summary>
       <div class="modes" role="group" aria-label="${t("حالت‌های نمایشی", "Demonstration states")}">${Object.keys(voiceStates)
         .map((key) => `<button type="button" data-action="demo-${key}" aria-pressed="${key === demoState}">${stateLabel(key)}</button>`)
@@ -839,6 +873,10 @@ function syncVoice() {
       ? t("ارسال متن بازبینی‌شده", "Send reviewed transcript")
       : t("ارسال دوبارهٔ همین متن", "Retry this transcript");
   }
+  const keyboard = stage.querySelector("#voice-keyboard");
+  if (keyboard) keyboard.hidden = !voiceKeyboard || Boolean(voiceRun);
+  const playback = stage.querySelector("#voice-playback");
+  if (playback) playback.hidden = !voiceReply || Boolean(voiceRun) || session?.voicePaused;
   const dictate = stage.querySelector('[data-action="voice-dictate"]');
   if (dictate) dictate.disabled = Boolean(voiceRun) || audioOpening;
   for (const [action, mode, ico, off] of [
@@ -2006,7 +2044,15 @@ function errorText(code) {
     note_missing: t("این یادداشت در حساب شما پیدا نشد.", "This note was not found in your account."),
     note_cap: t("به سقف ۱۰۰ یادداشت رسیده‌اید.", "Your account has reached its 100-note limit."),
     speech_local: t("بازشناسی فارسی روی دستگاه در دسترس نیست. از گفت‌وگوی متنی استفاده کنید.", "Local Persian recognition is unavailable. Use Text chat."),
-    speech_permission: t("دسترسی میکروفون رد شد. مجوز مرورگر یا گفت‌وگوی متنی را بررسی کنید.", "Microphone access was denied. Check browser permissions or use Text chat."),
+    speech_permission: voiceCapabilities().platform.startsWith("ios")
+      ? t("دسترسی میکروفون رد شد. مجوز این وب‌سایت را در Safari بررسی کنید یا از دیکتهٔ صفحه‌کلید استفاده کنید.",
+        "Microphone access was denied. Check the site permission in Safari or use keyboard dictation.")
+      : t("دسترسی میکروفون رد شد. مجوز مرورگر را بررسی کنید یا از دیکتهٔ صفحه‌کلید استفاده کنید.",
+        "Microphone access was denied. Check browser permissions or use keyboard dictation."),
+    speech_service: t("سرویس بازشناسی مرورگر در دسترس نیست. از دیکتهٔ صفحه‌کلید یا ورودی متنی استفاده کنید.",
+      "The browser recognition service is unavailable. Use keyboard dictation or type."),
+    speech_audio: t("سامانهٔ صوتی مرورگر آماده نشد. دوباره روی کنترل صدا بزنید.",
+      "The browser audio session could not be opened. Tap the audio control again."),
     speech_mic: t("میکروفون در دسترس نیست. دستگاه یا مجوز مرورگر را بررسی کنید و از گفت‌وگوی متنی استفاده کنید.", "Microphone unavailable. Check the device or browser permission and use text chat."),
     speech_busy: t("نوبت صوتی دیگری فعال است.", "Another voice operation is running."),
     speech_empty: t("گفتار تشخیص داده نشد. دوباره تلاش کنید یا پیام را بنویسید.", "No speech was recognized. Try again or type your message."),
@@ -2078,6 +2124,7 @@ function selectConversation(thread) {
   const active = currentThread?.id ?? null;
   const next = thread?.id ?? null;
   if (active !== next) {
+    if (voiceRun) stopAudio();
     threadDrafts.set(active, draft);
     draft = threadDrafts.get(next) ?? "";
     files = [];
@@ -2133,7 +2180,7 @@ async function updateConversationCatalog(operation, fields = {}) {
     }
   }
 }
-async function runPersianTurn(continuous = false, retry = null, reviewOnly = false) {
+async function runPersianTurn(continuous = false, retry = null, reviewOnly = false, useBrowser = false) {
   if (voiceRun) {
     stopAudio();
     demoState = "paused";
@@ -2149,18 +2196,36 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
     return;
   }
   const requester = session;
+  if (!requester || requester.customer || requester.voicePaused) return;
+  const originPage = page;
+  const thread = originPage === "business" ? null : currentThread;
+  const projectId = originPage === "business" ? null : chatScope();
+  const routeChoice = routingChoice;
+  const paidRoute = manualPaidRoute(routeChoice);
+  const memory = originPage === "business" ? null : selectedMemory;
+  const context = originPage === "business" ? null : rankedMemory;
+  const capabilities = voiceCapabilities();
+  const needsMic = retry === null;
+  const browserSpeech = needsMic && (useBrowser || !capabilities.localProbe) && capabilities.recognition &&
+    confirm(t("بازشناسی خود دستگاه تأیید نشده است. سرویس گفتار مرورگر ممکن است صدای شما را به ارائه‌دهندهٔ مرورگر بفرستد. اجازه می‌دهید؟",
+      "On-device recognition is unconfirmed. Your browser’s speech service may send audio to its provider. Allow it?"));
   stopAudio();
   const controller = new AbortController();
   voiceRun = controller;
   voiceStopAt = null;
   sending = true;
-  demoState = "listening";
-  micState = t("به فارسی صحبت کنید.", "Speak in Persian.");
+  demoState = needsMic ? "idle" : "thinking";
+  micState = needsMic ? t("در انتظار مجوز میکروفون…", "Waiting for microphone permission…")
+    : t("در حال آماده‌سازی متن…", "Preparing the transcript…");
   syncVoice();
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]);
   let started, timing, completed = false, admissionTimer;
   try {
-    await api("voice/admission", undefined, signal);
+    if (needsMic && !microphoneAvailable()) throw Error("speech_mic");
+    // Make the microphone prompt in the tap. Fresh server admission must also
+    // succeed before processing any captured audio or opening recognition.
+    await Promise.all([api("voice/admission", undefined, signal),
+      needsMic ? authorizeMicrophone(signal) : null]);
     admissionTimer = setInterval(() => {
       void api("voice/admission", undefined, signal).catch((error) => {
         if (signal.aborted) return;
@@ -2181,7 +2246,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       completed = false;
       voiceTranscript = voiceReply = "";
       voiceRetry = voiceDraftReady = false;
-      if (continuous) {
+      if (retry === null) {
         demoState = "listening";
         micState = t("به فارسی صحبت کنید.", "Speak in Persian.");
         syncVoice();
@@ -2190,7 +2255,7 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       const message = retry ?? (await recognizePersian(listening, () => {
         speechEnd = performance.now();
         timing.speechEndMs = Math.round(speechEnd - started);
-      })).slice(0, 4000).trim();
+      }, { browserSpeech })).slice(0, 4000).trim();
       const transcribed = performance.now();
       timing.transcriptionMs = Math.round(transcribed - started);
       if (speechEnd !== null) timing.finalizationMs = Math.round(transcribed - speechEnd);
@@ -2208,15 +2273,23 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
         openAdaptiveRequest(message);
         return;
       }
+      if (paidRoute && !confirmPaidSubmission(paidRoute, message)) {
+        voiceDraftReady = true;
+        demoState = "paused";
+        micState = t("ارسال پولی تأیید نشد. متن برای بازبینی باقی ماند.", "Paid dispatch was declined. The transcript is available for review.");
+        return;
+      }
+      const payload = { message, channel: "voice", stream: true, projectId,
+        ...(thread && { threadId: thread.id }), ...(routeChoice && { routing: routeChoice }) };
+      if (paidRoute) payload.paidRequestId = paidSubmission.id;
+      if (memory) payload.memory = memory.ref;
+      else if (context?.message === message && context.scope.projectId === projectId && context.scope.threadId === thread?.id && context.context.length)
+        payload.memoryContext = { ...context.scope,
+          refs: context.context.map(({ id, updated, kind }) => [id, updated, kind]) };
       demoState = "thinking";
       micState = t("جارویس در حال آماده‌کردن پاسخ است…", "JARVIS is preparing a reply…");
       syncVoice();
-      const { reply, turn } = await api("chat", {
-        message, channel: "voice", stream: true, ...(page === "business" ? { projectId: null } : {
-          projectId: chatScope(), ...(currentThread ? { threadId: currentThread.id } : {}),
-          ...(routingChoice && !manualPaidRoute() ? { routing: routingChoice } : {}),
-        }),
-      }, signal, (text) => {
+      const { reply, turn } = await api("chat", payload, signal, (text) => {
         if (signal.aborted || voiceRun !== controller || session !== requester) return;
         voiceReply += text;
         const output = app.querySelector("#voice-reply");
@@ -2225,21 +2298,27 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
           timing.firstTextMs = Math.round(performance.now() - transcribed);
       });
       signal.throwIfAborted();
-      if (session !== requester) return;
-      if (page === "business") historyLoaded = false;
-      else mergeTurns([turn]);
+      if (session !== requester || page !== originPage) return;
+      if (paidRoute) paidSubmission = null;
+      if (memory && selectedMemory === memory) selectedMemory = null;
+      if (payload.memoryContext && rankedMemory === context) rankedMemory = null;
+      if (originPage === "business") historyLoaded = false;
+      else if (currentThread === thread) mergeTurns([turn]);
       completed = true;
       voiceReply = reply;
-      const voice = localPersianVoice();
+      const voice = await awaitPersianVoice(signal);
+      signal.throwIfAborted();
       if (!voice) {
         micState = errorText("speech_playback");
         break;
       }
-      demoState = "speaking";
-      micState = t("پاسخ جارویس", "JARVIS reply");
-      syncVoice();
       await speakPersian(reply, voice, signal, {
-        onStart() { timing.firstPlaybackMs = Math.round(performance.now() - transcribed); },
+        onStart() {
+          demoState = "speaking";
+          micState = t("پاسخ جارویس", "JARVIS reply");
+          syncVoice();
+          timing.firstPlaybackMs = Math.round(performance.now() - transcribed);
+        },
         onCancel() {
           if (voiceStopAt !== null) timing.interruptMs = Math.round(performance.now() - voiceStopAt);
         },
@@ -2252,6 +2331,8 @@ async function runPersianTurn(continuous = false, retry = null, reviewOnly = fal
       if (error.message === "auth") returnToGate();
       else {
         const reason = error.name === "TimeoutError" && !voiceTranscript ? "speech_empty" : error.message;
+        if (["speech_local", "speech_permission", "speech_mic", "speech_service", "speech_empty"].includes(reason))
+          voiceKeyboard = true;
         if (!completed) {
           voiceReply = "";
           voiceRetry = Boolean(voiceTranscript) && ["gateway", "gateway_timeout", "busy", "no_model", "token_budget", "route_quota", "provider_quota"].includes(reason);
@@ -2296,6 +2377,11 @@ app.addEventListener("submit", async (event) => {
     return;
   }
   event.preventDefault();
+  if (form.id === "voice-keyboard" && activeVoice() && voiceKeyboard && !voiceRun) {
+    const message = form.querySelector("textarea").value.trim();
+    if (message) await runPersianTurn(false, message);
+    return;
+  }
   if (page === "workspace" && tab === "skills" && session && !review &&
       ["personal-find", "personal-author", "personal-feedback", "personal-run-feedback", "personal-guidance", "personal-retention", "personal-evidence-review", "personal-rebuild", "adaptive-request", "adaptive-profile"].includes(form.id))
     return personalSkillsUI.submit(form, event.submitter);
@@ -2426,14 +2512,7 @@ app.addEventListener("submit", async (event) => {
     }
     const paidRoute = !businessTurn && manualPaidRoute();
     if (paidRoute) {
-      const confirmation = paidRoute.localAllocationRial
-        ? t("این ارسال از سهم محلی کسر می‌شود. مبلغ برداشت نبغه ممکن است متفاوت باشد. ارسال شود؟",
-          "This dispatch uses the local allocation. Nabeghe may debit a different amount. Send it?")
-        : t("این پیام از بودجهٔ مدل پولی نبغه استفاده می‌کند. ارسال شود؟",
-          "This message uses the paid Nabeghe budget. Send it?");
-      if (!confirm(confirmation)) return;
-      if (paidSubmission?.route !== paidRoute.id || paidSubmission.message !== message)
-        paidSubmission = { route: paidRoute.id, message, id: crypto.randomUUID() };
+      if (!confirmPaidSubmission(paidRoute, message)) return;
     }
     const requester = session;
     const run = new AbortController();
@@ -2851,7 +2930,8 @@ app.addEventListener("click", async (event) => {
     return;
   }
   if (authInFlight && ["activation", "recovery", "auth-back", "lang", "review"].includes(action)) return;
-  if (action === "routing-load" && session?.chatAvailable && page === "main") {
+  if (action === "routing-load" && session?.chatAvailable && ["main", "voice"].includes(page)) {
+    const targetPage = page;
     const requester = session;
     control.disabled = true;
     try {
@@ -2865,7 +2945,7 @@ app.addEventListener("click", async (event) => {
       if (error.message === "auth") returnToGate();
       else chatFeedback = errorText(error.message);
     }
-    if (session === requester && page === "main") render();
+    if (session === requester && page === targetPage) render();
     return;
   }
   if (action === "chat-stop") {
@@ -2987,6 +3067,38 @@ app.addEventListener("click", async (event) => {
       render();
       app.querySelector('[data-action="voice-readiness"]')?.focus();
     }
+    return;
+  }
+  if (action === "voice-play-reply" && activeVoice() && voiceReply && !voiceRun && !sending && !session?.voicePaused) {
+    const voice = localPersianVoice();
+    if (!voice) {
+      micState = errorText("speech_playback");
+      syncVoice();
+      return;
+    }
+    const controller = new AbortController();
+    voiceRun = controller;
+    sending = true;
+    syncVoice();
+    try {
+      // A direct tap can start playback on iOS when asynchronous autoplay was blocked.
+      await speakPersian(voiceReply, voice, AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)]), {
+        onStart() { demoState = "speaking"; micState = t("پاسخ جارویس", "JARVIS reply"); syncVoice(); },
+      });
+    } catch {
+      if (!controller.signal.aborted) micState = errorText("speech_playback");
+    } finally {
+      if (voiceRun === controller) {
+        voiceRun = null;
+        sending = false;
+        demoState = "idle";
+        syncVoice();
+      }
+    }
+    return;
+  }
+  if (action === "voice-browser-recognize" && activeVoice() && voiceKeyboard && !voiceRun) {
+    await runPersianTurn(false, null, !voiceConnected() && page !== "business", true);
     return;
   }
   if (action === "voice-dictate" && activeVoice() && !voiceRun) {
@@ -3699,9 +3811,9 @@ app.addEventListener("click", async (event) => {
     syncVoice();
     control.disabled = true;
     try {
-      if (!review && action === "mic") await api("voice/admission");
-      if (epoch !== voiceEpoch || !activeVoice()) return;
-      if ((await signal.start(action)) && epoch === voiceEpoch) {
+      const [opened] = await Promise.all([signal.start(action),
+        !review && action === "mic" ? api("voice/admission") : null]);
+      if (opened && epoch === voiceEpoch && activeVoice()) {
         demoState = action === "mic" ? "listening" : "speaking";
         micState =
           action === "mic"
@@ -3716,9 +3828,10 @@ app.addEventListener("click", async (event) => {
       }
     } catch (error) {
       if (epoch === voiceEpoch) {
+        signal.stop();
         demoState = error.message === "feature_paused" ? "paused" : "error";
-        micState = errorText(error.message === "feature_paused" ? error.message :
-          error.name === "NotAllowedError" ? "speech_permission" : "speech_mic");
+        micState = errorText(["feature_paused", "speech_audio"].includes(error.message) ? error.message :
+          ["NotAllowedError", "SecurityError"].includes(error.name) ? "speech_permission" : "speech_mic");
       }
     } finally {
       audioOpening = false;

@@ -93,6 +93,12 @@ test(
     page.on("pageerror", (error) => console.error(error.message));
     await page.addInitScript(() => {
       window.speechFixture = { transcript: "سلام", status: "available", spoken: [], starts: 0, stops: 0, canceled: 0 };
+      navigator.mediaDevices.getUserMedia = async () => {
+        if (window.speechFixture.captureDenied) throw new DOMException("Denied", "NotAllowedError");
+        window.speechFixture.probing = true;
+        const track = { stop() { window.speechFixture.probing = false; } };
+        return { getAudioTracks: () => [track], getTracks: () => [track] };
+      };
       Object.defineProperty(navigator.permissions, "query", {
         value: async ({ name }) => {
           if (name !== "microphone") throw Error("Unexpected permission query");
@@ -106,7 +112,7 @@ test(
           return window.speechFixture.status;
         }
         start() {
-          if (!this.processLocally || this.lang !== "fa-IR")
+          if (window.speechFixture.probing || !this.processLocally || this.lang !== "fa-IR")
             throw Error("Remote recognition attempted");
           window.speechFixture.starts++;
           if (window.speechFixture.error) {
@@ -290,6 +296,38 @@ test(
     await mic.click();
     await page.locator("#voice-reply").filter({hasText:"درود از جارویس"}).waitFor();
     assert.equal(requests.at(-1).input,"پرسش صوتی کسب‌وکار");
+    await page.locator('nav [data-action="voice"]').click();
+    await page.evaluate(() => {
+      Object.assign(window.speechFixture, { captureDenied: true });
+      window.SpeechRecognition = undefined;
+      Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (iPhone) Safari/605.1" });
+      Object.defineProperty(navigator, "standalone", { value: true });
+      window.webkitSpeechRecognition = class {
+        start() {
+          if (window.speechFixture.probing || this.lang !== "fa-IR") throw Error("Input was not handed off.");
+          queueMicrotask(() => this.onresult?.({ results: [Object.assign([{ transcript: "گفتار سافاری" }], { isFinal: true })] }));
+        }
+        abort() {}
+      };
+    });
+    await page.locator('nav [data-action="main"]').click();
+    await page.locator('nav [data-action="voice"]').click();
+    const countBefore = requests.length;
+    page.once("dialog", dialog => dialog.accept());
+    await mic.click();
+    await page.getByText(/دسترسی میکروفون رد شد/u).waitFor();
+    assert.equal(requests.length, countBefore);
+    await page.locator("#voice-keyboard").getByText(/تنظیمات ← عمومی ← صفحه‌کلید/u).waitFor();
+    await page.locator("#voice-keyboard-text").fill("متن دیکته‌شده");
+    await page.locator("#voice-keyboard button[type=submit]").click();
+    await page.locator("#voice-reply").filter({ hasText: "درود از جارویس" }).waitFor();
+    assert.equal(requests.at(-1).input, "متن دیکته‌شده");
+    await page.evaluate(() => { window.speechFixture.captureDenied = false; });
+    page.once("dialog", dialog => dialog.accept());
+    await mic.click();
+    await page.locator("#voice-transcript").filter({ hasText: "گفتار سافاری" }).waitFor();
+    await page.locator("#voice-reply").filter({ hasText: "درود از جارویس" }).waitFor();
+    assert.equal(requests.at(-1).input, "گفتار سافاری");
     await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: undefined }));
     await page.locator('nav [data-action="voice"]').click();
     assert.ok(await mic.isDisabled());

@@ -164,6 +164,8 @@ o=io.BytesIO();b.save(o);sys.stdout.buffer.write(o.getvalue())`]);
   const errors = [];
   page.on("pageerror", err=>errors.push(err.message));
   await page.addInitScript(() => {
+    const track = { stop() {} };
+    navigator.mediaDevices.getUserMedia = async () => ({ getAudioTracks: () => [track], getTracks: () => [track] });
     window.SpeechRecognition = class {
       processLocally = false;
       static async available({langs,processLocally}) {

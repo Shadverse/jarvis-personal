@@ -204,9 +204,24 @@ test("Creator main chat uses only manually selected economy alias with local bud
   assert.equal((await post("/api/chat", sample, { Cookie: creator.Cookie })).status, 403);
   assert.equal((await post("/api/chat", { message: sample.message, routing }, creator)).status, 400);
   assert.equal((await post("/api/chat", { message: "بدون انتخاب مدل" }, creator)).status, 503);
+  assert.equal((await post("/api/guardian", { operation: "pause", target: "voice" }, creator)).status, 200);
+  assert.equal((await post("/api/chat", { ...sample, channel: "voice" }, creator)).status, 503);
+  assert.equal((await post("/api/guardian", { operation: "resume", target: "voice" }, creator)).status, 200);
   assert.equal(requests.length, 0);
 
   const page = await browser.newPage({ reducedMotion: "reduce" });
+  await page.addInitScript((transcript) => {
+    const track = { stop() {} };
+    navigator.mediaDevices.getUserMedia = async () => ({ getAudioTracks: () => [track], getTracks: () => [track] });
+    window.SpeechRecognition = class {
+      processLocally = false;
+      static async available() { return "available"; }
+      start() {
+        queueMicrotask(() => this.onresult?.({ results: [Object.assign([{ transcript }], { isFinal: true })] }));
+      }
+      abort() {}
+    };
+  }, sample.message);
   await page.goto(origin + "/login?lang=fa");
   await page.locator("#auth [name=name]").fill("creator");
   await page.locator("#auth [name=password]").fill(password);
@@ -214,10 +229,14 @@ test("Creator main chat uses only manually selected economy alias with local bud
   await page.locator('[data-action="routing-load"]').click();
   await page.locator("#routing-mode").selectOption("manual");
   await page.locator("#routing-route").selectOption(nabegheChatRoute);
-  await page.locator("#draft").fill(sample.message);
+  const mic = page.locator('[data-action="mic"]');
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await mic.click();
+  await page.getByText(/ارسال پولی تأیید نشد/u).waitFor();
+  assert.equal(requests.length, 0);
   page.once("dialog", (dialog) => dialog.accept());
-  await page.locator('#conversation button[type=submit]').click();
-  await page.getByText(answer, { exact: true }).waitFor();
+  await mic.click();
+  await page.locator("#voice-reply").filter({ hasText: answer }).waitFor();
   assert.equal(requests.length, 1);
   assert.equal((await post("/api/chat", { ...sample, message: "ادامه بده" }, creator)).status, 200);
   assert.equal((await post("/api/chat", sample, creator)).status, 409);

@@ -5,8 +5,41 @@ export function microphoneAvailable() {
   return globalThis.isSecureContext && typeof globalThis.navigator?.mediaDevices?.getUserMedia === "function";
 }
 
+const recognitionAPI = () => globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
+
+export function voiceCapabilities() {
+  const agent = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/u.test(agent) ||
+    (/Mac/u.test(navigator.platform ?? "") && navigator.maxTouchPoints > 1);
+  const android = /Android/u.test(agent);
+  const installed = navigator.standalone === true || globalThis.matchMedia?.("(display-mode: standalone)").matches;
+  const Speech = recognitionAPI();
+  return { platform: ios ? (installed ? "ios-pwa" : "ios") : android ? "android" : "desktop",
+    recognition: typeof Speech === "function", localProbe: typeof Speech?.available === "function" };
+}
+
+// Request permission on the tap and release the probe stream before SpeechRecognition
+// opens its own input. WebKit can fail or mute recognition with two active audio inputs.
+export async function authorizeMicrophone(signal) {
+  signal.throwIfAborted();
+  if (!microphoneAvailable()) throw Error("speech_mic");
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    signal.throwIfAborted();
+    if (!stream.getAudioTracks().length) throw Error("speech_mic");
+  } catch (error) {
+    if (signal.aborted) throw signal.reason;
+    if (["NotAllowedError", "SecurityError", "PermissionDeniedError"].includes(error?.name))
+      throw Error("speech_permission");
+    throw Error("speech_mic");
+  } finally {
+    stream?.getTracks().forEach((track) => track.stop());
+  }
+}
+
 async function localRecognizer() {
-  const Speech = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
+  const Speech = recognitionAPI();
   if (typeof Speech?.available !== "function") return null;
   try {
     const speech = new Speech();
@@ -24,6 +57,7 @@ export async function persianRecognitionAvailable(signal = AbortSignal.timeout(3
 }
 
 function availableBeforeAbort(signal) {
+  if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise((resolve, reject) => {
     const canceled = () => reject(signal.reason);
     signal.addEventListener("abort", canceled, { once: true });
@@ -31,17 +65,22 @@ function availableBeforeAbort(signal) {
   });
 }
 
-export async function recognizePersian(signal, onSpeechEnd) {
+export async function recognizePersian(signal, onSpeechEnd, { browserSpeech = false } = {}) {
   signal.throwIfAborted();
   if (!microphoneAvailable()) throw Error("speech_mic");
   if (active) throw Error("speech_busy");
   active = true;
   try {
-    const speech = await availableBeforeAbort(signal);
+    const Speech = recognitionAPI();
+    // An on-device probe can be absent or fail on Safari. Only use the browser's
+    // normal speech service after explicit consent for this voice session.
+    const local = typeof Speech?.available === "function"
+      ? await availableBeforeAbort(AbortSignal.any([signal, AbortSignal.timeout(1500)])).catch(() => null) : null;
     signal.throwIfAborted();
+    const speech = local ?? (browserSpeech && typeof Speech === "function" ? new Speech() : null);
     if (!speech) throw Error("speech_local");
     speech.lang = locale;
-    speech.processLocally = true;
+    if ("processLocally" in speech) speech.processLocally = Boolean(local);
     speech.continuous = false;
     speech.interimResults = false;
     return await new Promise((resolve, reject) => {
@@ -77,7 +116,7 @@ export async function recognizePersian(signal, onSpeechEnd) {
         finish(Error({
           "not-allowed": "speech_permission", "service-not-allowed": "speech_permission",
           "audio-capture": "speech_mic", "language-not-supported": "speech_local",
-          network: "speech_local",
+          network: "speech_service",
         }[error] ?? "speech_empty"));
         stop();
       };
@@ -96,12 +135,31 @@ export async function recognizePersian(signal, onSpeechEnd) {
 
 const isPersianVoice = (voice) => voice?.localService === true && /^fa(?:-|$)/iu.test(voice.lang);
 export function localPersianVoice() {
-  return globalThis.speechSynthesis?.getVoices().find(isPersianVoice);
+  return globalThis.speechSynthesis?.getVoices?.()?.find(isPersianVoice);
+}
+
+export function awaitPersianVoice(signal) {
+  const synthesis = globalThis.speechSynthesis;
+  const voice = localPersianVoice();
+  if (voice || signal.aborted || !synthesis?.addEventListener) return Promise.resolve(voice);
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      synthesis.removeEventListener("voiceschanged", changed);
+      signal.removeEventListener("abort", finish);
+      resolve(signal.aborted ? undefined : localPersianVoice());
+    };
+    const changed = () => { if (localPersianVoice()) finish(); };
+    const timer = setTimeout(finish, 600);
+    synthesis.addEventListener("voiceschanged", changed);
+    signal.addEventListener("abort", finish, { once: true });
+  });
 }
 
 export async function speakPersian(text, voice, signal, { onStart, onCancel } = {}) {
   signal.throwIfAborted();
-  if (!isPersianVoice(voice)) throw Error("speech_playback");
+  if (!isPersianVoice(voice) || typeof globalThis.SpeechSynthesisUtterance !== "function")
+    throw Error("speech_playback");
   if (active) throw Error("speech_busy");
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.voice = voice;
@@ -109,7 +167,12 @@ export async function speakPersian(text, voice, signal, { onStart, onCancel } = 
   active = true;
   try {
     await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        finish(Error("speech_playback"));
+        speechSynthesis.cancel();
+      }, 2500);
       function finish(error) {
+        clearTimeout(timeout);
         signal.removeEventListener("abort", cancel);
         utterance.onend = utterance.onerror = utterance.onstart = null;
         if (error) reject(error);
@@ -120,7 +183,7 @@ export async function speakPersian(text, voice, signal, { onStart, onCancel } = 
         speechSynthesis.cancel();
         onCancel?.();
       }
-      utterance.onstart = () => onStart?.();
+      utterance.onstart = () => { clearTimeout(timeout); onStart?.(); };
       utterance.onend = () => finish();
       utterance.onerror = () => finish(Error("speech_playback"));
       signal.addEventListener("abort", cancel, { once: true });
