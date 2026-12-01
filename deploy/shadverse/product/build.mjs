@@ -25,6 +25,7 @@ for (const asset of [
   "Nexus-LICENSE.txt",
   "identity/MakeHuman-CC0.txt",
   "identity/VOICE-NOTICES.txt",
+  "identity/voice-capture.js",
   "art/assistant",
 ])
   await cp("web/" + asset, "dist/" + asset, { recursive: true });

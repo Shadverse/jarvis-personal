@@ -49,6 +49,7 @@ import { openPlanCodes } from "./plan-codes.mjs";
 import { loadGateway, postResponses, probeResponses, readGatewayJson } from "./gateway.mjs";
 import { openCommandCenter } from "./command-center.mjs";
 import { openGuardian } from "./guardian.mjs";
+import { duplexBodyLimit, openDuplexVoice } from "./duplex-voice.mjs";
 import { openIntegrations } from "./integrations.mjs";
 import { loadMcpProbe, mcpConnector, openMcpConnector } from "./mcp-connector.mjs";
 import { rankContext } from "./memory-context.mjs";
@@ -115,6 +116,7 @@ const testGateway = localReview && origin.protocol === "http:" &&
   process.env.JARVIS_ALLOW_UNMANAGED_TEST_GATEWAY === "1";
 const accounting = { evidence: testGateway ? "simulated" : localReview ? "local_unverified" : "unverified_runtime" };
 const gateway = customer ? null : await loadGateway();
+const duplexVoice = gateway && !testGateway ? await openDuplexVoice(db, process.env.JARVIS_STATE) : null;
 const nabegheChat = gateway && !testGateway ? await openCreatorNabegheChat(db, process.env.JARVIS_STATE) : null;
 const mcp = customer ? null : openMcpConnector(db, await loadMcpProbe(process.env, gateway?.port).catch(() => {
   console.error("Invalid MCP connector profile.");
@@ -247,6 +249,7 @@ const sessionInfo = (user) => ({
   ...(canChat(user) && canRevokeMembers(user) ? { modelAdmin: true } : {}),
   ...(user.role === "member" && !customer ? { membership: planCodes.read(user.userId) } : {}),
   voicePaused: featurePaused("voice"),
+  ...(canChat(user) && canRevokeMembers(user) && duplexVoice?.available() ? { duplexVoice: true } : {}),
   vision: canChat(user) && vision?.available() && !featurePaused("vision") && !featurePaused("inference") ? vision.limits : null,
   research: canChat(user) && Boolean(research?.available()) && !featurePaused("research") && !featurePaused("inference"),
   ...(canChat(user) ? { researchHistory: true } : {}),
@@ -442,7 +445,8 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET") {
       if (!session) return json(401, { error: "auth" });
       if (path === "/api/voice/admission")
-        return featurePaused("voice") ? json(503, { error: "feature_paused" }) : json(200, { admitted: true });
+        return featurePaused("voice") || (url.searchParams.get("duplex") === "1" && featurePaused("inference"))
+          ? json(503, { error: "feature_paused" }) : json(200, { admitted: true });
       if (path === "/api/subscription") {
         if (session.role !== "member") return json(403, { error: "forbidden" });
         return json(200, { membership: customer ? entitlementView() : planCodes.read(session.userId), commercialMode: "test" });
@@ -737,6 +741,8 @@ const server = createServer(async (req, res) => {
     if (req.headers.origin !== origin.origin || (!htmlAuth && !recoveryDownload && mime !== "application/json"))
       return json(403, { error: "origin" });
     const chat = path === "/api/chat";
+    const manageDuplex = path === "/api/voice/duplex";
+    const voiceMedia = path === "/api/voice/transcribe" ? "transcribe" : path === "/api/voice/synthesize" ? "synthesize" : null;
     const manageConversations = path === "/api/conversations";
     const visionRequest = path === "/api/vision";
     const researchRequest = path === "/api/research";
@@ -764,6 +770,8 @@ const server = createServer(async (req, res) => {
     const manageBusiness = path === "/api/business";
     if (
       chat ||
+      manageDuplex ||
+      voiceMedia ||
       manageConversations ||
       visionRequest ||
       researchRequest ||
@@ -798,9 +806,12 @@ const server = createServer(async (req, res) => {
       if (!recoveryDownload && req.headers["x-csrf-token"] !== session.csrf) return json(403, { error: "csrf" });
       if (manageGuardian && (!guardian || !canRevokeMembers(session)))
         return json(403, { error: "forbidden" });
+      if ((manageDuplex || voiceMedia) && (!canChat(session) || !canRevokeMembers(session)))
+        return json(403, { error: "forbidden" });
       if ((manageAccounts || manageModels) && !canRevokeMembers(session)) return json(403, { error: "forbidden" });
       if (manageBootstrap && !canBootstrap(session)) return json(403, { error: "forbidden" });
       if (path === "/api/logout") {
+        duplexVoice?.clear(session.id);
         vision?.clear(session.id);
         research?.clear(session.id);
         actionIntents.clear(session.id);
@@ -834,7 +845,7 @@ const server = createServer(async (req, res) => {
     if (visionRequest && !vision) return json(503, { error: "vision_unavailable" });
     const chunks = [];
     let length = 0;
-    const maxBody = manageBusiness ? businessBodyLimit : captureMeeting ? meetingAudioBodyLimit : manageBootstrap
+    const maxBody = voiceMedia === "transcribe" ? duplexBodyLimit : manageBusiness ? businessBodyLimit : captureMeeting ? meetingAudioBodyLimit : manageBootstrap
       ? bootstrapBodyLimit
       : visionRequest
         ? visionBodyLimit
@@ -867,6 +878,53 @@ const server = createServer(async (req, res) => {
       return json(400, { error: "invalid" });
     }
     if (recoveryDownload && body.csrf !== session.csrf) return json(403, { error: "csrf" });
+    if (manageDuplex || voiceMedia) {
+      if (!duplexVoice) return json(503, { error: "duplex_unavailable" });
+      const canProceed = () => !res.destroyed && getSession(db, req.headers.cookie)?.id === session.id &&
+        !featurePaused("voice") && !featurePaused("inference");
+      if (manageDuplex && body && Object.keys(body).length === 1 && body.confirm === true) {
+        if (!canProceed()) return json(503, { error: "feature_paused" });
+        const lease = duplexVoice.authorize(session.id);
+        return lease ? json(200, { lease }) : json(503, { error: "duplex_unavailable" });
+      }
+      if (manageDuplex && body && Object.keys(body).length === 1 && typeof body.end === "string") {
+        duplexVoice.clear(session.id, body.end);
+        return json(200, { ok: true });
+      }
+      if (manageDuplex) return json(400, { error: "invalid" });
+      if (!canProceed()) return json(503, { error: "feature_paused" });
+      const abort = new AbortController();
+      const close = () => abort.abort();
+      res.once("close", close);
+      try {
+        const result = await duplexVoice.process({
+          session: session.id, owner: session.userId, kind: voiceMedia, payload: body,
+          signal: AbortSignal.any([abort.signal, guardian.signal("voice"), guardian.signal("inference")]),
+          forbidden: gateway.token, permitted: canProceed,
+          readReply(id) {
+            const row = conversations.turn(session.userId, id);
+            return row && memory.ownsScope(session.userId, row.projectId) &&
+              (!row.threadId || conversationScope(session, row.threadId)) ? row.reply : null;
+          },
+        });
+        if (res.destroyed) return;
+        if (result.error) {
+          const status = { invalid: 400, duplex_duplicate: 409, duplex_budget: 429, busy: 429,
+            duplex_unavailable: 503, duplex_quote: 503 }[result.error] ?? 502;
+          return json(status, { error: result.error });
+        }
+        if (result.bytes) {
+          res.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": result.bytes.length });
+          return res.end(result.bytes);
+        }
+        return json(200, { transcript: result.transcript });
+      } finally {
+        res.off("close", close);
+      }
+    }
+    if (chat && body?.voiceDuplexLease !== undefined && (body.channel !== "voice" ||
+        !duplexVoice?.admits(session.id, body.voiceDuplexLease)))
+      return json(403, { error: "duplex_unavailable" });
     if (chat && body?.channel !== undefined) {
       if (body.channel !== "voice" || customer) return json(403, { error: "forbidden" });
       safety = AbortSignal.any([safety, guardian.signal("voice")]);
@@ -1490,6 +1548,11 @@ const server = createServer(async (req, res) => {
       const deadline = AbortSignal.timeout(120_000);
       const paidStop = new AbortController();
       const signal = AbortSignal.any([cancel.signal, deadline, paidStop.signal, ...(safety ? [safety] : [])]);
+      const duplexPlayback = (turn) => {
+        if (!body.voiceDuplexLease) return {};
+        const ticket = duplexVoice.issue(session.id, body.voiceDuplexLease, turn);
+        return ticket ? { voicePlaybackTicket: ticket } : {};
+      };
       const interrupted = () => {
         if (res.destroyed || cancel.signal.aborted) return;
         if (paidStop.signal.aborted) return complete(503, { error: "paid_closed" });
@@ -1521,7 +1584,7 @@ const server = createServer(async (req, res) => {
             ["paid_request_id", "message"].includes(error) ? 400 : error === "paid_closed" ? 503 : 502, { error });
           const turn = conversations.record(session.userId, message, reply, projectId, thread?.id ?? null, ordinaryTurn);
           if (!turn) return complete(404, { error: "conversation_missing" });
-          return complete(200, { reply, turn,
+          return complete(200, { reply, turn, ...duplexPlayback(turn),
             ...(streaming && { latency: { firstTextMs: null, totalMs: Math.round(performance.now() - started) } }) });
         }
         const exclude = new Set();
@@ -1651,6 +1714,7 @@ const server = createServer(async (req, res) => {
           return complete(200, {
             reply,
             turn,
+            ...duplexPlayback(turn),
             ...(streaming
               ? { latency: { firstTextMs, totalMs: Math.round(performance.now() - started) } }
               : {}),

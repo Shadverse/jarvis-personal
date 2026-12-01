@@ -173,6 +173,7 @@ test(
       document.querySelector("#voice-readiness")?.textContent ?? ""));
     await page.evaluate(() => { window.speechFixture.status = "available"; window.speechFixture.remoteOnly = false; });
     const mic = page.locator('[data-action="mic"]');
+    await page.locator('[data-action="voice-device-playback"]').click();
     await mic.click();
     await page.getByText("درود", { exact: true }).waitFor();
     assert.equal(await page.locator("#voice-transcript").textContent(), "سلام");

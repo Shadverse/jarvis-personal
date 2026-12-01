@@ -130,3 +130,7 @@ Creator deferred authenticated tariffs, receipt reconciliation and provider-side
 ## iPhone voice and selected-model routing
 
 The voice session requests microphone permission from the existing tap, releases its permission stream before recognition and checks authenticated Guardian admission. It prefers on-device Persian when available, offers explicitly consented browser recognition and provides a keyboard dictation or text fallback. Local Persian playback has a direct-tap replay when needed. The selected model, saved thread, opt-in memory and per-turn paid confirmation now carry through voice without modifying the approved identity. Physical iPhone Safari, iPhone PWA and Android acceptance remain pending. Follow [iPhone and cross-browser Persian voice](deploy/shadverse/product/IOS_VOICE.md).
+
+## Continuous Persian voice with barge-in
+
+The unified iPhone package adds a Creator-only optional Nabeghe speech path with consent, bounded local PCM capture, voice activity detection, echo-cancelled simultaneous capture and playback, paid chat confirmation, private synthesis permits, a persistent local quote ledger and real mic and playback levels for the approved renderer. It leaves speech providers closed by default and preserves explicit device speech and keyboard fallback. Nabeghe has not confirmed the exact Gemini or ElevenLabs mapping, approved masculine Iranian voice, tariff and account quote contract. Physical-device voice quality and latency remain pending. See [continuous Persian voice](deploy/shadverse/product/DUPLEX_VOICE.md).

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID == 0 && ( $# == 1 || ( $# == 2 && ($2 == --creator-chat || $2 == --creator-local-chat || $2 == --ios-voice) ) ) ]]
+[[ $EUID == 0 && ( $# == 1 || ( $# == 2 && ($2 == --creator-chat || $2 == --creator-local-chat || $2 == --ios-voice || $2 == --duplex-voice) ) ) ]]
 mode=${2:---web-smoke}
 release=nabeghe-web-smoke
 case "$mode" in
   --creator-chat) release=nabeghe-chat ;;
   --creator-local-chat) release=nabeghe-local-chat ;;
   --ios-voice) release=ios-voice ;;
+  --duplex-voice) release=duplex-voice ;;
 esac
 bundle=$(realpath -e -- "$1")
 unit=jarvis-gc01.service
@@ -74,7 +75,7 @@ case "$mode:$current" in
       [[ ! -e "$state/$policy" && ! -L "$state/$policy" ]]
     done
     ;;
-  --ios-voice:1610784042e673d5b10ca0268ed008136dd614ea) ;;
+  --ios-voice:1610784042e673d5b10ca0268ed008136dd614ea|--duplex-voice:1610784042e673d5b10ca0268ed008136dd614ea|--duplex-voice:c27eac7ca1f418e0d5914db4892e59e500ac19a5) ;;
   *) printf 'Unexpected active source revision. Current code was preserved.\n' >&2; exit 1 ;;
 esac
 previous="$live.previous-${commit:0:12}"

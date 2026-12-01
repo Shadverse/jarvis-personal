@@ -39,6 +39,8 @@ export function openConversations(db) {
     throw error;
   }
   const thread = db.prepare("SELECT id,title,project_id AS projectId,updated FROM conversation_threads WHERE owner=? AND id=?");
+  const turn = db.prepare(`SELECT reply, project_id AS projectId, thread_id AS threadId
+    FROM conversation_turns WHERE owner=? AND id=?`);
   const insert = db.prepare(`
     INSERT INTO conversation_turns (owner, message, reply, created, project_id, thread_id, nabeghe_context)
     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id, message, reply, created
@@ -74,6 +76,9 @@ export function openConversations(db) {
     ) ORDER BY c.updated DESC, c.id DESC LIMIT 100
   `);
   return {
+    turn(owner, id) {
+      return turn.get(owner, id);
+    },
     thread(owner, id) {
       return thread.get(owner, id);
     },
