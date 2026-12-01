@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID == 0 && ( $# == 1 || ( $# == 2 && $2 == --creator-chat ) ) ]]
+[[ $EUID == 0 && ( $# == 1 || ( $# == 2 && ($2 == --creator-chat || $2 == --creator-local-chat) ) ) ]]
 mode=${2:---web-smoke}
 release=nabeghe-web-smoke
-if [[ "$mode" == --creator-chat ]]; then release=nabeghe-chat; fi
+case "$mode" in
+  --creator-chat) release=nabeghe-chat ;;
+  --creator-local-chat) release=nabeghe-local-chat ;;
+esac
 bundle=$(realpath -e -- "$1")
 unit=jarvis-gc01.service
 runtime=/opt/jarvis-gc02
@@ -65,9 +68,10 @@ port=${paths[4]}
 current=$(runuser -u "$svc" -- "$node" -p 'require(process.argv[1]).sourceCommit' "$live/dist/guide-version.json")
 case "$mode:$current" in
   --web-smoke:87708e5cd5799e0ae25cc6c464271a12a957cb12|--web-smoke:29df67a873be7f8a406ac621d603923cce9e4b0d) ;;
-  --creator-chat:bc6557cbd40985ac4c7889a16ebb12c421c14140)
-    [[ ! -e "$state/nabeghe-chat.json" && ! -L "$state/nabeghe-chat.json" &&
-       ! -e "$state/nabeghe-web-smoke.json" && ! -L "$state/nabeghe-web-smoke.json" ]]
+  --creator-chat:bc6557cbd40985ac4c7889a16ebb12c421c14140|--creator-local-chat:b1ae45c00ef66c556be6b587369f2db4a97e1438)
+    for policy in nabeghe-chat.json nabeghe-chat-local.json nabeghe-web-smoke.json; do
+      [[ ! -e "$state/$policy" && ! -L "$state/$policy" ]]
+    done
     ;;
   *) printf 'Unexpected active source revision. Current code was preserved.\n' >&2; exit 1 ;;
 esac
@@ -123,3 +127,6 @@ done
 systemctl is-active --quiet "$unit"
 runuser -u "$svc" -- "$node" "$live/release.mjs" health "$state" >/dev/null
 printf 'Installed source with unchanged production policy %s. Previous code: %s\n' "$commit" "$previous"
+if [[ "$mode" == --creator-local-chat ]]; then
+  printf 'Private state: %s\n' "$state"
+fi

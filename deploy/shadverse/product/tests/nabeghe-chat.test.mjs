@@ -94,9 +94,53 @@ test("fixed-model Creator chat rejects missing evidence, rate drift, replays and
   assert.equal(dispatches, 2);
 });
 
-test("Creator main chat uses only manually selected fixed model with receipt-backed history", { timeout: 35_000 }, async (t) => {
+test("local allocation survives failure, restart, key rotation and emergency stop without billing evidence", async (t) => {
+  const { db, owner, state, config, put } = await setup(t);
+  const localConfig = { keyFile: config.keyFile, priorAllocationRial: 10_000, requestAllocationRial: 30_000 };
+  await put("nabeghe-chat-local.json", localConfig);
+  const rotated = "sk-nabegheapi-new-secret-key";
+  const request = [];
+  let fail = true;
+  const open = () => openCreatorNabegheChat(db, state, {
+    catalog: async () => assert.fail("Local activation read the catalog"),
+    send: async (key, selected) => {
+      request.push({ key, selected });
+      if (fail) throw Error("Provider disconnected");
+      const { _nabeghe, ...body } = response("reported");
+      return { status: 200, result: body };
+    },
+  });
+  const call = (api, id = randomUUID(), identity = owner) => api.run(identity, id,
+    [{ role: "user", content: "سلام" }], () => true, new AbortController().signal, randomUUID());
+  let api = await open();
+  assert.equal(api.choice(owner).model, "nabeghe/cheap");
+  assert.equal((await call(api, randomUUID(), owner + 1)).error, "paid_closed");
+  const failedId = randomUUID();
+  assert.equal((await call(api, failedId)).error, "gateway");
+  assert.equal((await call(api, failedId)).error, "paid_duplicate");
+  assert.equal(api.inspect(owner).remainingRial, 60_000);
+
+  await put("provider.key", rotated);
+  await put("nabeghe-chat-local.json", { ...localConfig, requestAllocationRial: 1 });
+  assert.equal((await open()).choice(owner), null, "an edited allocation does not reopen budget");
+  await put("nabeghe-chat-local.json", localConfig);
+  api = await open();
+  fail = false;
+  assert.equal((await call(api)).reply, answer);
+  assert.deepEqual(request, [{ key: credential, selected: "nabeghe/cheap" }, { key: rotated, selected: "nabeghe/cheap" }]);
+  assert.equal(api.inspect(owner).allocatedRial, 60_000);
+  assert.equal(api.inspect(owner).actualNewChargesRial, null);
+  assert.equal(api.inspect(owner).last.evidence.actualChargeRial, null);
+  assert.equal(api.stop(owner), true);
+  assert.equal((await open()).choice(owner), null);
+  assert.equal(request.length, 2);
+});
+
+test("Creator main chat uses only manually selected economy alias with local budget and private history", { timeout: 35_000 }, async (t) => {
   const { state, db, password, put, config } = await setup(t);
-  await put("nabeghe-chat.json", config);
+  await put("nabeghe-chat-local.json", { keyFile: config.keyFile, priorAllocationRial: 10_000,
+    requestAllocationRial: 22_500 });
+  await rm(config.previousReceiptFile);
   const gatewayFile = await put("gateway", randomUUID());
   const modelPolicy = await put("policy", { dailyTokens: 10_000, dailySpendMicros: 0, routes: [], catalog: { models: [] } });
   const requests = [];
@@ -105,7 +149,8 @@ test("Creator main chat uses only manually selected fixed model with receipt-bac
     for await (const chunk of req) chunks.push(chunk);
     requests.push({ path: req.url, body: JSON.parse(Buffer.concat(chunks)), auth: req.headers.authorization });
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify(response("chat-" + requests.length)));
+    const { _nabeghe, ...body } = response("chat-" + requests.length);
+    res.end(JSON.stringify(body));
   }).listen(0, "127.0.0.1");
   await once(fixture, "listening");
   const fixturePort = fixture.address().port;
@@ -115,9 +160,7 @@ test("Creator main chat uses only manually selected fixed model with receipt-bac
     import { syncBuiltinESMExports } from "node:module";
     const original = globalThis.fetch;
     globalThis.fetch = (url, opts) => url === "https://nabegheapi.ir/v1/models"
-      ? Promise.resolve(new Response(JSON.stringify({data: [{
-          id: ${JSON.stringify(model)}, pricing_rial_per_mtok: ${JSON.stringify(pricing)}
-        }]}))) : original(url, opts);
+      ? Promise.reject(Error("Local activation must not call the catalog")) : original(url, opts);
     https.request = (url, opts, callback) => {
       if (url !== "https://nabegheapi.ir/v1/chat/completions" || opts.agent !== false)
         throw Error("Unexpected external request");
@@ -190,7 +233,7 @@ test("Creator main chat uses only manually selected fixed model with receipt-bac
     assert.equal(call.path, "/v1/chat/completions");
     assert.equal(call.auth, "Bearer " + credential);
     assert.deepEqual(Object.keys(call.body), ["model", "messages", "max_tokens", "n", "stream"]);
-    assert.equal(call.body.model, model);
+    assert.equal(call.body.model, "nabeghe/cheap");
     assert.equal(call.body.max_tokens, 100);
   }
   assert.equal(requests[1].body.messages[1].content, sample.message);
@@ -198,9 +241,10 @@ test("Creator main chat uses only manually selected fixed model with receipt-bac
   assert.ok(!JSON.stringify(requests[3].body.messages).includes("یادداشت خصوصی منتخب"));
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM conversation_turns").get().n, 4);
   const reports = await (await fetch(origin + "/api/models", { headers: creator })).json();
-  assert.equal(reports.creatorPaidChat.chargedRial, 50);
+  assert.equal(reports.creatorPaidChat.allocatedRial, 90_000);
+  assert.equal(reports.creatorPaidChat.actualNewChargesRial, null);
   assert.equal(reports.creatorPaidChat.remainingRial, 0);
-  assert.equal(reports.creatorPaidChat.last.evidence.requestId, "chat-4");
+  assert.equal(reports.creatorPaidChat.last.evidence.responseModel, model);
   assert.equal(reports.creatorPaidRoute, null);
   assert.ok(!JSON.stringify(reports).includes(credential));
   assert.equal((await post("/api/models", { operation: "paid_stop" }, creator)).status, 200);

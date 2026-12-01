@@ -529,10 +529,17 @@ function creatorPaidChatPanel(chat) {
     <h3>${t("بودجهٔ آزمایشی چت نبغه", "Nabeghe experimental chat budget")}</h3>
     <p role="status">${chat.status === "configured" ? t("انتخاب دستی فعال است.", "Manual selection is available.")
       : t("مسیر بسته است.", "Route closed.")}</p>
-    <p>${t("هزینهٔ قبلی", "Prior charges")} <bdi>${money(chat.priorRial)}</bdi> ·
-      ${t("برداشت تأییدشده", "Confirmed debit")} <bdi>${money(chat.chargedRial)}</bdi> ·
-      ${t("رزرو", "Held")} <bdi>${money(chat.heldRial)}</bdi> ·
-      ${t("مانده", "Remaining")} <bdi>${money(chat.remainingRial)}</bdi> ${t("ریال", "IRR")}</p>
+    ${chat.mode === "local" ? `<p>${t("سقف محلی", "Local cap")} <bdi>${money(chat.cumulativeLimitRial)}</bdi> ·
+      ${t("سهم مصرف قبلی", "Prior allocation")} <bdi>${money(chat.priorRial)}</bdi> ·
+      ${t("سهم هر ارسال", "Allocation per dispatch")} <bdi>${money(chat.requestAllocationRial)}</bdi> ·
+      ${t("مصرف سهم محلی", "Local allocation consumed")} <bdi>${money(chat.allocatedRial)}</bdi> ·
+      ${t("ماندهٔ محلی", "Local remaining")} <bdi>${money(chat.remainingRial)}</bdi> ${t("ریال", "IRR")}</p>
+      <p class="sub">${t("مبلغ برداشت نبغه نامشخص است. سقف محلی برداشت نبغه را محدود نمی‌کند.",
+        "Nabeghe charges are unknown. The local cap does not limit Nabeghe debits.")}</p>`
+      : `<p>${t("هزینهٔ قبلی", "Prior charges")} <bdi>${money(chat.priorRial)}</bdi> ·
+        ${t("برداشت تأییدشده", "Confirmed debit")} <bdi>${money(chat.chargedRial)}</bdi> ·
+        ${t("رزرو", "Held")} <bdi>${money(chat.heldRial)}</bdi> ·
+        ${t("مانده", "Remaining")} <bdi>${money(chat.remainingRial)}</bdi> ${t("ریال", "IRR")}</p>`}
     ${chat.last ? `<pre dir="ltr">${safe(JSON.stringify(chat.last, null, 2))}</pre>` : ""}
     ${!chat.stopped ? button("paid-stop", t("توقف اضطراری مصرف پولی", "Emergency stop for paid use")) : ""}
   </section>`;
@@ -2419,8 +2426,12 @@ app.addEventListener("submit", async (event) => {
     }
     const paidRoute = !businessTurn && manualPaidRoute();
     if (paidRoute) {
-      if (!confirm(t("این پیام از بودجهٔ مدل پولی نبغه استفاده می‌کند. ارسال شود؟",
-        "This message uses the paid Nabeghe budget. Send it?"))) return;
+      const confirmation = paidRoute.localAllocationRial
+        ? t("این ارسال از سهم محلی کسر می‌شود. مبلغ برداشت نبغه ممکن است متفاوت باشد. ارسال شود؟",
+          "This dispatch uses the local allocation. Nabeghe may debit a different amount. Send it?")
+        : t("این پیام از بودجهٔ مدل پولی نبغه استفاده می‌کند. ارسال شود؟",
+          "This message uses the paid Nabeghe budget. Send it?");
+      if (!confirm(confirmation)) return;
       if (paidSubmission?.route !== paidRoute.id || paidSubmission.message !== message)
         paidSubmission = { route: paidRoute.id, message, id: crypto.randomUUID() };
     }
