@@ -157,6 +157,12 @@ test(
     await page.locator('#auth [name="password"]').fill(password);
     await page.locator('#auth button[type="submit"]').click();
     await page.locator(".xvi-assistant").waitFor();
+    const sessionInfo = await page.evaluate(async () => (await fetch("/api/session")).json());
+    assert.equal(sessionInfo.duplexVoice, undefined);
+    await page.locator('.xvi-assistant [data-action="mic"]').click();
+    await page.locator("#audio-status").filter({ hasText: /صدای طبیعی جارویس برای این نشست فعال نیست/u }).waitFor();
+    assert.equal(await page.evaluate(() => window.speechFixture.starts), 0);
+    assert.equal(requests.length, 0);
     await page.locator('[data-action="voice-readiness"]').click();
     await page.waitForFunction(() => /بازشناسی محلی.*موجود.*صدای محلی.*موجود/su.test(
       document.querySelector("#voice-readiness")?.textContent ?? ""));
@@ -172,7 +178,7 @@ test(
     await page.waitForFunction(() => /بازشناسی محلی.*تأیید نشد.*صدای محلی.*تأیید نشد/su.test(
       document.querySelector("#voice-readiness")?.textContent ?? ""));
     await page.evaluate(() => { window.speechFixture.status = "available"; window.speechFixture.remoteOnly = false; });
-    const mic = page.locator('[data-action="mic"]');
+    const mic = page.locator('[data-action="voice-device-turn"]');
     await page.locator('[data-action="voice-device-playback"]').click();
     await mic.click();
     await page.getByText("درود", { exact: true }).waitFor();
@@ -294,7 +300,7 @@ test(
     await page.locator("#stream-reply").getByText("درود از جارویس").waitFor();
     assert.equal(requests.at(-1).input,"خلاصهٔ عملیاتی");
     await page.evaluate(() => { window.speechFixture.transcript = "پرسش صوتی کسب‌وکار"; });
-    await mic.click();
+    await page.locator('.business-command [data-action="mic"]').click();
     await page.locator("#voice-reply").filter({hasText:"درود از جارویس"}).waitFor();
     assert.equal(requests.at(-1).input,"پرسش صوتی کسب‌وکار");
     await page.locator('nav [data-action="voice"]').click();
@@ -331,7 +337,7 @@ test(
     assert.equal(requests.at(-1).input, "گفتار سافاری");
     await page.evaluate(() => Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: undefined }));
     await page.locator('nav [data-action="voice"]').click();
-    assert.ok(await mic.isDisabled());
+    assert.ok(await page.locator('[data-action="mic"]').isDisabled());
     assert.equal(await page.locator('[data-action="sample"]').count(), 0);
   },
 );

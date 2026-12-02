@@ -709,7 +709,11 @@ function voiceChecklist() {
     <p class="sub">${t("این بررسی قابلیت گزارش‌شدهٔ مرورگر را نشان می‌دهد. پذیرش تماس صوتی فارسی به آزمون واقعی روی دستگاه نیاز دارد.",
       "This check reports browser capability. End-to-end Persian voice requires a real device test.")}</p></details>`;
 }
-function voiceMic(canCapture, caption = voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")) {
+const creatorPrimaryVoice = () => !review && session?.role === "creator" && !session.customer &&
+  (page === "main" || page === "voice");
+const primaryVoiceCaption = () => creatorPrimaryVoice() ? t("صحبت با جارویس", "Talk to JARVIS")
+  : voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone");
+function voiceMic(canCapture, caption = primaryVoiceCaption()) {
   return button("mic", crystalIcon("speech") + `<span class="voice-mic-label">${caption}</span>`,
     "mic-check voice-main-control", !canCapture);
 }
@@ -800,7 +804,10 @@ function voice() {
       <div class="voice-copy">
         ${!flagship && voiceConnected() ? modelControls() : ""}
         <p class="voice-note">${voiceConnected()
-          ? t("از بازشناسی فارسی مرورگر یا دیکتهٔ صفحه‌کلید استفاده کنید. پخش به صدای فارسی دستگاه نیاز دارد.", "Use browser recognition or keyboard dictation. Playback needs a Persian device voice.")
+          ? creatorPrimaryVoice()
+            ? t("میکروفون اصلی، گفت‌وگوی پیوسته با صدای جارویس را با اجازهٔ شما آغاز می‌کند.",
+              "The main microphone starts continuous JARVIS voice with your consent.")
+            : t("از بازشناسی فارسی مرورگر یا دیکتهٔ صفحه‌کلید استفاده کنید.", "Use browser recognition or keyboard dictation.")
           : t("گفت‌وگوی صوتی زنده در این نشست در دسترس نیست.", "Live voice conversation is unavailable in this session.")}</p>
         ${!canCapture ? `<p>${errorText(session?.voicePaused ? "feature_paused" : "speech_mic")}</p>` : ""}
         ${!review && session && !session.customer && !session.voicePaused ? button("voice-dictate", t("گفتار برای بازبینی", "Dictate for review")) : ""}
@@ -808,6 +815,8 @@ function voice() {
           ? button("voice-duplex", t("گفت‌وگوی پیوسته با صدای جارویس", "Continuous conversation with JARVIS voice"), "outline") : ""}
         ${voiceConnected() && session?.role === "creator" && (!session.duplexVoice || !duplexAudioAvailable())
           ? `<p class="sub">${errorText(session.duplexVoice ? "duplex_device" : "duplex_unavailable")}</p>` : ""}
+        ${creatorPrimaryVoice() && voiceConnected() && canCapture
+          ? button("voice-device-turn", t("یک نوبت با گفتار دستگاه", "One turn with device speech"), "outline") : ""}
         ${voiceConnected() && canCapture ? button("mic-continuous", t("گفت‌وگوی پیوسته با صدای دستگاه", "Continuous conversation with device voice"), "outline") : ""}
         ${voiceConnected() ? button("voice-device-playback", deviceVoice
           ? t("خاموش کردن پخش خودکار با صدای دستگاه", "Turn off automatic device playback")
@@ -897,7 +906,7 @@ function syncVoice() {
   const dictate = stage.querySelector('[data-action="voice-dictate"]');
   if (dictate) dictate.disabled = Boolean(voiceRun) || audioOpening;
   for (const [action, mode, ico, off] of [
-    ["mic", "mic", "mic", page === "business" ? t("فرمان صوتی", "Voice command") : voiceConnected() ? t("صحبت به فارسی", "Speak Persian") : t("آزمایش میکروفون", "Test microphone")],
+    ["mic", "mic", "mic", page === "business" ? t("فرمان صوتی", "Voice command") : primaryVoiceCaption()],
     ["sample", "sample", "wave", t("پخش نمونهٔ انگلیسی", "Play voice sample")],
   ]) {
     const b = stage.querySelector('[data-action="' + action + '"]');
@@ -2062,7 +2071,8 @@ function errorText(code) {
     note_unavailable: t("یادداشت تغییر کرده یا در دسترس نیست. دوباره آن را انتخاب کنید.", "The note changed or is unavailable. Select it again."),
     note_missing: t("این یادداشت در حساب شما پیدا نشد.", "This note was not found in your account."),
     note_cap: t("به سقف ۱۰۰ یادداشت رسیده‌اید.", "Your account has reached its 100-note limit."),
-    duplex_unavailable: t("صدای طبیعی جارویس برای این نشست در دسترس نیست.", "JARVIS natural voice is unavailable for this session."),
+    duplex_unavailable: t("صدای طبیعی جارویس برای این نشست فعال نیست یا سهمیهٔ صوتی در دسترس نیست.",
+      "JARVIS natural voice is disabled for this session or its voice allocation is unavailable."),
     duplex_device: t("مرورگر از دریافت و پخش هم‌زمان صدا پشتیبانی نمی‌کند.", "This browser does not support simultaneous input and playback."),
     duplex_budget: t("ماندهٔ سهمیهٔ صوتی کافی نیست.", "The remaining voice allocation is insufficient."),
     duplex_quote: t("هزینهٔ این درخواست صوتی تأیید نشد.", "The audio request quote could not be approved."),
@@ -2203,6 +2213,26 @@ async function updateConversationCatalog(operation, fields = {}) {
       if (page === "main") render();
     }
   }
+}
+async function startNaturalVoice() {
+  if (voiceRun) return runPersianTurn();
+  const issue = session?.voicePaused || session?.chatConnection === "paused" ? "feature_paused"
+    : !session?.duplexVoice ? "duplex_unavailable" : !voiceConnected() ? "no_model"
+      : !duplexAudioAvailable() ? "duplex_device" : null;
+  if (issue) {
+    demoState = issue === "feature_paused" ? "paused" : "error";
+    micState = errorText(issue);
+    syncVoice();
+    return;
+  }
+  if (!confirm(t(
+    "با شروع گفت‌وگو، گفتار و متن پاسخ برای پردازش به نبغه ارسال می‌شوند و هزینهٔ صوتی ممکن است کسر شود. شروع شود؟",
+    "Starting voice sends speech and reply text to Nabeghe for processing and may incur voice charges. Start?"))) {
+    micState = t("گفت‌وگوی صوتی آغاز نشد.", "Voice conversation was not started.");
+    syncVoice();
+    return;
+  }
+  await runPersianTurn(true, null, false, false, true);
 }
 async function runPersianTurn(continuous = false, retry = null, reviewOnly = false, useBrowser = false, duplex = false) {
   if (voiceRun) {
@@ -3183,11 +3213,12 @@ app.addEventListener("click", async (event) => {
     await runPersianTurn(false, voiceTranscript);
     return;
   }
-  if (action === "voice-duplex" && activeVoice() && voiceConnected()) {
-    if (voiceRun || confirm(t(
-      "تا وقتی گفت‌وگو فعال است، گفتار و متن پاسخ برای تبدیل به نبغه ارسال می‌شوند و هزینهٔ صوتی ممکن است کسر شود. شروع شود؟",
-      "While active, spoken turns and reply text are sent to Nabeghe for conversion and may incur voice charges. Start?")))
-      await runPersianTurn(true, null, false, false, true);
+  if ((action === "mic" && creatorPrimaryVoice()) || (action === "voice-duplex" && activeVoice())) {
+    await startNaturalVoice();
+    return;
+  }
+  if (action === "voice-device-turn" && creatorPrimaryVoice() && voiceConnected()) {
+    await runPersianTurn();
     return;
   }
   if (action === "voice-device-playback" && activeVoice() && !voiceRun) {

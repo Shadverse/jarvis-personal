@@ -102,9 +102,10 @@ test("voice quotes, identities, private TTS permits and the persistent local cap
   assert.equal(duplex.admits("session", lease), false);
 });
 
-test("browser duplex grants access, drives speaking, interrupts playback and listens again", { timeout: 38_000 }, async (t) => {
+async function verifyPrimaryMic(t, contextOptions) {
   const { state, write, terms } = await setup(t);
-  await write("voice-duplex.json", terms);
+  await write("voice-duplex.json", { ...terms, ttsModel: "nabeghe/voice", voice: "tmjwTYKW6oHk6qNRE4fA",
+    sttQuote: { transport: "json", secondsField: "duration_seconds", language: false } });
   const gatewayKey = await write("gateway.key", randomUUID());
   const password = randomUUID();
   const db = openStore(state);
@@ -127,7 +128,18 @@ test("browser duplex grants access, drives speaking, interrupts playback and lis
     let speech = 0;
     globalThis.fetch = async (url, opts) => {
       if (!url.startsWith("https://nabegheapi.ir/v1/audio/")) throw Error("Unexpected request");
-      if (url.endsWith("/quote")) return Response.json({ ok: true, estimated_rial: 3 });
+      if (url.endsWith("/transcriptions/quote")) {
+        const payload = JSON.parse(opts.body);
+        if (payload.model !== "nabeghe/transcribe" || !Number.isInteger(payload.duration_seconds))
+          throw Error("Saeed quote hotfix not in effect");
+        return Response.json({ ok: true, estimated_rial: 3 });
+      }
+      if (url.endsWith("/speech/quote") || url.endsWith("/speech")) {
+        const payload = JSON.parse(opts.body);
+        if (payload.voice !== "tmjwTYKW6oHk6qNRE4fA" || payload.model !== "nabeghe/voice")
+          throw Error("Saeed voice configuration was lost");
+        if (url.endsWith("/quote")) return Response.json({ ok: true, estimated_rial: 3 });
+      }
       if (url.endsWith("/transcriptions")) return Response.json({text: "پیام صوتی " + ++speech});
       if (url.endsWith("/speech")) return new Response("ID3test", {headers: {"content-type": "audio/mpeg"}});
       throw Error("Unexpected request");
@@ -165,12 +177,19 @@ test("browser duplex grants access, drives speaking, interrupts playback and lis
   await Promise.race([once(child.stdout, "data"), exited.then(() => assert.fail("App exited"))]);
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
   t.after(() => browser.close());
-  const page = await browser.newPage({ reducedMotion: "reduce" });
+  const page = await browser.newPage({ reducedMotion: "reduce", ...contextOptions });
   page.setDefaultTimeout(7500);
   await page.addInitScript(() => {
-    const fixture = window.duplexFixture = { players: [], stopped: 0, closed: 0 };
+    const fixture = window.duplexFixture = { players: [], stopped: 0, closed: 0, opened: 0, legacy: 0 };
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      static available() { fixture.legacy++; throw Error("Primary mic must not probe browser speech"); }
+      constructor() { fixture.legacy++; throw Error("Primary mic must not start browser speech"); }
+    };
     const track = { stop() { fixture.closed++; } };
-    navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [track], getAudioTracks: () => [track] });
+    navigator.mediaDevices.getUserMedia = async () => {
+      fixture.opened++;
+      return { getTracks: () => [track], getAudioTracks: () => [track] };
+    };
     class Node {
       connect(next) { return next; }
       disconnect() {}
@@ -197,6 +216,10 @@ test("browser duplex grants access, drives speaking, interrupts playback and lis
     };
   });
 
+  const mediaRequests = [];
+  page.on("request", (req) => {
+    if (new URL(req.url()).pathname.startsWith("/api/voice/") && req.method() === "POST") mediaRequests.push(req.url());
+  });
   await page.goto(origin + "/login?lang=fa");
   await page.locator("#auth [name=name]").fill("creator");
   await page.locator("#auth [name=password]").fill(password);
@@ -204,7 +227,26 @@ test("browser duplex grants access, drives speaking, interrupts playback and lis
   await page.locator('[data-action="routing-load"]').click();
   await page.locator("#routing-mode").selectOption("manual");
   await page.locator("#routing-route").selectOption("nabeghe-creator-chat");
-  const start = page.locator('[data-action="voice-duplex"]');
+  const session = await page.evaluate(async () => (await fetch("/api/session")).json());
+  assert.equal(session.role, "creator");
+  assert.equal(session.duplexVoice, true);
+  const start = page.locator('.voice-stage [data-action="mic"]');
+  page.once("dialog", async (dialog) => {
+    assert.match(dialog.message(), /نبغه/u);
+    await dialog.dismiss();
+  });
+  await start.click();
+  await page.locator("#audio-status").filter({ hasText: "گفت‌وگوی صوتی آغاز نشد." }).waitFor();
+  assert.equal(mediaRequests.length, 0);
+  assert.equal(await page.evaluate(() => window.duplexFixture.opened), 0);
+  await page.evaluate(() => {
+    window.duplexFixture.worklet = window.AudioWorkletNode;
+    window.AudioWorkletNode = undefined;
+  });
+  await start.click();
+  await page.locator("#audio-status").filter({ hasText: "مرورگر از دریافت و پخش هم‌زمان صدا پشتیبانی نمی‌کند." }).waitFor();
+  assert.equal(mediaRequests.length, 0);
+  await page.evaluate(() => { window.AudioWorkletNode = window.duplexFixture.worklet; });
   page.once("dialog", dialog => dialog.accept());
   await start.click();
   const phase = (name) => page.locator('.voice-stage[data-state="' + name + '"]').waitFor();
@@ -224,12 +266,26 @@ test("browser duplex grants access, drives speaking, interrupts playback and lis
   await page.locator('[data-action="mic"]').click();
   await phase("paused");
   assert.equal(await page.evaluate(() => window.duplexFixture.closed), 1);
+  assert.equal(await page.evaluate(() => window.duplexFixture.legacy), 0);
+  const paths = mediaRequests.map((url) => new URL(url).pathname);
+  assert.equal(paths.filter((path) => path === "/api/voice/transcribe").length, 2);
+  assert.equal(paths.filter((path) => path === "/api/voice/synthesize").length, 2);
+  assert.equal(paths[0], "/api/voice/duplex");
   assert.deepEqual(modelCalls.map(({ model }) => model), ["nabeghe/cheap", "nabeghe/cheap"]);
   const stored = new DatabaseSync(join(state, "gate.sqlite"), { readOnly: true });
   assert.equal(stored.prepare("SELECT COUNT(*) AS count FROM conversation_turns").get().count, 2);
   assert.equal(stored.prepare("SELECT SUM(reserved) AS rials FROM voice_duplex_attempts").get().rials, 12);
   stored.close();
-});
+}
+
+for (const [label, options] of [
+  ["desktop Chromium", { viewport: { width: 1440, height: 900 } }],
+  ["iPhone Safari configuration", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    deviceScaleFactor: 3, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" }],
+]) {
+  test(`primary microphone starts Saeed, interrupts playback and resumes listening in ${label}`,
+    { timeout: 42_000 }, (t) => verifyPrimaryMic(t, options));
+}
 
 test("Saeed STT quote adapter uses the verified field or multipart and redacts provider validation values", async (t) => {
   const { state, write, terms } = await setup(t);

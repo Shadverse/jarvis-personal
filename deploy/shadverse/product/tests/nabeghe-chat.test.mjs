@@ -229,7 +229,7 @@ test("Creator main chat uses only manually selected economy alias with local bud
   await page.locator('[data-action="routing-load"]').click();
   await page.locator("#routing-mode").selectOption("manual");
   await page.locator("#routing-route").selectOption(nabegheChatRoute);
-  const mic = page.locator('[data-action="mic"]');
+  const mic = page.locator('[data-action="voice-device-turn"]');
   page.once("dialog", (dialog) => dialog.dismiss());
   await mic.click();
   await page.getByText(/ارسال پولی تأیید نشد/u).waitFor();
